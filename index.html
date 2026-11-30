@@ -598,29 +598,46 @@
         var KEY = 'avto_catalog_v1';
         var MAX_AGE = 24 * 3600 * 1000;   // 1 kundan eski keshni ishlatmaymiz
         var MAX_BYTES = 900 * 1024;       // localStorage limitini to'ldirib qo'ymaymiz
+        function clear() { try { localStorage.removeItem(KEY); } catch (e) {} }
+        function validItem(item) { return !!item && typeof item === 'object' && !Array.isArray(item); }
         return {
             /** Saqlangan katalogni qaytaradi (yo'q/eskirgan/buzilgan bo'lsa null). */
             read: function () {
                 try {
                     var raw = localStorage.getItem(KEY);
                     if (!raw) return null;
+                    if (raw.length > MAX_BYTES) { clear(); return null; }
                     var box = JSON.parse(raw);
-                    if (!box || !Array.isArray(box.items) || !box.items.length) return null;
-                    if (!box.at || (Date.now() - box.at) > MAX_AGE) return null;
+                    var age = box ? Date.now() - box.at : NaN;
+                    if (!box || !Number.isFinite(box.at) || !Number.isFinite(age) || age < 0 || age > MAX_AGE ||
+                        !Array.isArray(box.items) || !box.items.length || !box.items.every(validItem)) {
+                        clear();
+                        return null;
+                    }
                     return box.items;
-                } catch (e) { return null; }
+                } catch (e) { clear(); return null; }
             },
             /** Katalogni saqlaydi (joy yetmasa jimgina o'tib ketadi). */
             write: function (items) {
                 try {
-                    if (!Array.isArray(items) || !items.length) return false;
-                    var s = JSON.stringify({ at: Date.now(), items: items });
-                    if (s.length > MAX_BYTES) return false;
-                    localStorage.setItem(KEY, s);
+                    if (!Array.isArray(items) || !items.length) { clear(); return false; }
+                    // Bound serialization work before joining the catalog string.
+                    // Never persist a partial catalog as a complete snapshot.
+                    var prefix = '{"at":' + Date.now() + ',"items":[';
+                    var parts = [], length = prefix.length + 2;
+                    for (var i = 0; i < items.length; i++) {
+                        if (!validItem(items[i])) { clear(); return false; }
+                        var part = JSON.stringify(items[i]);
+                        if (!part || part[0] !== '{') { clear(); return false; }
+                        length += part.length + (i ? 1 : 0);
+                        if (length > MAX_BYTES) { clear(); return false; }
+                        parts.push(part);
+                    }
+                    localStorage.setItem(KEY, prefix + parts.join(',') + ']}');
                     return true;
-                } catch (e) { return false; }
+                } catch (e) { clear(); return false; }
             },
-            clear: function () { try { localStorage.removeItem(KEY); } catch (e) {} }
+            clear: clear
         };
     })();
     </script>
@@ -9222,8 +9239,10 @@ document.addEventListener('touchmove', function(e) {
             if (!url || typeof url !== 'string') return url;
             // data:, blob:, allaqachon weserv, yoki placeholder bo'lsa — tegmaymiz
             if (url.indexOf('data:') === 0 || url.indexOf('blob:') === 0) return url;
-            if (url.indexOf('images.weserv.nl') !== -1) return url;
-            if (url.indexOf('http') !== 0) return url;
+            if (!/^https?:\/\//i.test(url)) return url;
+            var parsed = new URL(url);
+            // Compare the host, not an arbitrary substring in the path/query.
+            if (parsed.hostname === 'images.weserv.nl' || parsed.username || parsed.password) return url;
             // ⚡ Zaif telefonda (haqiqiy lite) rasmlarni KICHIKROQ so'raymiz:
             //    DPR=1 (retina 2x emas) + kenglik ~28% kam -> bayt va dekod
             //    yuki sezilarli pasayadi -> yuklanish silliq, qotish kamayadi.
@@ -9235,7 +9254,7 @@ document.addEventListener('touchmove', function(e) {
             var baseW = w || 400;
             if (weak) baseW = Math.round(baseW * 0.72);
             var tw = Math.round(baseW * dpr);
-            var clean = url.replace(/^https?:\/\//, '');
+            var clean = url.replace(/^https?:\/\//i, '');
             return 'https://images.weserv.nl/?url=' + encodeURIComponent(clean) +
                    '&w=' + tw + '&output=webp&q=' + (weak ? 72 : 80) + '&we';
         } catch (e) { return url; }
@@ -10069,7 +10088,7 @@ function showToast(m, t = 'success') {
 
         if (snap.exists()) {
             let allData = [];
-            snap.forEach(child => { if(child.val()) allData.push(child.val()); });
+            snap.forEach(child => { const value = child.val(); if (value) allData.push(value); });
             // Keyingi ochilishda darhol ko'rinishi uchun saqlab qo'yamiz
             try { if (window._catalogCache) window._catalogCache.write(allData); } catch (e) {}
             // ⚠️ productsDB — BAZADAGI tartibda (teskari QILMAYMIZ!).
@@ -10077,8 +10096,10 @@ function showToast(m, t = 'success') {
             //    keyingi ochilishда buzilardi (oscillation). Faqat displayDB teskari.
             productsDB = allData;
         } else {
-            productsDB = initialProducts;
-            db.ref('products').set(productsDB);
+            // An empty production catalog is not permission to seed demo data.
+            // Never write products from a read callback; remove stale local data.
+            productsDB = [];
+            try { if (window._catalogCache) window._catalogCache.clear(); } catch (e) {}
         }
         // 🔗 window.productsDB sinxronlash (tashqi funksiyalar — compare, profil stat — uchun)
         window.productsDB = productsDB;

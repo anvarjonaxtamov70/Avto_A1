@@ -676,8 +676,10 @@ document.addEventListener('touchmove', function(e) {
             if (!url || typeof url !== 'string') return url;
             // data:, blob:, allaqachon weserv, yoki placeholder bo'lsa — tegmaymiz
             if (url.indexOf('data:') === 0 || url.indexOf('blob:') === 0) return url;
-            if (url.indexOf('images.weserv.nl') !== -1) return url;
-            if (url.indexOf('http') !== 0) return url;
+            if (!/^https?:\/\//i.test(url)) return url;
+            var parsed = new URL(url);
+            // Compare the host, not an arbitrary substring in the path/query.
+            if (parsed.hostname === 'images.weserv.nl' || parsed.username || parsed.password) return url;
             // ⚡ Zaif telefonda (haqiqiy lite) rasmlarni KICHIKROQ so'raymiz:
             //    DPR=1 (retina 2x emas) + kenglik ~28% kam -> bayt va dekod
             //    yuki sezilarli pasayadi -> yuklanish silliq, qotish kamayadi.
@@ -689,7 +691,7 @@ document.addEventListener('touchmove', function(e) {
             var baseW = w || 400;
             if (weak) baseW = Math.round(baseW * 0.72);
             var tw = Math.round(baseW * dpr);
-            var clean = url.replace(/^https?:\/\//, '');
+            var clean = url.replace(/^https?:\/\//i, '');
             return 'https://images.weserv.nl/?url=' + encodeURIComponent(clean) +
                    '&w=' + tw + '&output=webp&q=' + (weak ? 72 : 80) + '&we';
         } catch (e) { return url; }
@@ -1523,7 +1525,7 @@ function showToast(m, t = 'success') {
 
         if (snap.exists()) {
             let allData = [];
-            snap.forEach(child => { if(child.val()) allData.push(child.val()); });
+            snap.forEach(child => { const value = child.val(); if (value) allData.push(value); });
             // Keyingi ochilishda darhol ko'rinishi uchun saqlab qo'yamiz
             try { if (window._catalogCache) window._catalogCache.write(allData); } catch (e) {}
             // ⚠️ productsDB — BAZADAGI tartibda (teskari QILMAYMIZ!).
@@ -1531,8 +1533,10 @@ function showToast(m, t = 'success') {
             //    keyingi ochilishда buzilardi (oscillation). Faqat displayDB teskari.
             productsDB = allData;
         } else {
-            productsDB = initialProducts;
-            db.ref('products').set(productsDB);
+            // An empty production catalog is not permission to seed demo data.
+            // Never write products from a read callback; remove stale local data.
+            productsDB = [];
+            try { if (window._catalogCache) window._catalogCache.clear(); } catch (e) {}
         }
         // 🔗 window.productsDB sinxronlash (tashqi funksiyalar — compare, profil stat — uchun)
         window.productsDB = productsDB;

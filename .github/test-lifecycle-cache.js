@@ -32,3 +32,40 @@ async function main(){
   console.log('Review cache coalescing, account isolation and avatar listener lifecycle: OK');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
+
+// The deployed cache must not revive stale, malformed or oversized catalogs.
+{
+ const src=fs.readFileSync('frontend/scripts/05-inline.js','utf8');
+ assert.ok(html.includes(src.trim()),'deployed catalog cache matches source');
+ let raw=null,serialized=0;
+ const ctx={window:{},Date:{now:()=>100000000},localStorage:{getItem:()=>raw,setItem:(k,v)=>{raw=v},removeItem:()=>{raw=null}}};
+ vm.createContext(ctx);vm.runInContext(src,ctx);const cache=ctx.window._catalogCache;
+ assert.ok(cache.write([{id:1,name:'A'}]));assert.equal(cache.read()[0].id,1);
+ assert.equal(cache.write([]),false);assert.equal(raw,null);
+ raw=JSON.stringify({at:100000001,items:[{id:1}]});assert.equal(cache.read(),null);assert.equal(raw,null);
+ raw='{broken';assert.equal(cache.read(),null);assert.equal(raw,null);
+ raw=JSON.stringify({at:100000000,items:[null]});assert.equal(cache.read(),null);
+ cache.write([{id:1}]);assert.equal(cache.write([{name:'x'.repeat(950000)},{toJSON(){serialized++;return {id:2}}}]),false);
+ assert.equal(serialized,0);assert.equal(raw,null);
+ assert.ok(cache.write([{id:2}]));ctx.localStorage.setItem=()=>{throw Error('quota')};assert.equal(cache.write([{id:3}]),false);assert.equal(raw,null);
+ const fresh=cut(html,"    db.ref('products').once('value', (snap) => {","    // ⭐ MAHSULOT REYTINGLARINI");
+ // Execute the actual read callback: a legacy comment mentions .set(),
+ // so substring matching alone reports a false positive.
+ let clears=0, writes=0, renders=0, childReads=0, callback;
+ const catalog={window:{_catalogCache:{clear(){clears++},write(){writes++}}},
+   db:{ref(path){assert.equal(path,'products');return {once(event,fn){assert.equal(event,'value');callback=fn},set(){throw Error('unexpected catalog write')},update(){throw Error('unexpected catalog update')}}}},
+   document:{getElementById:()=>({style:{},classList:{remove(){}}})},
+   productsDB:[{id:99}],displayDB:[],_sortDisplayDB:items=>items,
+   renderProducts(){renders++},updateCartBadge(){},activeModal:null,loadProductRatings(){}};
+ vm.createContext(catalog);vm.runInContext(fresh,catalog);
+ callback({exists:()=>false});
+ assert.equal(catalog.productsDB.length,0);assert.equal(catalog.window.productsDB.length,0);
+ assert.equal(clears,1);assert.equal(writes,0);assert.equal(renders,1);
+ callback({exists:()=>true,forEach(fn){fn({val(){childReads++;return {id:1}}})}});
+ assert.equal(childReads,1);assert.equal(catalog.productsDB[0].id,1);assert.equal(writes,1);assert.equal(renders,2);
+ const img={window:{devicePixelRatio:2},URL,encodeURIComponent};vm.createContext(img);vm.runInContext(cut(html,'    function _thumb(url, w) {','    window._thumb = _thumb;'),img);
+ assert.equal(img._thumb('https://images.weserv.nl/?url=a',200),'https://images.weserv.nl/?url=a');
+ assert.match(img._thumb('https://example.com/images.weserv.nl/a',200),/^https:\/\/images\.weserv\.nl\/\?url=/);
+ assert.equal(img._thumb('http-invalid',200),'http-invalid');
+ assert.equal(img._thumb('data:image/png;base64,abc',200),'data:image/png;base64,abc');
+}
