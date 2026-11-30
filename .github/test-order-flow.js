@@ -548,7 +548,7 @@ async function main() {
   eq(tgBy('sendMessage').filter((c) => ADMINS.includes(String(c.payload.chat_id))).length, 3, 'adminlarga ham dublikat ketmadi');
   // b) Belgini yozib bo'lmadi — bu safar YUBORILMAYDI, keyingi urinish yuboradi
   resetWorld(baseData());
-  dbFail = (m, p) => (m === 'PATCH' && /\/notification_outbox\/[^/]+\/done$/.test(p) ? 503 : null);
+  dbFail = (m, p, b) => (m === 'PUT' && p.startsWith('/notification_outbox/') && String(b || '').includes('"customer":"sending"') ? 503 : null);
   const r9e = await placeOrder(CUSTOMER, [{ id: '1', size: '', qty: 1 }], 'attempt_mark_123');
   const key9e = CUSTOMER + '_' + r9e.data.order.id;
   eq(custSends().length, 0, 'belgi yozilmasa mijozga yuborilmadi (dublikat xavfi yo\'q)');
@@ -574,6 +574,22 @@ async function main() {
   tgThrow = null;
   ok(String(db.read('notification_outbox/' + key9g2 + '/done/customer')).startsWith('uncertain'), 'noaniq natija belgilandi');
   ok(db.read('notification_outbox/' + key9g2).delivered === true, 'noaniq mijoz xabari qayta urinishga sabab bo\'lmadi');
+  ok(db.read('notification_outbox/' + key9g2).deliveryUncertain.includes('customer'), 'noaniq natija alohida audit maydonida');
+  // A lost lease immediately before a send must not permit the stale worker to send.
+  resetWorld(baseData());
+  let fenced = false;
+  dbFail = (m, p, b) => {
+    if (!fenced && m === 'GET' && p.startsWith('/notification_outbox/') && tgBy('sendMessage').length === 3) {
+      fenced = true;
+      db.set(p.slice(1) + '/leaseUntil', 0);
+    }
+    return null;
+  };
+  const fencedOrder = await placeOrder(CUSTOMER, [{id:'1',size:'',qty:1}], 'attempt_fence_123');
+  dbFail = null;
+  eq(fencedOrder.status, 201, 'lease expiry does not undo order');
+  ok(fenced, 'lease expiry injected');
+  eq(custSends().length, 0, 'expired lease cannot send customer notice');
   // e) Matnlar: "yuborildi" va "qabul qilindi" endi bir-biriga o'xshamaydi
   resetWorld(baseData());
   const r9h = await placeOrder(CUSTOMER, [{ id: '1', size: '', qty: 1 }], 'attempt_txt_123');

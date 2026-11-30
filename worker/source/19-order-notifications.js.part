@@ -317,27 +317,47 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
   //    marta kelardi. Endi yuborishdan OLDIN bazaga "sending" yoziladi va
   //    keyingi urinishlar uni ko'rib qayta yubormaydi. Belgi yozilmasa — bu
   //    safar yubormaymiz (keyingi urinish yuboradi).
-  const sendCustomerOnce = async (payload) => {
+  const sendNoticeOnce = async (key, payload) => {
     try {
-      await rtdbPatch(ctx.dbUrl, path + "/done", { customer: "sending" }, token);
+      // Fence the durable send marker with the current event lease. An expired
+      // worker must not start another Telegram send after a new worker claims.
+      const marked = await rtdbEtagMutate(ctx.dbUrl, path, token, (cur) => {
+        if (!cur || cur.lease !== lease || Number(cur.leaseUntil) <= Date.now())
+          return { abort: true, result: { state: "lease_lost" } };
+        if (cur.done && cur.done[key])
+          return { abort: true, result: { state: "marked", value: cur.done[key] } };
+        const next = cloneJson(cur);
+        next.done = { ...(next.done || {}), [key]: "sending" };
+        return { value: next, result: { state: "claimed" } };
+      });
+      if (marked.result && marked.result.state === "marked") {
+        done[key] = marked.result.value;
+        return;
+      }
+      if (!marked.committed) {
+        retry = true;
+        errors.push(key + ": lease yo'qotildi");
+        return;
+      }
     } catch (_) {
       retry = true;
-      errors.push("customer: belgi yozilmadi");
+      errors.push(key + ": belgi yozilmadi");
       return;
     }
-    done.customer = "sending";
+    done[key] = "sending";
     const res = await telegramCall(env, "sendMessage", payload);
-    if (res.ok) done.customer = true;
-    else if (res.permanent) done.customer = "err: " + res.error;
-    else if (res.uncertain) done.customer = "uncertain: " + res.error; // dublikatdan ko'ra — yo'qotish
+    if (res.ok) done[key] = true;
+    else if (res.permanent) done[key] = "err: " + res.error;
+    else if (res.uncertain) done[key] = "uncertain: " + res.error;
     else {
-      // Telegram javob berdi (429/5xx) — xabar yetmagan: belgini olib tashlaymiz,
-      // yakuniy yozuv uni o'chiradi va keyingi urinish qayta yuboradi.
-      delete done.customer;
+      // A known rejection may retry. If final persistence fails, the durable
+      // sending marker remains ambiguous and requires reconciliation.
+      delete done[key];
       retry = true;
-      errors.push("customer: " + res.error);
+      errors.push(key + ": " + res.error);
     }
   };
+  const sendCustomerOnce = (payload) => sendNoticeOnce("customer", payload);
   let cleanupOrder = null;
 
   try {
@@ -411,7 +431,7 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
             if (done[key]) continue;
             const payload = { chat_id: adminId, text: alert, parse_mode: "HTML" };
             if (msgs[adminId]) payload.reply_parameters = { message_id: msgs[adminId], allow_sending_without_reply: true };
-            record(key, await telegramCall(env, "sendMessage", payload));
+            await sendNoticeOnce(key, payload);
           }
         }
         if (!done.customer) {
@@ -433,11 +453,15 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
   }
 
   const finishedAt = Date.now();
-  await rtdbEtagMutate(ctx.dbUrl, path, token, (cur) => {
+  const finalized = await rtdbEtagMutate(ctx.dbUrl, path, token, (cur) => {
     if (!cur || cur.lease !== lease) return { abort: true, result: null };
     const next = cloneJson(cur);
     next.done = done;
     next.delivered = !retry;
+    // delivered means the queue is terminal, not proof that Telegram received
+    // every message. Explicitly expose ambiguous and permanently failed sends.
+    next.deliveryUncertain = Object.keys(done).filter(k => done[k] === "sending" || String(done[k]).startsWith("uncertain:"));
+    next.deliveryFailed = Object.keys(done).filter(k => String(done[k]).startsWith("err:"));
     next.leaseUntil = 0;
     const attempts = Number(next.attempts) || 0;
     if (!retry) {
@@ -454,6 +478,7 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
     next.finishedAt = finishedAt;
     return { value: next, result: null };
   });
+  if (!finalized.committed) return { state: "lease_lost", errors };
   // 🧹 Xabarlardan KEYIN (eng past ustuvorlik): buyurtma/bekor qilish paytida
   //    mahsulotlarga qo'yilgan vaqtinchalik belgilarni tozalaymiz. Ular endi
   //    kerak emas (o'tish yakunlangan), lekin o'chirilmasa `products` tugunida
