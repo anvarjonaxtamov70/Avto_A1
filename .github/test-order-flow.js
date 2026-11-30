@@ -1051,6 +1051,35 @@ async function main() {
     eq(await sniff(empty),null,'empty stream has no MIME signature');
   }
 
+  // Image proxy: bound decoded bytes and check each redirect before fetching.
+  {
+    const start=workerSource.indexOf('const IMG_PROXY_HOSTS =');
+    const end=workerSource.indexOf('function guessMime(',start);
+    const helpers=new Function('fetch',workerSource.slice(start,end)+';return {readBoundedImageBody,fetchImageProxyTarget};');
+    let requests=[];
+    const responses=[];
+    const h=helpers(async(url,opts)=>{requests.push({url,redirect:opts.redirect});return responses.shift()});
+    const stream=parts=>new ReadableStream({start(c){for(const p of parts)c.enqueue(Uint8Array.from(p));c.close()}});
+    eq(Array.from(await h.readBoundedImageBody(stream([[1,2],[3,4]]),4)),[1,2,3,4],'image exact limit preserves all bytes');
+    eq(await h.readBoundedImageBody(stream([[1,2],[3,4,5]]),4),null,'oversized image rejected without content length');
+    let cancelled=0,reads=0;
+    const oversized={getReader:()=>({read:async()=>{reads++;return {done:false,value:new Uint8Array(5)}},cancel:()=>{cancelled++;return Promise.resolve()},releaseLock(){}})};
+    eq(await h.readBoundedImageBody(oversized,4),null,'oversized first chunk rejected');
+    eq(reads,1,'oversized stream stops reading immediately');
+    eq(cancelled,1,'oversized stream is cancelled');
+    const redirect=location=>new Response(null,{status:302,headers:{Location:location}});
+    responses.push(redirect('https://example.invalid/private'));
+    eq(await h.fetchImageProxyTarget(new URL('https://i.ibb.co/a'),undefined),null,'off-list redirect rejected');
+    eq(requests.length,1,'off-list host never fetched');
+    eq(requests[0].redirect,'manual','automatic redirect disabled');
+    requests=[];responses.push(redirect('https://image.ibb.co/b'),new Response('ok'));
+    eq((await h.fetchImageProxyTarget(new URL('https://i.ibb.co/a'),undefined)).status,200,'allowlisted HTTPS redirect works');
+    eq(requests.map(x=>x.url),['https://i.ibb.co/a','https://image.ibb.co/b'],'only allowlisted destinations fetched');
+    requests=[];responses.push(...Array.from({length:4},()=>redirect('/loop')));
+    eq(await h.fetchImageProxyTarget(new URL('https://i.ibb.co/a'),undefined),null,'redirect loop bounded');
+    eq(requests.length,4,'maximum four upstream requests');
+  }
+
   // ===== Persisted quotes and ambiguous catalog recovery =====
   {
     resetWorld(baseData());
