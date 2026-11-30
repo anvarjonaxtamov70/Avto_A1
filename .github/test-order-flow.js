@@ -972,6 +972,53 @@ async function main() {
     eq(claimedStatus.state.pending.leaseUntil,now+45000,'status lease recalculated after ETag retry');
   }
 
+  // Variant identity scans must remain linear for many lines of one product.
+  {
+    const src = workerSource;
+    const quoteSrc = src.slice(src.indexOf('async function buildOrderQuote('),src.indexOf('async function renewAttemptLease('));
+    const stockSrc = src.slice(src.indexOf('async function resolveOrderStockItems('),src.indexOf('async function restockOperationKey('));
+    let reads = 0;
+    const variants = Array.from({length:1000},(_,i)=>({key:String(i),val:{get size(){reads++;return 'v'+i},stock:5}}));
+    const catalog = [{key:'p',val:{id:1,name:'Variant',price:100,product_type:'razmerli',sizes:variants}}];
+    const get = async (url,path)=>path==='products'?catalog:[];
+    const entries = raw=>raw || [];
+    const error = (status,message)=>Object.assign(Error(message),{status});
+    const quote = new Function('rtdbGet','toEntries','httpError','cleanText',quoteSrc+';return buildOrderQuote;')(get,entries,error,v=>String(v||''));
+    const restore = new Function('rtdbGet','toEntries','retryableInventoryConflict',stockSrc+';return resolveOrderStockItems;')(get,entries,message=>{throw Error(message)});
+    const items = Array.from({length:40},(_,i)=>({id:'1',size:'v'+i,qty:1,lineKey:'line'+i}));
+    const intent = {items,customer:{name:'Test'},delivery:{},payment:{},cashbackRequested:0};
+    const result = await quote({dbUrl:'mock'},'token','u',intent,'1234567890123456');
+    eq(result.total,4000,'40 variant quote lines preserve total');
+    eq(result.items.map(x=>x.sizeKey),items.map((_,i)=>String(i)),'quote preserves variant keys');
+    eq(reads,1000,'quote scans each variant label once');
+    reads=0;
+    const restored = await restore({dbUrl:'mock'},'token',{itemDetails:items});
+    eq(restored.map(x=>x.sizeKey),items.map((_,i)=>String(i)),'restock preserves variant keys');
+    eq(reads,1000,'restock scans each variant label once');
+    variants.push({key:'duplicate',val:{size:'v0',stock:1}});
+    let rejected=false;
+    try {await quote({dbUrl:'mock'},'token','u',intent,'1234567890123456')} catch(e){rejected=e.status===409}
+    ok(rejected,'duplicate requested variant still rejects quote');
+    const ambiguous = await restore({dbUrl:'mock'},'token',{itemDetails:items});
+    eq(ambiguous.length,39,'ambiguous variant alone is skipped in restore');
+    eq(ambiguous.skipped[0].reason,'razmer topilmadi','ambiguous restore reason preserved');
+  }
+  // Two independent customers contend for the last unit, not just cashback.
+  {
+    const data=baseData(); data.products[0].stock=1; resetWorld(data);
+    const buy=(uid,attemptId)=>call('/order-commit',{
+      initData:initDataFor(uid),attemptId,items:[{id:'1',size:'',qty:1}],
+      customer:{name:'Test'},delivery:{method:'courier'},payment:{method:'cash'},notifyMode:'split'
+    });
+    const results=await Promise.all([buy(CUSTOMER,'scarce_stock_a'),buy(OTHER,'scarce_stock_b')]);
+    eq(results.map(x=>x.status).sort((a,b)=>a-b),[201,409],'only one concurrent buyer can reserve the last unit');
+    eq(stockOf(0),0,'parallel buyers never make stock negative');
+    const winner=results[0].status===201?0:1;
+    const retry=await buy(winner===0?CUSTOMER:OTHER,winner===0?'scarce_stock_a':'scarce_stock_b');
+    eq(retry.status,200,'winning attempt is idempotent');
+    eq(stockOf(0),0,'winning retry does not decrement stock twice');
+  }
+
   // ===== Persisted quotes and ambiguous catalog recovery =====
   {
     resetWorld(baseData());
