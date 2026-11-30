@@ -796,6 +796,59 @@ async function main() {
     eq(current.status,'bekor_qilingan','late delivery publication cannot reopen cancelled order');
   }
 
+  // ===== Recovery, zero-balance projection and lease retry regression =====
+  {
+    const data = baseData();
+    data.users[CUSTOMER].phase2 = {cashbackTotal:10000,cashbackSpent:0};
+    data.loyalty_accounts = {[CUSTOMER]:{version:3,earned:10000,spent:10000,refunded:0,reversed:0}};
+    resetWorld(data);
+    const request = {initData:initDataFor(CUSTOMER),attemptId:'finance_zero_repair',
+      items:[{id:'1',size:'',qty:1}],customer:{name:'Ali'},delivery:{method:'courier'},
+      payment:{method:'cash'},cashbackRequested:10000,notifyMode:'split'};
+    const zero = await call('/order-commit', request);
+    eq(zero.status,201,'zero balance order succeeds without discount');
+    eq(zero.data.order.cashbackUsed,0,'server never spends stale client balance');
+    eq(db.read('users/'+CUSTOMER+'/phase2/cashbackSpent'),10000,'zero spend repairs stale balance projection');
+    eq(db.read('users/'+CUSTOMER+'/phase2/loyaltyProjection/version'),4,'zero spend publishes current version');
+    const repeat = await call('/order-commit',request);
+    eq(repeat.status,200,'zero spend retry succeeds');
+    eq(db.read('loyalty_accounts/'+CUSTOMER+'/version'),4,'zero spend retry cannot duplicate operation');
+
+    const states = ['kutilmoqda','qabul','yolda','yetkazildi','bekor_qilingan'];
+    const transitions = {kutilmoqda:['qabul','bekor_qilingan'],qabul:['yolda','bekor_qilingan'],yolda:['yetkazildi','bekor_qilingan'],yetkazildi:['bekor_qilingan'],bekor_qilingan:[]};
+    const stateSource = workerSource.slice(workerSource.indexOf('function orderStateMatchesCommit('),workerSource.indexOf('async function reconcileCommittedOrder('));
+    const matches = new Function('ORDER_STATUSES','ORDER_TRANSITIONS',stateSource+';return orderStateMatchesCommit;')(states,transitions);
+    ok(matches({current:'bekor_qilingan',version:4},'kutilmoqda'),'stale commit can finalize after cancellation');
+    ok(matches({current:'qabul',version:2,pending:{from:'qabul',target:'yolda',transitionVersion:2}},'yolda'),'valid pending transition accepted');
+    ok(!matches({current:'qabul',version:2},'yetkazildi'),'unexplained earlier state rejected');
+    ok(!matches({current:'kutilmoqda',version:2,pending:{from:'kutilmoqda',target:'yetkazildi',transitionVersion:2}},'yetkazildi'),'invalid transition rejected');
+    ok(!matches({current:'unknown',version:2},'qabul'),'invalid state rejected');
+
+    const finalizeSrc = workerSource.slice(workerSource.indexOf('async function finalizeOrderAttempt('),workerSource.indexOf('async function reconcileUserOrderProjection('));
+    const durable = {ok:true,committed:true,attemptId:'a',order:{id:'o',status:'yetkazildi'}};
+    const finalize = new Function('rtdbEtagMutate','httpError',finalizeSrc+';return finalizeOrderAttempt;')(
+      async (url,key,token,mutate)=>({result:mutate({state:'committed',payloadHash:'h',result:durable}).result}),
+      (status,message)=>Object.assign(new Error(message),{status})
+    );
+    eq(await finalize({dbUrl:'mock'},'token','path','u','a','h',{id:'o',status:'kutilmoqda'}),durable,'concurrent finalize returns durable response');
+
+    const attemptSrc = workerSource.slice(workerSource.indexOf('async function claimOrderAttempt('),workerSource.indexOf('async function finalizeOrderAttempt('));
+    const statusSrc = workerSource.slice(workerSource.indexOf('async function claimOrderStatus('),workerSource.indexOf('function retryableInventoryConflict('));
+    let now = 1000;
+    const delayedMutation = async (url,key,token,mutate) => {
+      mutate(null); // first ETag attempt loses
+      now += 50000;
+      const decision = mutate(null);
+      return {result:decision.result,value:decision.value};
+    };
+    const claimAttempt = new Function('rtdbEtagMutate','Date','ATTEMPT_LEASE_MS',attemptSrc+';return claimOrderAttempt;')(delayedMutation,{now:()=>now},45000);
+    const claimedAttempt = await claimAttempt({dbUrl:'mock'},'token','path','u','a','h',{},'owner');
+    eq(claimedAttempt.leaseUntil,now+45000,'attempt lease recalculated after ETag retry');
+    const claimStatus = new Function('rtdbEtagMutate','Date','STATUS_LEASE_MS','ORDER_TRANSITIONS',statusSrc+';return claimOrderStatus;')(delayedMutation,{now:()=>now},45000,transitions);
+    const claimedStatus = await claimStatus({dbUrl:'mock'},'token','u_o','kutilmoqda','qabul','owner');
+    eq(claimedStatus.state.pending.leaseUntil,now+45000,'status lease recalculated after ETag retry');
+  }
+
   // ===== 10) Eskirgan initData =====
   console.log('▶ 10) eskirgan initData');
   const oldInit = await call('/order-status', { initData: initDataFor(ADMINS[0], 2 * 3600), uid: CUSTOMER, orderId: '1', status: 'qabul' });

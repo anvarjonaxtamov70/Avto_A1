@@ -1870,8 +1870,10 @@ async function buildCanonicalOrder(identity, intent, quote, payloadHash, cashbac
 }
 
 async function claimOrderAttempt(ctx, token, attemptPath, uid, attemptId, payloadHash, quote, owner) {
-  const now = Date.now();
   const claim = await rtdbEtagMutate(ctx.dbUrl, attemptPath, token, (current) => {
+    // ETag conflicts and slow reads can delay this callback. Grant the lease
+    // from the actual mutation attempt, not the start of the HTTP request.
+    const now = Date.now();
     if (current) {
       if (current.payloadHash !== payloadHash) throw httpError(409, "attemptId boshqa payload bilan ishlatilgan");
       if (current.state === "committed" || current.state === "rejected") {
@@ -1908,7 +1910,7 @@ async function claimOrderAttempt(ctx, token, attemptPath, uid, attemptId, payloa
 
 async function finalizeOrderAttempt(ctx, token, attemptPath, uid, attemptId, payloadHash, canonicalOrder) {
   const resultBody = { ok: true, committed: true, attemptId, order: canonicalOrder };
-  await rtdbEtagMutate(ctx.dbUrl, attemptPath, token, (current) => {
+  const finalized = await rtdbEtagMutate(ctx.dbUrl, attemptPath, token, (current) => {
     if (!current || current.payloadHash !== payloadHash) throw httpError(409, "attempt yakuni mos emas");
     if (current.state === "committed") return { abort: true, result: current };
     if (current.state === "rejected") throw httpError(409, "rad etilgan attempt yakunlanmaydi");
@@ -1923,7 +1925,9 @@ async function finalizeOrderAttempt(ctx, token, attemptPath, uid, attemptId, pay
     };
     return { value, result: value };
   });
-  return resultBody;
+  // A concurrent reconciler may already have persisted a response. Replay
+  // that exact response instead of returning our potentially stale snapshot.
+  return finalized.result.result;
 }
 
 async function reconcileUserOrderProjection(ctx, token, identity, quote, payloadHash, canonicalOrder) {
@@ -1950,6 +1954,20 @@ async function reconcileUserOrderProjection(ctx, token, identity, quote, payload
   });
 }
 
+function orderStateMatchesCommit(value, canonicalStatus) {
+  if (!value || !Number.isFinite(Number(value.version))) return false;
+  const stateRank = ORDER_STATUSES.indexOf(String(value.current));
+  const snapshotRank = ORDER_STATUSES.indexOf(String(canonicalStatus));
+  if (stateRank < 0 || snapshotRank < 0) return false;
+  // A concurrent admin can advance the state after our canonical read.
+  // Accept a valid newer state without rewriting it.
+  if (stateRank >= snapshotRank) return true;
+  return !!value.pending && value.pending.target === canonicalStatus &&
+    value.pending.from === value.current &&
+    (ORDER_TRANSITIONS[value.current] || []).includes(canonicalStatus) &&
+    Number.isFinite(Number(value.pending.transitionVersion));
+}
+
 async function reconcileCommittedOrder(ctx, token, identity, intent, payloadHash, quote, canonicalOrder, attemptPath) {
   if (!canonicalMatchesAttempt(canonicalOrder, identity.uid, quote, payloadHash)) {
     throw httpError(409, "canonical buyurtma boshqa payloadga tegishli");
@@ -1966,12 +1984,7 @@ async function reconcileCommittedOrder(ctx, token, identity, intent, payloadHash
       "order_state/" + orderKey,
       { current: String(canonicalOrder.status || "kutilmoqda"), pending: null, version: 0, updatedAt: Date.now() },
       token,
-      (value) => {
-        if (!value || !ORDER_STATUSES.includes(String(value.current)) || !Number.isFinite(Number(value.version))) return false;
-        if (String(value.current) === String(canonicalOrder.status)) return true;
-        return !!value.pending && value.pending.target === canonicalOrder.status &&
-          value.pending.from === value.current && Number.isFinite(Number(value.pending.transitionVersion));
-      }
+      (value) => orderStateMatchesCommit(value, canonicalOrder.status || "kutilmoqda")
     ),
     rtdbCreateIfNull(
       ctx.dbUrl,
@@ -1987,9 +2000,10 @@ async function reconcileCommittedOrder(ctx, token, identity, intent, payloadHash
       (value) => !!value && value.type === "order_created" && value.uid === identity.uid &&
         value.orderKey === orderKey && String(value.orderId) === String(quote.orderId)
     ),
-    // Cashback ishlatilmagan bo'lsa hisob o'zgarmagan — proyeksiyani qayta
-    // yozish shart emas (4 ta subrequest tejaladi).
-    Number(canonicalOrder.cashbackUsed) > 0
+    // A requested spend can be zero when another order exhausted the balance.
+    // The ledger was still touched; repair any stale projection in that case.
+    // Requests which never asked for cashback still avoid these subrequests.
+    (Number(quote.cashbackRequested) > 0 || Number(canonicalOrder.cashbackUsed) > 0)
       ? ensureLoyaltyAccount(ctx, token, identity.uid)
         .then((account) => writeLoyaltyProjection(ctx, token, identity.uid, account))
       : null,
@@ -2130,8 +2144,8 @@ async function handleOrderCommit(request, env, execCtx) {
 
 async function claimOrderStatus(ctx, token, orderKey, currentStatus, targetStatus, owner) {
   const path = "order_state/" + orderKey;
-  const now = Date.now();
   const result = await rtdbEtagMutate(ctx.dbUrl, path, token, (raw) => {
+    const now = Date.now();
     const state = raw && typeof raw === "object"
       ? cloneJson(raw)
       : { current: currentStatus, pending: null, version: 0 };
