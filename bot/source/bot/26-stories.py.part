@@ -109,6 +109,7 @@ async def handle_photo_redirect(message: types.Message):
         return
 
     try:
+        baseline, turn = _ensure_ai_session(user_id, lang, _tg_display_name(message.from_user))
         await bot.send_chat_action(chat_id=message.chat.id, action="typing")
         notice = await message.reply(t(lang, "photo_analyzing"))
 
@@ -182,19 +183,12 @@ async def handle_photo_redirect(message: types.Message):
             except Exception as e:
                 logging.error(f"Rasm bo'yicha tovar qidirish xatosi: {e}")
 
-        # Rasm natijasini AI suhbat XOTIRASIGA yozamiz. Shu tuzatish tufayli mijoz keyin
-        # "Gazel 2004" desa, AI JORIY mavzuni (rasmda topilgan detal) eslab qoladi va
-        # eski mavzuga (mas. porshen) qaytib, razmer to'qib chiqarmaydi.
-        try:
-            sess = _ensure_ai_session(user_id, lang, _tg_display_name(message.from_user))
-            sess.append({"role": "user", "content": "[Men zapchast rasmini yubordim — buni aniqlab ber]"})
-            sess.append({"role": "assistant", "content": reply})
-            if len(sess) > 17:
-                ai_sessions[user_id] = [sess[0]] + sess[-16:]
-        except Exception as e:
-            logging.error(f"Rasm kontekstini xotiraga yozish xatosi: {e}")
-
+        # Keep the image context only after delivery and only if the original
+        # session has not been reset, evicted or replaced by another turn.
+        turn.append({"role": "user", "content": "[Men zapchast rasmini yubordim — buni aniqlab ber]"})
+        turn.append({"role": "assistant", "content": reply})
         await message.reply(esc(reply) + matches_text, reply_markup=shop_kb, parse_mode="HTML")
+        _commit_ai_turn(user_id, baseline, turn)
     except Exception as e:
         logging.error(f"Rasm tahlili xatosi: {e}")
         await message.reply(t(lang, "photo_vision_failed"), reply_markup=shop_kb)
