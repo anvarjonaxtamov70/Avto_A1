@@ -2,12 +2,14 @@ import ast
 import asyncio
 import copy
 import logging
+import time
+import uuid
 from pathlib import Path
 
 # Run the real functions without importing aiohttp or contacting Firebase.
 tree = ast.parse((Path(__file__).resolve().parents[1] / "bulk_import_fixed.py").read_text(encoding="utf-8"))
-nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in {"_node_items", "_append_products_safe"}]
-env = {"asyncio": asyncio, "log": logging.getLogger("test")}
+nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in {"_node_items", "_append_products_safe", "_claim_request", "_finish"}]
+env = {"asyncio": asyncio, "log": logging.getLogger("test"), "time": time, "uuid": uuid}
 exec(compile(ast.Module(body=nodes, type_ignores=[]), "<product-append>", "exec"), env)
 append = env["_append_products_safe"]
 
@@ -43,7 +45,37 @@ class Session:
         self.version += 1
         return Response(200)
 
+class RequestSession:
+    def __init__(self):
+        self.value = {"needs_processing": True, "status": "pending", "request_id": "r1"}
+        self.version = 0
+        self.puts = 0
+    def get(self, url, **kwargs):
+        assert url == "ai_bulk_requests/1"
+        return Response(200, self.value, str(self.version))
+    def put(self, url, json, headers, **kwargs):
+        assert url == "ai_bulk_requests/1"
+        self.puts += 1
+        if headers["if-match"] != str(self.version):
+            return Response(412)
+        self.value = copy.deepcopy(json)
+        self.version += 1
+        return Response(200)
+
 async def main():
+    req = RequestSession()
+    observed = copy.deepcopy(req.value)
+    claim = await env["_claim_request"](req, str, "1", observed)
+    assert claim and req.value["status"] == "processing"
+    assert await env["_claim_request"](req, str, "1", observed) is None
+    assert not await env["_finish"](req, str, "1", "wrong", "done", "", 3)
+    assert await env["_finish"](req, str, "1", claim["claim_id"], "done", "", 3)
+    assert req.value["added"] == 3 and req.value["status"] == "done"
+    req.value = dict(observed, request_id="r2")
+    req.version += 1
+    assert not await env["_finish"](req, str, "1", claim["claim_id"], "done", "", 3)
+    assert req.value["request_id"] == "r2" and req.value["status"] == "pending"
+
     s = Session({"3": {"id": 2, "stock": 5}}, race=True)
     products = [{"id": 3, "name": "A"}, {"id": 4, "name": "B"}]
     assert await append(s, lambda x:x, products, 4)
