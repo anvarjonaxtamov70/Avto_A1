@@ -112,6 +112,9 @@ jobs:
       - name: Toast XSS and chat message schema regression
         run: node .github/test-toast-chat-security.js
 
+      - name: Chat routing and order rendering regression
+        run: node .github/test-chat-routing.js
+
       # ⚡ Adaptiv tezlik rejimi (low/mid/high): Telegram qurilma sinfi,
       # GPU, qo'lda tanlov, kesh muddati, qorovul bahosi (index.html dan haqiqiy kod).
       - name: Adaptiv tezlik rejimi sinovi
@@ -173,3 +176,20 @@ jobs:
       # Light/Dark carousel: JS'ni DOM mockda HAQIQATAN ishga tushiradi.
       - name: Sky Glass — jonli mantiq testi (3 CTA, swipe, Dark/Light)
         run: node .github/test-light-banner-behavior.js
+
+  firebase-rules:
+    name: Firebase rules emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install isolated emulator test dependencies
+        run: npm install --no-save --no-package-lock --no-audit --no-fund firebase-tools@14.22.0 firebase@11.10.0 @firebase/rules-unit-testing@4.0.1
+      - name: Run actual RTDB authorization tests (demo project only)
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          npx --no-install firebase emulators:exec --only database --project demo-avto-a1 "node .github/test-firebase-rules-emulator.js"

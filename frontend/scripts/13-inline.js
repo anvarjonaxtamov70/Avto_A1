@@ -2898,14 +2898,14 @@ window.clearAppCache = () => {
                         let carOptHTML = carOpt && carOpt !== "Universal" ? `<span class="od-car-opt">[${escHtml(carOpt)}]</span>` : '';
                         let imgSrc = p.img || p.image || '';
                         let imgTag = imgSrc 
-                            ? `<img class="od-item-img" src="${imgSrc}" alt="${escHtml(p.name)}" onerror="this.style.display='none'">` 
+                            ? `<img class="od-item-img" src="${escHtml(imgSrc)}" alt="${escHtml(p.name)}" onerror="this.style.display='none'">` 
                             : `<div class="od-item-img" style="display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--text-muted);">📦</div>`;
                         iH += `<div class="od-item">
                             ${imgTag}
                             <div class="od-item-info">
                                 <div class="od-item-name">${escHtml(p.name)} ${carOptHTML}</div>
                                 <div class="od-item-meta">
-                                    <span class="od-item-qty">×${o.items[fullId]}</span>
+                                    <span class="od-item-qty">×${escHtml(o.items[fullId])}</span>
                                     <span class="od-item-price">${(p.price * o.items[fullId]).toLocaleString()} so'm</span>
                                 </div>
                             </div>
@@ -2926,6 +2926,11 @@ window.clearAppCache = () => {
     //    (buyurtma yozuvi SERVER-OWNED bo'lgani uchun). Egasi faqat 'mijoz' nomidan
     //    yozadi; jonli listener orqali yangilanadi. Eski order.messages faqat
     //    O'QISH uchun zaxira (order_chats bo'sh bo'lsa).
+    window._detachCustomerChat = function () {
+        var ref = window._custChatRef;
+        window._custChatRef = null;
+        if (ref) { try { ref.off('value'); } catch (e) { console.warn('Customer chat detach failed', e); } }
+    };
     window.renderChatMessages = () => {
         let box = document.getElementById('od-chat-messages');
         if(!box) return;
@@ -2958,12 +2963,14 @@ window.clearAppCache = () => {
         }
 
         // Avvalgi listenerni uzamiz (xotira oqishiga qarshi)
-        if (window._custChatRef) { try { window._custChatRef.off('value'); } catch (e) {} window._custChatRef = null; }
+        window._detachCustomerChat();
 
         if (uid && oid != null && typeof db !== 'undefined' && db.ref) {
             try {
-                window._custChatRef = db.ref('order_chats/' + uid + '/' + oid);
-                window._custChatRef.on('value', function (snap) {
+                var ref = db.ref('order_chats/' + uid + '/' + oid);
+                window._custChatRef = ref;
+                ref.on('value', function (snap) {
+                    if (window._custChatRef !== ref || window.currentUser !== uid || currentOpenOrderId !== oid) return;
                     var val = snap.val();
                     var msgs = [];
                     if (val && typeof val === 'object') {
@@ -2971,7 +2978,9 @@ window.clearAppCache = () => {
                     }
                     if (!msgs.length && legacy.length) msgs = legacy;   // eski buyurtmalar uchun zaxira
                     paint(msgs);
-                }, function () { paint(legacy); });
+                }, function () {
+                    if (window._custChatRef === ref && window.currentUser === uid && currentOpenOrderId === oid) paint(legacy);
+                });
             } catch (e) { paint(legacy); }
         } else {
             paint(legacy);
@@ -2979,30 +2988,27 @@ window.clearAppCache = () => {
     };
 
     // 💬 PREMIUM CHAT: Xabar jo'natish tugmasi — order_chats ga push (sender:'mijoz')
-    window.sendOrderMessage = () => {
-        let input = document.getElementById('od-chat-input');
-        if(!input) return;
-
-        let text = input.value.trim();
-        if(!text) return;
-        if (!window.currentUser || currentOpenOrderId == null) return;
-
-        let now = new Date();
-        let timeString = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
-
-        var _send = function () {
-            try {
-                db.ref('order_chats/' + window.currentUser + '/' + currentOpenOrderId)
-                  .push({ sender: 'mijoz', text: text, time: timeString })
-                  .catch(function () { try { showToast("Xabar saqlanmadi — qayta urinib ko'ring", "warning"); } catch (e) {} });
-                input.value = '';   // jonli listener o'zi qayta chizadi
-            } catch (e) {
-                try { showToast("Xabar saqlanmadi — qayta urinib ko'ring", "warning"); } catch (e2) {}
-            }
-        };
-        // Yozishdan oldin auth kafolatlanadi (qoidalar auth.uid === $uid ni talab qiladi)
-        if (window._ensureAuth) { window._ensureAuth().then(_send, _send); }
-        else _send();
+    window.sendOrderMessage = async () => {
+        const input = document.getElementById('od-chat-input');
+        if (!input || input._a1Sending) return;
+        const draft = input.value;
+        const text = draft.trim();
+        const uid = window.currentUser;
+        const oid = currentOpenOrderId;
+        if (!text || !uid || oid == null) return;
+        const now = new Date();
+        const time = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
+        input._a1Sending = true;
+        try {
+            if (window._ensureAuth) await window._ensureAuth();
+            if (window.currentUser !== uid || currentOpenOrderId !== oid) return;
+            await db.ref('order_chats/' + uid + '/' + oid).push({ sender: 'mijoz', text, time });
+            if (window.currentUser === uid && currentOpenOrderId === oid && input.value === draft) input.value = '';
+        } catch (e) {
+            showToast("Xabar saqlanmadi — qayta urinib ko'ring", "warning");
+        } finally {
+            input._a1Sending = false;
+        }
     };
 
 // =====================================
@@ -3034,12 +3040,16 @@ window.openAdminChat = (uid, orderId) => {
     // Xabarlarni o'qib, ekranga chizish
     window.renderAdminChatMessages = () => {
         let box = document.getElementById('admin-chat-messages');
+        if (!box) return;
         box.innerHTML = '<p style="text-align:center; color:gray;">Yuklanmoqda...</p>';
     // ⚡ XOTIRA OQISHINI TUZATISH: eski listenerni o'chirib, keyin yangisini ulaymiz
     if (window._adminChatRef) { try { window._adminChatRef.off('value'); } catch(e){} }
     // 💬 order_chats/{uid}/{orderId} — buyurtma SERVER-OWNED, chat alohida tugunda.
-    window._adminChatRef = db.ref('order_chats/' + currentAdminChatUid + '/' + currentAdminChatOrderId);
-    window._adminChatRef.on('value', snapshot => {
+    const uid = currentAdminChatUid, oid = currentAdminChatOrderId;
+    const ref = db.ref('order_chats/' + uid + '/' + oid);
+    window._adminChatRef = ref;
+    ref.on('value', snapshot => {
+            if (window._adminChatRef !== ref || currentAdminChatUid !== uid || currentAdminChatOrderId !== oid) return;
             var val = snapshot.val();
             var msgs = [];
             if (val && typeof val === 'object') {
@@ -3071,55 +3081,43 @@ window.openAdminChat = (uid, orderId) => {
     // Admindan xabar jo'natish — order_chats ga push (sender:'admin'). Admin initData
     // bilan auth bo'lgani uchun qoidalar bu yozuvga ruxsat beradi. Buyurtma yozuviga
     // (users/{uid}/orders) ENDI TEGMAYMIZ — u SERVER-OWNED.
-    window.sendAdminMessage = () => {
-        let input = document.getElementById('admin-chat-input');
-        let text = input.value.trim();
-        if(!text) return;
-        if (!currentAdminChatUid || currentAdminChatOrderId == null) return;
-
-        let now = new Date();
-        let timeString = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
-
-        // Kod (best-effort) — Telegram xabarida ko'rsatish uchun
-        var _sentCode = currentAdminChatOrderId;
+    window.sendAdminMessage = async () => {
+        const input = document.getElementById('admin-chat-input');
+        if (!input || input._a1Sending) return;
+        const draft = input.value;
+        const text = draft.trim();
+        const uid = currentAdminChatUid;
+        const oid = currentAdminChatOrderId;
+        if (!text || !uid || oid == null) return;
+        const now = new Date();
+        const time = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
+        const order = (window.allFetchedOrders || []).find(o => o && String(o.uI) === String(uid) && String(o.id) === String(oid));
+        const code = order && order.code || oid;
+        input._a1Sending = true;
         try {
-            (window.allFetchedOrders || []).some(function (o) {
-                if (o && String(o.uI) === String(currentAdminChatUid) && String(o.id) === String(currentAdminChatOrderId)) {
-                    _sentCode = o.code || currentAdminChatOrderId; return true;
-                }
-                return false;
-            });
-        } catch (e) {}
-
-        var _send = function () {
-            try {
-                db.ref('order_chats/' + currentAdminChatUid + '/' + currentAdminChatOrderId)
-                  .push({ sender: 'admin', text: text, time: timeString })
-                  .then(function () {
-                        input.value = '';   // jonli listener o'zi qayta chizadi
-                        var _uidStr = String(currentAdminChatUid);
-                        // 🔔 Ilova ichidagi bildirishnoma — HAR mijozga (ilova/saytdan Telegram'siz
-                        //    buyurtma bergan mijoz ham javobni ko'radi). Bitta kalit — ro'yxat
-                        //    ustidan yozilmaydi (admin yozish huquqi bor: phase2/notifications).
-                        try {
-                            var _nid = 'oc_' + String(currentAdminChatOrderId).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + Date.now();
-                            db.ref('users/' + _uidStr + '/phase2/notifications/' + _nid).set({
-                                id: _nid, icon: '\uD83D\uDCE9', title: '#' + String(_sentCode).slice(0, 40) + ' buyurtma bo\u2018yicha javob',
-                                text: text.slice(0, 300), date: Date.now(), read: false, kind: 'order_chat', orderId: String(currentAdminChatOrderId)
-                            }).catch(function () {});
-                        } catch (e) {}
-                        // MIJOZGA TELEGRAM ORQALI XABAR — faqat Telegram hisobi bo'lsa (uid = Telegram ID)
-                        if (/^[1-9]\d{2,19}$/.test(_uidStr)) tgProxySend({
-                            chat_id: currentAdminChatUid,
-                            text: `📩 <b>#${escTg(_sentCode)}</b> buyurtmangiz bo'yicha Admindan javob keldi:\n\n💬 <i>"${escTg(text)}"</i>\n\nJavob berish uchun Avto_A1 do'koniga kiring.`,
-                            parse_mode: "HTML"
-                        });
-                  })
-                  .catch(function () { showToast("Xabar saqlanmadi — qayta urinib ko'ring", "warning"); });
-            } catch (e) { showToast("Xabar saqlanmadi — internetni tekshiring", "warning"); }
-        };
-        if (window._ensureAuth) { window._ensureAuth().then(_send, _send); }
-        else _send();
+            if (window._ensureAuth) await window._ensureAuth();
+            if (currentAdminChatUid !== uid || currentAdminChatOrderId !== oid) return;
+            await db.ref('order_chats/' + uid + '/' + oid).push({ sender: 'admin', text, time });
+            if (currentAdminChatUid === uid && currentAdminChatOrderId === oid && input.value === draft) input.value = '';
+            // The chat is durable. Notifications use the original recipient even
+            // if the admin navigates to a different order during the write.
+            const nid = 'oc_' + String(oid).replace(/[^A-Za-z0-9_-]/g, '').slice(0,60) + '_' + Date.now();
+            const notifications = [
+                Promise.resolve().then(() => db.ref('users/' + uid + '/phase2/notifications/' + nid).set({
+                    id: nid, icon: '📩', title: '#' + String(code).slice(0,40) + ' buyurtma bo‘yicha javob',
+                    text: text.slice(0,300), date: Date.now(), read: false, kind:'order_chat', orderId:String(oid)
+                }))
+            ];
+            if (/^[1-9]\d{2,19}$/.test(String(uid))) notifications.push(Promise.resolve().then(() => tgProxySend({
+                chat_id: uid, text: '📩 <b>#' + escTg(code) + '</b> buyurtmangiz bo\'yicha Admindan javob keldi:\n\n💬 <i>"' + escTg(text) + '"</i>\n\nJavob berish uchun Avto_A1 do\'koniga kiring.', parse_mode:'HTML'
+            })));
+            const results = await Promise.allSettled(notifications);
+            if (results.some(r => r.status === 'rejected')) showToast("Xabar saqlandi, bildirishnoma yuborilmadi", "warning");
+        } catch (e) {
+            showToast("Xabar saqlanmadi — qayta urinib ko'ring", "warning");
+        } finally {
+            input._a1Sending = false;
+        }
     }
     
     function openAdminStats() {
@@ -3744,9 +3742,17 @@ async function changeOrderStatus(uid, orderId, newStatus) {
                     return;
                 }
 
+                if (current === 'orderDetailModal') {
+                    window._detachCustomerChat();
+                    currentOpenOrderId = null;
+                }
                 if (current === 'adminChatModal') {
-                    // ⚡ Listenerni uzamiz (xotira oqishi bo'lmasligi uchun)
-                    if (window._adminChatRef) { try { window._adminChatRef.off('value'); window._adminChatRef = null; } catch(e){} }
+                    // Invalidate the reference before detaching queued callbacks.
+                    const ref = window._adminChatRef;
+                    window._adminChatRef = null;
+                    currentAdminChatUid = null;
+                    currentAdminChatOrderId = null;
+                    if (ref) { try { ref.off('value'); } catch(e) { console.warn('Admin chat detach failed', e); } }
                     if (window._aoBackToDetail && window._aoBackToDetail()) { updateBtns(); return; }
                     activeModal = 'adminOrdersModal';
                     _reshowModal('adminOrdersModal');
@@ -4816,7 +4822,7 @@ window._odItemsHTML = function (o) {
             : '<span class="mo-li-img"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8"/></svg></span>';
         return '<div class="mo-li">' + imgTag +
             '<div class="mo-li-mid"><div class="mo-li-nm">' + nameHTML + '</div>' +
-            '<div class="mo-li-meta">' + qty + ' dona</div></div>' +
+            '<div class="mo-li-meta">' + escHtml(qty) + ' dona</div></div>' +
             '<span class="mo-li-sum">' + (Number(lineTotal) || 0).toLocaleString() + "</span></div>";
     }
     if (o && Array.isArray(o.itemDetails) && o.itemDetails.length) {
@@ -4883,7 +4889,7 @@ window._renderOrderCancel = function (o) {
     if (!box) return;
     var st = String((o && o.status) || 'kutilmoqda');
     if (!o || st !== 'kutilmoqda' || !o.id) { box.innerHTML = ''; return; }
-    box.innerHTML = '<button type="button" id="od-cancel-btn" class="mo-btn mo-danger" onclick="cancelMyOrder(\'' + escHtml(String(o.id)) + '\')">' +
+    box.innerHTML = '<button type="button" id="od-cancel-btn" class="mo-btn mo-danger" data-order-id="' + escHtml(String(o.id)) + '" onclick="cancelMyOrder(this.dataset.orderId)">' +
         'Buyurtmani bekor qilish</button>' +
         '<div class="mo-note">Do\'kon buyurtmani qabul qilgunga qadar bekor qilish mumkin.</div>';
 };
