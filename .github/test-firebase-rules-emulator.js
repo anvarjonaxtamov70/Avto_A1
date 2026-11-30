@@ -1,0 +1,60 @@
+'use strict';
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const {ref,set,update,remove,get}=require('firebase/database');
+const fs=require('node:fs');
+async function main(){
+  const env=await initializeTestEnvironment({projectId:'demo-avto-a1',database:{rules:fs.readFileSync('database.rules.json','utf8')}});
+  let checks=0;
+  const yes=async p=>{await assertSucceeds(p);checks++};
+  const no=async p=>{await assertFails(p);checks++};
+  const customer=env.authenticatedContext('customer').database();
+  const other=env.authenticatedContext('other').database();
+  const admin=env.authenticatedContext('5105291033').database();
+  const guest=env.unauthenticatedContext().database();
+  const at=(db,p)=>p ? ref(db,p) : ref(db);
+  try{
+    await env.withSecurityRulesDisabled(async c=>{
+      await set(at(c.database(),''),{users:{customer:{profile:{name:'Ali',vip:{manual:'vip'}},orders:{o1:{status:'kutilmoqda',total:100}},phase2:{cashbackTotal:1000}},other:{profile:{name:'Vali'}}},products:{p1:{price:100,stock:5,name:'Part'}}});
+    });
+    await yes(get(at(customer,'users/customer/profile')));
+    await no(get(at(other,'users/customer/profile')));
+    await no(get(at(guest,'users/customer')));
+    await yes(update(at(customer,'users/customer/profile'),{name:'Ali 2'}));
+    await yes(update(at(customer,'users/customer/profile/vip'),{tier:'vip',isVip:true}));
+    await no(set(at(customer,'users/customer/profile/vip/manual'),'regular'));
+    await no(remove(at(customer,'users/customer/profile/vip/manual')));
+    await no(remove(at(customer,'users/customer/profile/vip')));
+    await no(remove(at(customer,'users/customer/profile')));
+    await no(set(at(customer,'users/customer/profile'),{name:'Changed'}));
+    await yes(set(at(admin,'users/customer/profile/vip/manual'),'regular'));
+    await yes(remove(at(admin,'users/customer/profile/vip/manual')));
+    await no(set(at(customer,'users/customer/profile/vip/manual'),'vip'));
+    await no(set(at(customer,'users/customer/phase2/cashbackTotal'),100000));
+    await no(set(at(customer,'loyalty_accounts/customer'),{earned:100000}));
+    await no(set(at(customer,'orders/customer_o1'),{status:'yetkazildi',total:100}));
+    await no(set(at(customer,'users/customer/orders/o1/status'),'yetkazildi'));
+    await no(set(at(customer,'products/p1/stock'),99));
+    await yes(get(at(guest,'products')));
+    const path='order_chats/customer/o1/';
+    await yes(set(at(customer,path+'m1'),{sender:'mijoz',text:'Salom',time:'10:00'}));
+    await no(set(at(customer,path+'m2'),{sender:'admin',text:'Fake',time:'10:00'}));
+    await no(set(at(customer,path+'m2'),{sender:'mijoz',text:'Missing time'}));
+    await no(set(at(customer,path+'m2'),{sender:'mijoz',text:'Extra',time:1,extra:'no'}));
+    await no(set(at(customer,path+'m1/text'),'Changed'));
+    await no(remove(at(customer,path+'m1')));
+    await no(set(at(other,path+'m2'),{sender:'mijoz',text:'Other',time:1}));
+    await yes(set(at(admin,path+'m2'),{sender:'admin',text:'Reply',time:1}));
+    await yes(set(at(customer,'users/customer/cart/p1'),1));
+    await env.withSecurityRulesDisabled(c=>set(at(c.database(),'account_merges/customer'),{to:'777000111',state:'processing'}));
+    await no(set(at(customer,'users/customer/cart/p1'),2));
+    await no(update(at(customer,'users/customer/profile'),{name:'Changed'}));
+    await no(set(at(customer,path+'m3'),{sender:'mijoz',text:'During merge',time:1}));
+    await env.withSecurityRulesDisabled(c=>update(at(c.database(),''),{'account_merges/customer':null,'uid_redirect/customer':{to:'777000111'}}));
+    await no(set(at(customer,'users/customer/story_seen/s1'),1));
+    await no(set(at(customer,'users/customer/phase2/theme'),'light'));
+    await no(set(at(customer,path+'m3'),{sender:'mijoz',text:'After merge',time:1}));
+    await yes(set(at(admin,'users/customer/profile/name'),'Admin'));
+    console.log('Firebase emulator: '+checks+' authorization checks passed');
+  }finally{await env.cleanup();}
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});

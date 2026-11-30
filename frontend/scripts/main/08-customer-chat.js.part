@@ -21,14 +21,14 @@
                         let carOptHTML = carOpt && carOpt !== "Universal" ? `<span class="od-car-opt">[${escHtml(carOpt)}]</span>` : '';
                         let imgSrc = p.img || p.image || '';
                         let imgTag = imgSrc 
-                            ? `<img class="od-item-img" src="${imgSrc}" alt="${escHtml(p.name)}" onerror="this.style.display='none'">` 
+                            ? `<img class="od-item-img" src="${escHtml(imgSrc)}" alt="${escHtml(p.name)}" onerror="this.style.display='none'">` 
                             : `<div class="od-item-img" style="display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--text-muted);">📦</div>`;
                         iH += `<div class="od-item">
                             ${imgTag}
                             <div class="od-item-info">
                                 <div class="od-item-name">${escHtml(p.name)} ${carOptHTML}</div>
                                 <div class="od-item-meta">
-                                    <span class="od-item-qty">×${o.items[fullId]}</span>
+                                    <span class="od-item-qty">×${escHtml(o.items[fullId])}</span>
                                     <span class="od-item-price">${(p.price * o.items[fullId]).toLocaleString()} so'm</span>
                                 </div>
                             </div>
@@ -49,6 +49,11 @@
     //    (buyurtma yozuvi SERVER-OWNED bo'lgani uchun). Egasi faqat 'mijoz' nomidan
     //    yozadi; jonli listener orqali yangilanadi. Eski order.messages faqat
     //    O'QISH uchun zaxira (order_chats bo'sh bo'lsa).
+    window._detachCustomerChat = function () {
+        var ref = window._custChatRef;
+        window._custChatRef = null;
+        if (ref) { try { ref.off('value'); } catch (e) { console.warn('Customer chat detach failed', e); } }
+    };
     window.renderChatMessages = () => {
         let box = document.getElementById('od-chat-messages');
         if(!box) return;
@@ -81,12 +86,14 @@
         }
 
         // Avvalgi listenerni uzamiz (xotira oqishiga qarshi)
-        if (window._custChatRef) { try { window._custChatRef.off('value'); } catch (e) {} window._custChatRef = null; }
+        window._detachCustomerChat();
 
         if (uid && oid != null && typeof db !== 'undefined' && db.ref) {
             try {
-                window._custChatRef = db.ref('order_chats/' + uid + '/' + oid);
-                window._custChatRef.on('value', function (snap) {
+                var ref = db.ref('order_chats/' + uid + '/' + oid);
+                window._custChatRef = ref;
+                ref.on('value', function (snap) {
+                    if (window._custChatRef !== ref || window.currentUser !== uid || currentOpenOrderId !== oid) return;
                     var val = snap.val();
                     var msgs = [];
                     if (val && typeof val === 'object') {
@@ -94,7 +101,9 @@
                     }
                     if (!msgs.length && legacy.length) msgs = legacy;   // eski buyurtmalar uchun zaxira
                     paint(msgs);
-                }, function () { paint(legacy); });
+                }, function () {
+                    if (window._custChatRef === ref && window.currentUser === uid && currentOpenOrderId === oid) paint(legacy);
+                });
             } catch (e) { paint(legacy); }
         } else {
             paint(legacy);
@@ -102,29 +111,26 @@
     };
 
     // 💬 PREMIUM CHAT: Xabar jo'natish tugmasi — order_chats ga push (sender:'mijoz')
-    window.sendOrderMessage = () => {
-        let input = document.getElementById('od-chat-input');
-        if(!input) return;
-
-        let text = input.value.trim();
-        if(!text) return;
-        if (!window.currentUser || currentOpenOrderId == null) return;
-
-        let now = new Date();
-        let timeString = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
-
-        var _send = function () {
-            try {
-                db.ref('order_chats/' + window.currentUser + '/' + currentOpenOrderId)
-                  .push({ sender: 'mijoz', text: text, time: timeString })
-                  .catch(function () { try { showToast("Xabar saqlanmadi — qayta urinib ko'ring", "warning"); } catch (e) {} });
-                input.value = '';   // jonli listener o'zi qayta chizadi
-            } catch (e) {
-                try { showToast("Xabar saqlanmadi — qayta urinib ko'ring", "warning"); } catch (e2) {}
-            }
-        };
-        // Yozishdan oldin auth kafolatlanadi (qoidalar auth.uid === $uid ni talab qiladi)
-        if (window._ensureAuth) { window._ensureAuth().then(_send, _send); }
-        else _send();
+    window.sendOrderMessage = async () => {
+        const input = document.getElementById('od-chat-input');
+        if (!input || input._a1Sending) return;
+        const draft = input.value;
+        const text = draft.trim();
+        const uid = window.currentUser;
+        const oid = currentOpenOrderId;
+        if (!text || !uid || oid == null) return;
+        const now = new Date();
+        const time = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
+        input._a1Sending = true;
+        try {
+            if (window._ensureAuth) await window._ensureAuth();
+            if (window.currentUser !== uid || currentOpenOrderId !== oid) return;
+            await db.ref('order_chats/' + uid + '/' + oid).push({ sender: 'mijoz', text, time });
+            if (window.currentUser === uid && currentOpenOrderId === oid && input.value === draft) input.value = '';
+        } catch (e) {
+            showToast("Xabar saqlanmadi — qayta urinib ko'ring", "warning");
+        } finally {
+            input._a1Sending = false;
+        }
     };
 
