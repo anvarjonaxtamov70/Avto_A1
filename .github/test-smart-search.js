@@ -391,6 +391,42 @@ t('fuzzy distance reuse preserves ranking and bounds query-local memo', () => {
   w.productsDB = [{id:1,name:'radiator'}];
   ok(w._smartMatch('radiafor').some(p => p.id === 1));
 });
+t('normalization remains identical for all Cyrillic code points and mixed input', () => {
+  const oldLoop = `var out = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s[i];
+      out += (CYR[ch] !== undefined) ? CYR[ch] : ch;
+    }`;
+  const marker = "var out = s.replace(/[а-яёўқғҳ]/g, function (ch) { return CYR[ch]; });";
+  ok(LAYER_SRC.includes(marker));
+  const w = {};
+  vm.runInContext(LAYER_SRC.replace(marker, oldLoop), vm.createContext({window:w}));
+  const cases = Array.from({length:256}, (_,i) => String.fromCharCode(0x400+i));
+  cases.push(cases.join(''), 'A1-123 ЁЖ ҚЎЛ ҒИЛДИРАК', '  To’plami / 😀 ', null, 123);
+  cases.forEach(q => eq(W._sNorm(q),w._sNorm(q),String(q)));
+});
+
+t('warm index avoids new stamp arrays and detects all eight changed fields', () => {
+  const p = {id:1,name:'part',code:'code',aliases:'alias',brand:'brand',model:'model',category:'category',categories:['group'],desc:'description'};
+  const w = {productsDB:[p]};
+  const c = vm.createContext({window:w,stampBuilds:0});
+  const instrumented = LAYER_SRC.replace('var stamp = [rawName,', 'stampBuilds++; var stamp = [rawName,');
+  ok(instrumented !== LAYER_SRC);
+  vm.runInContext(instrumented,c);
+  w._smartMatch('part');
+  eq(c.stampBuilds,1);
+  for(let i=0;i<20;i++) w._smartMatch('part');
+  eq(c.stampBuilds,1);
+  const changes = [['name','newname'],['code','newcode'],['aliases','newalias'],['brand','newbrand'],['model','newmodel'],['category','newcat'],['categories',['newgroup']],['desc','newdesc']];
+  changes.forEach(([key,value],i) => {
+    p[key]=value;
+    ok(w._smartMatch(Array.isArray(value)?value[0]:value).some(x=>x.id===1),key);
+    eq(c.stampBuilds,i+2,key);
+  });
+  p.categories[0]='changedgroup';
+  ok(w._smartMatch('changedgroup').some(x=>x.id===1));
+  eq(c.stampBuilds,10);
+});
 /* ================================================================ *
  * 11) TEZLIK
  * ================================================================ */
