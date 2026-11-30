@@ -332,6 +332,22 @@ t('price sort computes each variant price once and keeps ties stable', () => {
   eq(reads,4);
 });
 
+t('exact lookup defers phonetic indexing; fuzzy lookup reuses it', () => {
+  const w={productsDB:[{id:1,name:'porshen'},{id:2,name:'porshen'},{id:3,name:'porshen'},{id:4,name:'radiator'}]};
+  const probe=vm.createContext({window:w,foldCalls:0});
+  const instrumented=LAYER_SRC.replace('function sFold(s) {','function sFold(s) { foldCalls++;');
+  ok(instrumented!==LAYER_SRC);
+  vm.runInContext(instrumented,probe);
+  eq(w._smartMatch('porshen').length,3);
+  eq(probe.foldCalls,0,'exact lookup must not build fuzzy index');
+  ok(w._smartMatch('radiatr').some(p=>p.id===4));
+  const first=probe.foldCalls;
+  ok(first>1);
+  ok(w._smartMatch('radiatr').some(p=>p.id===4));
+  eq(probe.foldCalls-first,1,'only query token is folded again');
+  w.productsDB[3].name='kolenval';
+  ok(w._smartMatch('kolenvl').some(p=>p.id===4));
+});
 /* ================================================================ *
  * 11) TEZLIK
  * ================================================================ */
