@@ -1609,9 +1609,17 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
     if (!Number.isSafeInteger(price) || price < 0 || price > 1000000000) {
       throw httpError(409, "mahsulot narxi noto'g'ri", { productId: requested.id });
     }
-    if (!sizesByKey.has(hit.key)) sizesByKey.set(hit.key, toEntries(product.sizes));
-    const sizeEntries = sizesByKey.get(hit.key);
-    const isSized = product.product_type === "razmerli" || sizeEntries.length > 0;
+    if (!sizesByKey.has(hit.key)) {
+      const entries = toEntries(product.sizes);
+      const bySize = new Map();
+      for (const entry of entries) {
+        const label = String(entry.val.size);
+        bySize.set(label, bySize.has(label) ? null : entry);
+      }
+      sizesByKey.set(hit.key, { count: entries.length, bySize });
+    }
+    const sizeIndex = sizesByKey.get(hit.key);
+    const isSized = product.product_type === "razmerli" || sizeIndex.count > 0;
     let size = "Universal";
     let sizeKey = null;
     let carModel = "";
@@ -1620,9 +1628,8 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
       if (!requested.size || requested.size === "Universal") {
         throw httpError(400, "razmer tanlanmagan", { productId: requested.id });
       }
-      const sizeMatches = sizeEntries.filter((entry) => String(entry.val.size) === requested.size);
-      if (sizeMatches.length > 1) throw httpError(409, "mahsulot razmeri takrorlangan", { productId: requested.id, size: requested.size });
-      const sizeHit = sizeMatches[0];
+      const sizeHit = sizeIndex.bySize.get(requested.size);
+      if (sizeHit === null) throw httpError(409, "mahsulot razmeri takrorlangan", { productId: requested.id, size: requested.size });
       if (!sizeHit) throw httpError(400, "razmer topilmadi", { productId: requested.id, size: requested.size });
       size = requested.size;
       sizeKey = sizeHit.key;
@@ -2294,9 +2301,17 @@ async function resolveOrderStockItems(ctx, token, order) {
       continue;
     }
     const productHit = storedOk ? storedProduct : idMatch;
-    if (!sizesByKey.has(productHit.key)) sizesByKey.set(productHit.key, toEntries(productHit.val.sizes));
-    const sizeEntries = sizesByKey.get(productHit.key);
-    const isSized = productHit.val.product_type === "razmerli" || sizeEntries.length > 0;
+    if (!sizesByKey.has(productHit.key)) {
+      const entries = toEntries(productHit.val.sizes);
+      const bySize = new Map();
+      for (const entry of entries) {
+        const label = String(entry.val.size);
+        bySize.set(label, bySize.has(label) ? null : entry);
+      }
+      sizesByKey.set(productHit.key, { count: entries.length, bySize });
+    }
+    const sizeIndex = sizesByKey.get(productHit.key);
+    const isSized = productHit.val.product_type === "razmerli" || sizeIndex.count > 0;
     let sizeKey = null;
     let effectiveSize = size;
     if (item.legacy === true && !isSized && size !== "Universal") {
@@ -2304,12 +2319,12 @@ async function resolveOrderStockItems(ctx, token, order) {
       // umumiy stokka qaytariladi.
       effectiveSize = "Universal";
     } else if (size !== "Universal") {
-      const sizeMatches = sizeEntries.filter((entry) => String(entry.val.size) === size);
-      if (sizeMatches.length !== 1) {
+      const sizeHit = sizeIndex.bySize.get(size);
+      if (!sizeHit) {
         skip("razmer topilmadi");
         continue;
       }
-      sizeKey = sizeMatches[0].key;
+      sizeKey = sizeHit.key;
     } else if (isSized) {
       skip("razmer ko'rsatilmagan");
       continue;

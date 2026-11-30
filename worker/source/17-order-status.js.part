@@ -131,9 +131,17 @@ async function resolveOrderStockItems(ctx, token, order) {
       continue;
     }
     const productHit = storedOk ? storedProduct : idMatch;
-    if (!sizesByKey.has(productHit.key)) sizesByKey.set(productHit.key, toEntries(productHit.val.sizes));
-    const sizeEntries = sizesByKey.get(productHit.key);
-    const isSized = productHit.val.product_type === "razmerli" || sizeEntries.length > 0;
+    if (!sizesByKey.has(productHit.key)) {
+      const entries = toEntries(productHit.val.sizes);
+      const bySize = new Map();
+      for (const entry of entries) {
+        const label = String(entry.val.size);
+        bySize.set(label, bySize.has(label) ? null : entry);
+      }
+      sizesByKey.set(productHit.key, { count: entries.length, bySize });
+    }
+    const sizeIndex = sizesByKey.get(productHit.key);
+    const isSized = productHit.val.product_type === "razmerli" || sizeIndex.count > 0;
     let sizeKey = null;
     let effectiveSize = size;
     if (item.legacy === true && !isSized && size !== "Universal") {
@@ -141,12 +149,12 @@ async function resolveOrderStockItems(ctx, token, order) {
       // umumiy stokka qaytariladi.
       effectiveSize = "Universal";
     } else if (size !== "Universal") {
-      const sizeMatches = sizeEntries.filter((entry) => String(entry.val.size) === size);
-      if (sizeMatches.length !== 1) {
+      const sizeHit = sizeIndex.bySize.get(size);
+      if (!sizeHit) {
         skip("razmer topilmadi");
         continue;
       }
-      sizeKey = sizeMatches[0].key;
+      sizeKey = sizeHit.key;
     } else if (isSized) {
       skip("razmer ko'rsatilmagan");
       continue;
