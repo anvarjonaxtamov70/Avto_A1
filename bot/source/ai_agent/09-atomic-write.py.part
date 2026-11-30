@@ -23,10 +23,9 @@ _ATOMIC_RETRIES = 4
 def _find_index_by_id(raw, match_id, id_field="id"):
     """Massiv/lug'atdan `id` bo'yicha RTDB kalitini topadi."""
     want = str(match_id)
-    for key, item in fb_items(raw):
-        if isinstance(item, dict) and str(item.get(id_field)) == want:
-            return key
-    return None
+    matches = [key for key, item in fb_items(raw)
+               if isinstance(item, dict) and str(item.get(id_field)) == want]
+    return matches[0] if len(matches) == 1 else None
 
 
 async def atomic_update_by_id(deps, base_path, match_id, mutate,
@@ -54,6 +53,9 @@ async def atomic_update_by_id(deps, base_path, match_id, mutate,
             # Indeks siljidi: bu slotda BOSHQA yozuv turibdi. Yozmaymiz!
             logging.info("atomic_update: indeks siljidi (%s), qayta izlanadi", path)
             continue
+
+        if not etag or str(etag).strip() == "*":
+            return False, "ETag yo'q — xavfsiz yozish bekor qilindi", None
 
         try:
             new_value = mutate(dict(value))
