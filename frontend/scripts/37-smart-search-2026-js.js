@@ -229,7 +229,7 @@
   }
 
   /** Fonetik + xato masofasi bo'yicha qo'shimcha bal. */
-  function fuzzyScore(idx, foldedTokens) {
+  function fuzzyScore(idx, foldedTokens, distanceMemo) {
     var s = 0, ftok = null;
     for (var i = 0; i < foldedTokens.length; i++) {
       var qf = foldedTokens[i];
@@ -243,7 +243,14 @@
         if (tf.indexOf(qf) !== -1 || qf.indexOf(tf) !== -1) { if (best > 0) best = 0; break; }
         var m = maxDist(Math.max(qf.length, tf.length));
         if (m > 0) {
-          var d = lev(qf, tf, m);
+          // Repeated catalog words share identical distance computations.
+          // Cache only for this query; never retain arbitrary search text.
+          var key = qf + '|' + tf;
+          var d = distanceMemo.get(key);
+          if (d === undefined) {
+            d = lev(qf, tf, m);
+            if (distanceMemo.size < 8192) distanceMemo.set(key, d);
+          }
           if (d <= m && d < best) best = d;
         }
       }
@@ -299,11 +306,12 @@
     if (exact.length < MIN_RESULTS && whole.length >= 3) {
       var have = new Set(exact.map(function (x) { return x.p.id; }));
       var foldedTokens = tokens.map(sFold);
+      var distanceMemo = new Map();
       for (i = 0; i < list.length; i++) {
         p = list[i];
         if (have.has(p.id)) continue;
         idx = indexOf(p);
-        var fs = fuzzyScore(idx, foldedTokens);
+        var fs = fuzzyScore(idx, foldedTokens, distanceMemo);
         if (fs > 0) exact.push({ p: p, s: fs });
       }
     }

@@ -348,6 +348,39 @@ t('exact lookup defers phonetic indexing; fuzzy lookup reuses it', () => {
   w.productsDB[3].name='kolenval';
   ok(w._smartMatch('kolenvl').some(p=>p.id===4));
 });
+t('fuzzy distance reuse preserves ranking and bounds query-local memo', () => {
+  const products = Array.from({length: 300}, (_, i) => ({
+    id: i, name: ['radiator', 'generator', 'regulator', 'ventilator'][i % 4],
+    code: 'A1-' + i, stock: i % 2, is_draft: i % 17 === 0
+  }));
+  function probe(src) {
+    const w = {productsDB: products};
+    const c = vm.createContext({window:w, distanceCalls:0});
+    vm.runInContext(src.replace('function lev(a, b, max) {',
+      'function lev(a, b, max) { distanceCalls++;'), c);
+    return {w,c};
+  }
+  const cached = probe(LAYER_SRC);
+  const uncachedSrc = LAYER_SRC.replace('var d = distanceMemo.get(key);', 'var d;')
+    .replace('if (distanceMemo.size < 8192) distanceMemo.set(key, d);', '');
+  ok(uncachedSrc !== LAYER_SRC);
+  const uncached = probe(uncachedSrc);
+  for (const q of ['radiafor', 'generafor', 'regulafor radiafor', 'zzzzzz', 'radiator']) {
+    const ids = p => Array.from(p.w._smartMatch(q), x => x.id);
+    eq(JSON.stringify(ids(cached)), JSON.stringify(ids(uncached)), q);
+  }
+  ok(cached.c.distanceCalls < uncached.c.distanceCalls / 2, 'distance reuse ineffective');
+  const w = {productsDB: products};
+  const c = vm.createContext({window:w, largestMemo:0});
+  const observed = LAYER_SRC.replace('distanceMemo.set(key, d);',
+    'distanceMemo.set(key, d); largestMemo = Math.max(largestMemo, distanceMemo.size);');
+  vm.runInContext(observed,c);
+  w.productsDB = Array.from({length:10000}, (_,i) => ({id:i,name:'z' + i.toString(36).padStart(5,'0')}));
+  w._smartMatch('abcdef ghijkl');
+  eq(c.largestMemo,8192);
+  w.productsDB = [{id:1,name:'radiator'}];
+  ok(w._smartMatch('radiafor').some(p => p.id === 1));
+});
 /* ================================================================ *
  * 11) TEZLIK
  * ================================================================ */
