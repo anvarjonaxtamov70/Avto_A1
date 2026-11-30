@@ -77,8 +77,10 @@ async def claim_pending(deps, token, user_id):
     callback'ni qayta yuborsa) amal IKKI MARTA bajarilardi — narx ikki
     marta oshardi. `if-match` bilan faqat BIRINCHI urinish o'tadi.
     """
-    if not deps.can_write():
-        return None, "yozish yordamchilari sozlanmagan"
+    if not WRITE_ENABLED or not deps.can_write():
+        return None, "yozish yordamchilari sozlanmagan yoki o'chirilgan"
+    if not isinstance(token, str) or len(token) != 12 or any(c not in _TOKEN_CHARS for c in token):
+        return None, "Tasdiq tokeni noto'g'ri"
     path = f"pending_actions/{token}"
     etag, rec = await deps.firebase_get_etag(path)
     if not isinstance(rec, dict):
@@ -89,10 +91,11 @@ async def claim_pending(deps, token, user_id):
     if rec.get("status") != "pending":
         return None, "Bu amal allaqachon bajarilgan yoki bekor qilingan."
     if int(time.time() * 1000) > (safe_int(rec.get("expires"), 0) or 0):
-        await deps.firebase_delete(path)
         return None, (f"Tasdiq muddati ({PENDING_TTL_SEC // 60} daqiqa) o'tdi. "
                       "Iltimos, qaytadan so'rang.")
 
+    if not etag or str(etag).strip() == "*":
+        return None, "Tasdiqni xavfsiz egallab bo'lmadi"
     claimed = dict(rec)
     claimed["status"] = "processing"
     ok, _status = await deps.firebase_put(path, claimed, etag=etag)
@@ -124,6 +127,8 @@ async def pending_janitor(deps, every_sec=600):
                     continue
                 # `processing` holatida qotib qolganlar ham tozalanadi
                 # (bot yozish o'rtasida qayta ishga tushgan bo'lsa).
+                if rec.get("status") in ("processing", "review_required"):
+                    continue
                 if now > (safe_int(rec.get("expires"), 0) or 0) + 60_000:
                     await deps.firebase_delete(f"pending_actions/{token}")
                     removed += 1
