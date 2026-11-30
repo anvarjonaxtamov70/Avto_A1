@@ -531,30 +531,21 @@ function _a1WatchGrid(c) {
             }
         } catch(e){}
     }
-function addToCartQuick(e, id) { 
-    if(e) e.stopPropagation(); 
-    let p = productsDB.find(x => x.id == id);
-    
-    if(p.product_type === 'razmerli') {
+function addToCartQuick(e, id) {
+    if (e) e.stopPropagation();
+    const safeId = catalogRenderId(id);
+    if (safeId === null) return;
+    const p = productsDB.find(x => x && catalogRenderId(x.id) === safeId);
+    if (!p || p.is_draft) return;
+    if (p.product_type === 'razmerli') {
         showToast("Razmer tanlash uchun tovarni oching!", "warning");
         openProduct(id);
         return;
     }
-    
-    let st = p.stock !== undefined ? p.stock : 10;
-    if(st <= 0) { showToast("Kechirasiz, bu tovar qolmagan", "warning"); return; }
-    
-    let totalInCart = 0;
-    for(let cid in cart) { if(cid.startsWith(id + "||")) totalInCart += (parseInt(cart[cid]) || 0); }
-    if(totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-    
-    let finalId = id + "||Universal";
-    addToCartWithOptions(finalId);
-    
-    // 🚀 ASOSIY OYNADA SAVATGA QO'SHGANDA UCHISH ANIMATSIYASI
-    if(e) flyToCartAnimation(e, p.img);
+    if (addToCartWithOptions(p.id + "||Universal") === false) return;
+    if (e) flyToCartAnimation(e, p.img);
 }
-    
+
 function cardHTML(p) {
     // Existing catalog IDs are numeric. Never interpolate unvalidated data
     // into an inline JavaScript handler.
@@ -809,20 +800,10 @@ function openProduct(id) {
         updateDynamicStock(window.currentSelectedStock);
 
         buyB.onclick = (e) => { // ⚠️ e qo'shildi
-            if (window.currentSelectedStock <= 0) {
-                showToast("Bu razmerdan qolmagan!", "warning"); return;
-            }
-            let finalCartId = id + "||" + window.currentSelectedCar; 
-            let totalInCart = 0;
-            for(let cid in cart) { if(cid.startsWith(id + "||" + window.currentSelectedCar)) totalInCart += (parseInt(cart[cid]) || 0); }
-            if(totalInCart >= window.currentSelectedStock){
-                showToast("Omborda bunday ko'p emas", "warning");
-            } else {
-                addToCartWithOptions(finalCartId);
-                // 🚀 TOVAR OYNASIDAN SAVATGA UCHISH
-                if(e) flyToCartAnimation(e, imgs[0]);
-                closeAfterFlight(); // Parvoz tugaguncha oynani kutib turish
-            }
+            const finalCartId = p.id + "||" + window.currentSelectedCar;
+            if (addToCartWithOptions(finalCartId) === false) return;
+            if(e) flyToCartAnimation(e, imgs[0]);
+            closeAfterFlight();
         };
     } else {
         // ODDIY TOVAR
@@ -865,16 +846,10 @@ function openProduct(id) {
         
         if(st > 0) {
             buyB.onclick = (e) => { // ⚠️ e qo'shildi
-                let finalCartId = id + "||" + window.currentSelectedCar;
-                let totalInCart = 0;
-                for(let cid in cart) { if(cid.startsWith(id + "||")) totalInCart += (parseInt(cart[cid]) || 0); }
-                if(totalInCart >= st){ showToast("Omborda bunday ko'p emas", "warning"); } 
-                else { 
-                    addToCartWithOptions(finalCartId); 
-                    // 🚀 TOVAR OYNASIDAN SAVATGA UCHISH
-                    if(e) flyToCartAnimation(e, imgs[0]);
-                    closeAfterFlight(); // Parvoz tugaguncha oynani kutib turish
-                }
+                const finalCartId = p.id + "||" + window.currentSelectedCar;
+                if (addToCartWithOptions(finalCartId) === false) return;
+                if(e) flyToCartAnimation(e, imgs[0]);
+                closeAfterFlight();
             };
         }
     }

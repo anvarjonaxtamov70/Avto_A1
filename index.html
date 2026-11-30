@@ -10526,30 +10526,21 @@ function _a1WatchGrid(c) {
             }
         } catch(e){}
     }
-function addToCartQuick(e, id) { 
-    if(e) e.stopPropagation(); 
-    let p = productsDB.find(x => x.id == id);
-    
-    if(p.product_type === 'razmerli') {
+function addToCartQuick(e, id) {
+    if (e) e.stopPropagation();
+    const safeId = catalogRenderId(id);
+    if (safeId === null) return;
+    const p = productsDB.find(x => x && catalogRenderId(x.id) === safeId);
+    if (!p || p.is_draft) return;
+    if (p.product_type === 'razmerli') {
         showToast("Razmer tanlash uchun tovarni oching!", "warning");
         openProduct(id);
         return;
     }
-    
-    let st = p.stock !== undefined ? p.stock : 10;
-    if(st <= 0) { showToast("Kechirasiz, bu tovar qolmagan", "warning"); return; }
-    
-    let totalInCart = 0;
-    for(let cid in cart) { if(cid.startsWith(id + "||")) totalInCart += (parseInt(cart[cid]) || 0); }
-    if(totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-    
-    let finalId = id + "||Universal";
-    addToCartWithOptions(finalId);
-    
-    // 🚀 ASOSIY OYNADA SAVATGA QO'SHGANDA UCHISH ANIMATSIYASI
-    if(e) flyToCartAnimation(e, p.img);
+    if (addToCartWithOptions(p.id + "||Universal") === false) return;
+    if (e) flyToCartAnimation(e, p.img);
 }
-    
+
 function cardHTML(p) {
     // Existing catalog IDs are numeric. Never interpolate unvalidated data
     // into an inline JavaScript handler.
@@ -10804,20 +10795,10 @@ function openProduct(id) {
         updateDynamicStock(window.currentSelectedStock);
 
         buyB.onclick = (e) => { // ⚠️ e qo'shildi
-            if (window.currentSelectedStock <= 0) {
-                showToast("Bu razmerdan qolmagan!", "warning"); return;
-            }
-            let finalCartId = id + "||" + window.currentSelectedCar; 
-            let totalInCart = 0;
-            for(let cid in cart) { if(cid.startsWith(id + "||" + window.currentSelectedCar)) totalInCart += (parseInt(cart[cid]) || 0); }
-            if(totalInCart >= window.currentSelectedStock){
-                showToast("Omborda bunday ko'p emas", "warning");
-            } else {
-                addToCartWithOptions(finalCartId);
-                // 🚀 TOVAR OYNASIDAN SAVATGA UCHISH
-                if(e) flyToCartAnimation(e, imgs[0]);
-                closeAfterFlight(); // Parvoz tugaguncha oynani kutib turish
-            }
+            const finalCartId = p.id + "||" + window.currentSelectedCar;
+            if (addToCartWithOptions(finalCartId) === false) return;
+            if(e) flyToCartAnimation(e, imgs[0]);
+            closeAfterFlight();
         };
     } else {
         // ODDIY TOVAR
@@ -10860,16 +10841,10 @@ function openProduct(id) {
         
         if(st > 0) {
             buyB.onclick = (e) => { // ⚠️ e qo'shildi
-                let finalCartId = id + "||" + window.currentSelectedCar;
-                let totalInCart = 0;
-                for(let cid in cart) { if(cid.startsWith(id + "||")) totalInCart += (parseInt(cart[cid]) || 0); }
-                if(totalInCart >= st){ showToast("Omborda bunday ko'p emas", "warning"); } 
-                else { 
-                    addToCartWithOptions(finalCartId); 
-                    // 🚀 TOVAR OYNASIDAN SAVATGA UCHISH
-                    if(e) flyToCartAnimation(e, imgs[0]);
-                    closeAfterFlight(); // Parvoz tugaguncha oynani kutib turish
-                }
+                const finalCartId = p.id + "||" + window.currentSelectedCar;
+                if (addToCartWithOptions(finalCartId) === false) return;
+                if(e) flyToCartAnimation(e, imgs[0]);
+                closeAfterFlight();
             };
         }
     }
@@ -11229,27 +11204,55 @@ window.clearAppCache = () => {
     }
     }
 
-    function chg(fullId, d) { 
-        let [baseId, carOpt] = String(fullId).split('||');
-        let p = productsDB.find(x => x.id == baseId);
-        if(!p) return;
-        
-        let st = 10;
-        if (p.product_type === 'razmerli' && p.sizes) {
-            let sizeObj = p.sizes.find(s => s.size === carOpt);
-            if(sizeObj) st = sizeObj.stock;
-        } else {
-            st = p.stock !== undefined ? p.stock : 10;
-        }
-        
-        let totalInCart = 0;
-        for(let cid in cart) { if(cid.startsWith(baseId + "||" + (carOpt||""))) totalInCart += cart[cid]; }
-        
-        if(d > 0 && totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-        cart[fullId] = (cart[fullId] || 0) + d; 
-        if(cart[fullId] <= 0) delete cart[fullId]; 
-        saveLocalCart(); updateCartBadge(); renderCartItems(); 
+    // One stock policy for product detail, quick add and cart quantity controls.
+    function _cartParts(key) {
+        const value = String(key);
+        const separator = value.indexOf('||');
+        return {id: separator < 0 ? value : value.slice(0, separator),
+            option: separator < 0 ? '' : value.slice(separator + 2).replace(/_dot_/g, '.')};
     }
+    function _cartQty(value) {
+        const n = Number(value);
+        return Number.isSafeInteger(n) && n > 0 ? n : 0;
+    }
+    function _cartStockContext(key) {
+        const target = _cartParts(key);
+        const p = productsDB.find(x => x && String(x.id) === target.id);
+        if (!p || p.is_draft) return null;
+        const sized = p.product_type === 'razmerli';
+        let stock;
+        if (sized) {
+            const size = Array.isArray(p.sizes) && p.sizes.find(x => x && String(x.size) === target.option);
+            if (!size) return null;
+            stock = catalogRenderStock(size.stock);
+        } else {
+            stock = p.stock === undefined ? 10 : catalogRenderStock(p.stock);
+        }
+        let total = 0;
+        for (const cid of Object.keys(cart || {})) {
+            const other = _cartParts(cid);
+            if (other.id === target.id && (!sized || other.option === target.option)) total += _cartQty(cart[cid]);
+        }
+        return {stock, total};
+    }
+    function chg(fullId, d) {
+        const key = String(fullId);
+        if (!Number.isSafeInteger(d) || d === 0 || !Object.prototype.hasOwnProperty.call(cart, key)) return false;
+        const current = _cartQty(cart[key]);
+        if (d > 0) {
+            const state = _cartStockContext(key);
+            if (!state || state.total + d > state.stock) {
+                showToast("Omborda bunday ko'p emas", "warning");
+                return false;
+            }
+        }
+        const next = current + d;
+        if (next <= 0) delete cart[key];
+        else cart[key] = next;
+        saveLocalCart(); updateCartBadge(); renderCartItems();
+        return true;
+    }
+
 
     // 🎯 Yetkazib berish turiga qarab to'lov usullari kartochkalarini ko'rsatish/yashirish.
     //   To'lov usullari endi FAQAT ikkita: Payme va naqd pul (karta orqali
@@ -12758,14 +12761,7 @@ window.selectCarModel = (btn) => {
     window.currentSelectedCar = btn.getAttribute('data-car');
 };
 
-window.addToCartWithOptions = (finalId) => { 
-    cart[finalId] = (cart[finalId] || 0) + 1; 
-    saveLocalCart(); 
-    updateCartBadge(); 
-    if(tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium'); 
-    Haptics.success(); // ✅ Muvaffaqiyatli tebranish qo'shildi
-    showToast('Savatda!'); 
-};
+
 
     // =====================================
 // RAZMERLI TOVARLAR UCHUN ADMIN MANTIQI
@@ -12902,39 +12898,12 @@ window.updateDynamicStock = (st) => {
     }
 };
 
-window.addToCartWithOptions = (finalId) => { 
-    cart[finalId] = (cart[finalId] || 0) + 1; 
-    saveLocalCart(); 
-    updateCartBadge(); 
-    if(typeof tg !== 'undefined' && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium'); 
-    Haptics.success(); // ✅ Muvaffaqiyatli tebranish qo'shildi
-    showToast('Savatda!'); 
-};
+
 
 // 🚨 TO'LIQ VA XATOSIZ SAVAT FUNKSIYASI 🚨
 
 
-window.chg = (fullId, d) => { 
-    let [baseId, carOpt] = String(fullId).split('||');
-    let p = productsDB.find(x => x.id == baseId);
-    if(!p) return;
-    
-    let st = 10;
-    if (p.product_type === 'razmerli' && p.sizes) {
-        let sizeObj = p.sizes.find(s => s.size === carOpt);
-        if(sizeObj) st = sizeObj.stock;
-    } else {
-        st = p.stock !== undefined ? p.stock : 10;
-    }
-    
-    let totalInCart = 0;
-    for(let cid in cart) { if(cid.startsWith(baseId + "||" + (carOpt||""))) totalInCart += cart[cid]; }
-    
-    if(d > 0 && totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-    cart[fullId] += d; 
-    if(cart[fullId] <= 0) delete cart[fullId]; 
-    saveLocalCart(); updateCartBadge(); renderCartItems(); 
-};
+
 
 // =====================================
 // RAZMERLI TOVARLAR UCHUN ADMIN MANTIQI
@@ -13026,41 +12995,24 @@ window.updateCartBadge = () => {
     } 
 };
 
-window.addToCartWithOptions = (finalId) => { 
-    // Firebase xato bermasligi uchun nuqtani himoyalaymiz
-    let safeId = finalId.replace(/\./g, "_dot_");
-    cart[safeId] = (parseInt(cart[safeId]) || 0) + 1; 
-    saveLocalCart(); 
-    updateCartBadge(); 
-    if(typeof tg !== 'undefined' && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium'); 
-    Haptics.success(); // ✅ Muvaffaqiyatli tebranish qo'shildi
-    showToast('Savatda!'); 
-};
-
-
-window.chg = (safeId, d) => { 
-    let [baseId, carOptRaw] = String(safeId).split('||');
-    let p = productsDB.find(x => x.id == baseId);
-    if(!p) return;
-    
-    let carOpt = carOptRaw ? carOptRaw.replace(/_dot_/g, ".") : "";
-    
-    let st = 10;
-    if (p.product_type === 'razmerli' && p.sizes) {
-        let sizeObj = p.sizes.find(s => s.size === carOpt);
-        if(sizeObj) st = sizeObj.stock;
-    } else {
-        st = p.stock !== undefined ? p.stock : 10;
+window.addToCartWithOptions = (finalId) => {
+    const safeId = String(finalId).replace(/\./g, "_dot_");
+    const state = _cartStockContext(safeId);
+    if (!state || state.total + 1 > state.stock) {
+        showToast("Omborda bunday ko'p emas", "warning");
+        return false;
     }
-    
-    let totalInCart = 0;
-    for(let cid in cart) { if(cid.startsWith(baseId + "||" + (carOptRaw||""))) totalInCart += parseInt(cart[cid]) || 0; }
-    
-    if(d > 0 && totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-    cart[safeId] = (parseInt(cart[safeId]) || 0) + d; 
-    if(cart[safeId] <= 0) delete cart[safeId]; 
-    saveLocalCart(); updateCartBadge(); renderCartItems(); 
+    cart[safeId] = _cartQty(cart[safeId]) + 1;
+    saveLocalCart();
+    updateCartBadge();
+    if(typeof tg !== 'undefined' && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+    Haptics.success();
+    showToast('Savatda!');
+    return true;
 };
+
+
+
 
 // =====================================
 // 📍 MANZIL, ISM VA NUQTA MUAMMOLARINI HAL QILUVCHI YAKUNIY KOD
@@ -15694,39 +15646,7 @@ window.onclick = function(event) {
 };
 
 // ➖➕ SAVATDAGI SONNI O'ZGARTIRISH (Toza va yagona versiya)
-window.chg = (safeId, d) => { 
-    let [baseId, carOptRaw] = String(safeId).split('||');
-    let p = productsDB.find(x => x.id == baseId);
-    if(!p) return;
-    
-    let carOpt = carOptRaw ? carOptRaw.replace(/_dot_/g, ".") : "";
-    
-    let st = 10;
-    if (p.product_type === 'razmerli' && p.sizes) {
-        let sizeObj = p.sizes.find(s => s.size === carOpt);
-        if(sizeObj) st = sizeObj.stock;
-    } else {
-        st = p.stock !== undefined ? p.stock : 10;
-    }
-    
-    let totalInCart = 0;
-    for(let cid in cart) { if(cid.startsWith(baseId + "||" + (carOptRaw||""))) totalInCart += parseInt(cart[cid]) || 0; }
-    
-    if(d > 0 && totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-    
-    let currentQty = parseInt(cart[safeId]) || 0;
-    let newQty = currentQty + d;
-    
-    if (newQty <= 0) {
-        delete cart[safeId]; 
-    } else {
-        cart[safeId] = newQty;
-    }
-    
-    saveLocalCart(); 
-    updateCartBadge(); 
-    renderCartItems(); 
-};
+
 
 // 🛍️ SAVATNI CHIZISH VA RASM KO'RSATISH (Qotishlarsiz yagona versiya)
 window.renderCartItems = () => {
@@ -18775,7 +18695,7 @@ if (typeof window.addToCartWithOptions === 'function' && !window._origAddToCartW
     window._origAddToCartWithOptions_v2 = window.addToCartWithOptions;
     window.addToCartWithOptions = function() {
         const r = window._origAddToCartWithOptions_v2.apply(this, arguments);
-        try { _shakeCartIcon(); } catch (e) {}
+        if (r !== false) { try { _shakeCartIcon(); } catch (e) {} }
         return r;
     };
 }

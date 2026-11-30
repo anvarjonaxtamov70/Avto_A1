@@ -66,39 +66,12 @@ window.updateDynamicStock = (st) => {
     }
 };
 
-window.addToCartWithOptions = (finalId) => { 
-    cart[finalId] = (cart[finalId] || 0) + 1; 
-    saveLocalCart(); 
-    updateCartBadge(); 
-    if(typeof tg !== 'undefined' && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium'); 
-    Haptics.success(); // ✅ Muvaffaqiyatli tebranish qo'shildi
-    showToast('Savatda!'); 
-};
+
 
 // 🚨 TO'LIQ VA XATOSIZ SAVAT FUNKSIYASI 🚨
 
 
-window.chg = (fullId, d) => { 
-    let [baseId, carOpt] = String(fullId).split('||');
-    let p = productsDB.find(x => x.id == baseId);
-    if(!p) return;
-    
-    let st = 10;
-    if (p.product_type === 'razmerli' && p.sizes) {
-        let sizeObj = p.sizes.find(s => s.size === carOpt);
-        if(sizeObj) st = sizeObj.stock;
-    } else {
-        st = p.stock !== undefined ? p.stock : 10;
-    }
-    
-    let totalInCart = 0;
-    for(let cid in cart) { if(cid.startsWith(baseId + "||" + (carOpt||""))) totalInCart += cart[cid]; }
-    
-    if(d > 0 && totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-    cart[fullId] += d; 
-    if(cart[fullId] <= 0) delete cart[fullId]; 
-    saveLocalCart(); updateCartBadge(); renderCartItems(); 
-};
+
 
 // =====================================
 // RAZMERLI TOVARLAR UCHUN ADMIN MANTIQI
@@ -190,39 +163,22 @@ window.updateCartBadge = () => {
     } 
 };
 
-window.addToCartWithOptions = (finalId) => { 
-    // Firebase xato bermasligi uchun nuqtani himoyalaymiz
-    let safeId = finalId.replace(/\./g, "_dot_");
-    cart[safeId] = (parseInt(cart[safeId]) || 0) + 1; 
-    saveLocalCart(); 
-    updateCartBadge(); 
-    if(typeof tg !== 'undefined' && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium'); 
-    Haptics.success(); // ✅ Muvaffaqiyatli tebranish qo'shildi
-    showToast('Savatda!'); 
-};
-
-
-window.chg = (safeId, d) => { 
-    let [baseId, carOptRaw] = String(safeId).split('||');
-    let p = productsDB.find(x => x.id == baseId);
-    if(!p) return;
-    
-    let carOpt = carOptRaw ? carOptRaw.replace(/_dot_/g, ".") : "";
-    
-    let st = 10;
-    if (p.product_type === 'razmerli' && p.sizes) {
-        let sizeObj = p.sizes.find(s => s.size === carOpt);
-        if(sizeObj) st = sizeObj.stock;
-    } else {
-        st = p.stock !== undefined ? p.stock : 10;
+window.addToCartWithOptions = (finalId) => {
+    const safeId = String(finalId).replace(/\./g, "_dot_");
+    const state = _cartStockContext(safeId);
+    if (!state || state.total + 1 > state.stock) {
+        showToast("Omborda bunday ko'p emas", "warning");
+        return false;
     }
-    
-    let totalInCart = 0;
-    for(let cid in cart) { if(cid.startsWith(baseId + "||" + (carOptRaw||""))) totalInCart += parseInt(cart[cid]) || 0; }
-    
-    if(d > 0 && totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-    cart[safeId] = (parseInt(cart[safeId]) || 0) + d; 
-    if(cart[safeId] <= 0) delete cart[safeId]; 
-    saveLocalCart(); updateCartBadge(); renderCartItems(); 
+    cart[safeId] = _cartQty(cart[safeId]) + 1;
+    saveLocalCart();
+    updateCartBadge();
+    if(typeof tg !== 'undefined' && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+    Haptics.success();
+    showToast('Savatda!');
+    return true;
 };
+
+
+
 
