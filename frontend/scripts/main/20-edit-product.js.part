@@ -1,7 +1,9 @@
 // =====================================
 // 1. TAHRIRLASH (EDIT) FUNKSIYASI
 // =====================================
-window.saveEditProduct = function(keepDraft = false) {
+let _editProductPending = false;
+window.saveEditProduct = async function(keepDraft = false) {
+    if (_editProductPending) return false;
     let id = parseInt(document.getElementById('edit-id').value);
     let n = document.getElementById('edit-name').value.trim();
     let p = parsePrice(document.getElementById('edit-price').value);
@@ -42,30 +44,35 @@ window.saveEditProduct = function(keepDraft = false) {
 
     let sCats = sMods.length > 0 ? sMods : ["umumiy"];
     
-    let idx = productsDB.findIndex(x => x.id === id);
-
-    if (idx !== -1) {
+    const baseline = window._productEditBaseline;
+    if (!baseline || String(baseline.id) !== String(id)) {
+        showToast("Tahrirlash oynasini qayta oching", "warning"); return false;
+    }
+    if (!Number.isSafeInteger(p) || p < 0 || p > 500000000 || n.length > 200 || !['oddiy','razmerli'].includes(pType)) {
+        showToast("Mahsulot ma'lumotlarini tekshiring", "warning"); return false;
+    }
+    {
         // 🏭 Ishlab chiqarilgan joy (Original / Rossiya / Xitoy) — tovarga saqlanadi.
         //    Chip tanlanmagan bo'lsa MAVJUD qiymat saqlanib qoladi (o'chib ketmaydi).
         let _edOriginEl = document.querySelector('#edit-origin-chips .origin-chip.selected');
         let _edOrigin = _edOriginEl ? (_edOriginEl.getAttribute('data-origin') || "") : "";
 
-        productsDB[idx] = { 
-            ...productsDB[idx], 
+        const next = { 
+            ...baseline, 
             name: n, 
             price: p, 
             code: pCode,
             unit: pUnit, 
             desc: d, 
-            origin: _edOrigin || productsDB[idx].origin || "",
+            origin: _edOrigin || baseline.origin || "",
             // 🔎 Qidiruv so'zlari — har saqlashda formadan QAYTA olinadi.
-            //    (Obyekt `...productsDB[idx]` bilan qurilgani uchun aks holda
+            //    (Obyekt `...next` bilan qurilgani uchun aks holda
             //     eski qiymat qolib ketardi.)
             aliases: (function () {
                 try {
                     var e = document.getElementById('edit-aliases');
-                    return e ? String(e.value || '').trim().slice(0, 300) : (productsDB[idx].aliases || '');
-                } catch (err) { return productsDB[idx].aliases || ''; }
+                    return e ? String(e.value || '').trim().slice(0, 300) : (baseline.aliases || '');
+                } catch (err) { return baseline.aliases || ''; }
             })(),
             img: imagesArr[0] || "", 
             images: imagesArr, 
@@ -76,10 +83,12 @@ window.saveEditProduct = function(keepDraft = false) {
 
         if (pType === 'oddiy') {
             let stockEl = document.getElementById('edit-stock');
-            productsDB[idx].stock = stockEl ? (parseInt(stockEl.value) || 0) : 10;
-            delete productsDB[idx].sizes; 
-            delete productsDB[idx].brand; 
-            delete productsDB[idx].model;
+            const stock = stockEl ? _inventoryStockValue(stockEl.value) : 10;
+            if (stock === null || stock > 1000000) { showToast("Qoldiqni tekshiring", "warning"); return false; }
+            next.stock = stock;
+            delete next.sizes; 
+            delete next.brand; 
+            delete next.model;
         } else {
             let brandEl = document.getElementById('edit-prod-brand');
             let modelEl = document.getElementById('edit-prod-model');
@@ -87,22 +96,18 @@ window.saveEditProduct = function(keepDraft = false) {
             let brand = brandEl ? brandEl.value : "";
             let model = modelEl ? modelEl.value : "";
             
-            let sizes = [];
-            document.querySelectorAll('#edit-sizes-container .size-input-row').forEach(row => {
-                let sName = row.querySelector('.size-name').value.trim();
-                let sStock = parseInt(row.querySelector('.size-stock').value) || 0;
-                if (sName) sizes.push({ size: sName, stock: sStock });
-            });
+            const sizes = _readProductSizeRows('#edit-sizes-container .size-input-row');
+            if (sizes === null) { showToast("Razmerlar va qoldiqni tekshiring", "warning"); return false; }
             
             if (!keepDraft && sizes.length === 0) { 
                 showToast("Kamida 1 razmer kiriting!", "warning"); 
                 return; 
             }
             
-            productsDB[idx].brand = brand; 
-            productsDB[idx].model = model;
-            productsDB[idx].sizes = sizes;
-            productsDB[idx].stock = sizes.reduce((s, x) => s + x.stock, 0);
+            next.brand = brand; 
+            next.model = model;
+            next.sizes = sizes;
+            next.stock = sizes.reduce((s, x) => s + x.stock, 0);
         }
 
         // 🔥 FLASH SALE (ixtiyoriy): flash narx asl narxdan kichik va soat > 0 bo'lsa —
@@ -112,31 +117,37 @@ window.saveEditProduct = function(keepDraft = false) {
             var fpEl = document.getElementById('edit-flash-price');
             var fhEl = document.getElementById('edit-flash-hours');
             var fp = fpEl ? parsePrice(fpEl.value) : 0;
-            var fh = fhEl ? (parseFloat(String(fhEl.value).replace(',', '.')) || 0) : 0;
-            if (fp > 0 && fp < p && fh > 0) {
-                productsDB[idx].oldPrice = p;
-                productsDB[idx].price = fp;
-                productsDB[idx].flashUntil = Date.now() + Math.round(fh * 3600000);
+            var fh = fhEl ? (Number(String(fhEl.value).replace(',', '.')) || 0) : 0;
+            if (Number.isSafeInteger(fp) && fp > 0 && fp < p && Number.isFinite(fh) && fh > 0 && Number.isSafeInteger(Date.now() + Math.round(fh * 3600000))) {
+                next.oldPrice = p;
+                next.price = fp;
+                next.flashUntil = Date.now() + Math.round(fh * 3600000);
             } else {
-                productsDB[idx].price = p;
-                delete productsDB[idx].oldPrice;
-                delete productsDB[idx].flashUntil;
+                next.price = p;
+                delete next.oldPrice;
+                delete next.flashUntil;
             }
         })();
 
         if (!keepDraft) {
-            delete productsDB[idx].is_draft; 
+            delete next.is_draft; 
         } else {
-            productsDB[idx].is_draft = true; 
+            next.is_draft = true; 
         }
         
-        window._formDirty = false;
-        saveProductAt(idx).then(() => {
+        _editProductPending = true;
+        try {
+            await window._mutateExistingProduct(id, cur => _mergeProductEdit(cur, baseline, next));
+            if (window._productEditBaseline === baseline) window._formDirty = false;
             showToast(keepDraft ? "⏳ Qoralama saqlandi!" : "✅ Mijozlarga chiqarildi!", "success");
             displayDB = _sortDisplayDB(productsDB.filter(p => !p.is_draft).slice().reverse());
             renderProducts();
             if(typeof filterAdminDrafts === 'function') filterAdminDrafts();
-            closeEditGoBack();
-        });
+            if (window._productEditBaseline === baseline && activeModal === 'editModal') closeEditGoBack();
+            return true;
+        } catch(e) {
+            showToast("Tovar o'zgargan yoki saqlanmadi. Tahrirlashni qayta oching.", "warning");
+            return false;
+        } finally { _editProductPending = false; }
     }
 };

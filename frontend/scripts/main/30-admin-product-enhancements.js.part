@@ -219,29 +219,77 @@ window._mutateExistingProduct = async (id, mutate) => {
     // No optimistic mutation. Reconcile the confirmed snapshot only if no
     // other local update has replaced or changed this object in the meantime.
     const saved = result.snapshot && result.snapshot.val();
-    if (saved && local && productsDB.includes(local) && JSON.stringify(local) === before) Object.assign(local, saved);
+    if (saved && local && productsDB.includes(local) && JSON.stringify(local) === before) {
+        for (const key of Object.keys(local)) if (!Object.prototype.hasOwnProperty.call(saved,key)) delete local[key];
+        Object.assign(local, saved);
+    }
     return result;
 };
 
+// Validate sizes before changing local or remote product data.
+function _readProductSizeRows(selector) {
+    const sizes = [], seen = new Set();
+    for (const row of document.querySelectorAll(selector)) {
+        const name = row.querySelector('.size-name').value.trim();
+        const raw = row.querySelector('.size-stock').value;
+        if (!name && !String(raw).trim()) continue;
+        const stock = _inventoryStockValue(raw);
+        if (!name || seen.has(name) || stock === null || stock > 1000000) return null;
+        seen.add(name); sizes.push({size:name,stock});
+    }
+    return sizes.reduce((sum,s)=>sum+s.stock,0) <= 1000000 ? sizes : null;
+}
+function _productCanonical(v) {
+    if (Array.isArray(v)) return v.map(_productCanonical);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map(k=>[k,_productCanonical(v[k])]));
+    return v;
+}
+function _productSame(a,b) { return JSON.stringify(_productCanonical(a)) === JSON.stringify(_productCanonical(b)); }
+// Apply only fields the admin changed. Reject same-field conflicts; unrelated
+// concurrent stock, price, or metadata changes are retained.
+function _mergeProductEdit(cur, baseline, next) {
+    if (!cur || String(cur.id) !== String(baseline.id)) return;
+    const out = {...cur};
+    const groups = [
+        ['product_type','stock','sizes','brand','model'],
+        ['price','oldPrice','flashUntil'],
+        ['category','categories'],
+        ['img','images'],
+        ['name'],['code'],['unit'],['desc'],['origin'],['aliases'],['is_draft']
+    ];
+    for (const group of groups) {
+        if (!group.some(k=>!_productSame(baseline[k],next[k]))) continue;
+        if (group.some(k=>!_productSame(cur[k],baseline[k]))) return;
+        for (const k of group) {
+            if (Object.prototype.hasOwnProperty.call(next,k)) out[k]=next[k];
+            else delete out[k];
+        }
+    }
+    return out;
+}
+window._createProductAtomic = async function(product) {
+    let createdId = null;
+    const result = await db.ref('products').transaction(cur => {
+        if (cur != null && typeof cur !== 'object') return;
+        const rows = {...(cur || {})};
+        let maxId = 0, maxKey = -1;
+        for (const [key,p] of Object.entries(rows)) {
+            if (/^\d+$/.test(key) && Number.isSafeInteger(Number(key))) maxKey = Math.max(maxKey,Number(key));
+            const id = p && Number(p.id);
+            if (Number.isSafeInteger(id)) maxId = Math.max(maxId,id);
+        }
+        if (!Number.isSafeInteger(maxId+1) || maxKey >= 2147483646) return;
+        createdId = maxId+1;
+        rows[String(maxKey+1)] = {...product,id:createdId};
+        return rows;
+    },undefined,false);
+    if (!result || !result.committed || createdId === null) throw new Error('Product creation failed');
+    const fresh = [];
+    result.snapshot.forEach(child=>{const value=child.val();if(value) fresh.push(value);});
+    productsDB = fresh; window.productsDB = fresh;
+    return createdId;
+};
 window.saveProductAt = (idx) => {
-    if (idx < 0 || idx >= productsDB.length) return Promise.reject(new Error("Noto'g'ri indeks"));
-    var prod = productsDB[idx];
-    var pid = prod && prod.id;
-    if (pid == null) return db.ref('products/' + idx).set(prod);   // id yo'q — eski yo'l
-
-    return db.ref('products/' + idx).transaction(function (cur) {
-        // Bu joyda boshqa tovar turgan bo'lsa — YOZMAYMIZ (bekor qilamiz)
-        if (cur && cur.id != null && String(cur.id) !== String(pid)) return;
-        return prod;
-    }).then(function (res) {
-        if (res && res.committed) return res;
-        // Indeks siljigan — id bo'yicha haqiqiy joyni topamiz
-        return db.ref('products').once('value').then(function (snap) {
-            var fresh = [];
-            if (snap.exists()) snap.forEach(function (c) { if (c.val()) fresh.push(c.val()); });
-            var real = fresh.findIndex(function (p) { return p && String(p.id) === String(pid); });
-            if (real < 0) throw new Error('Tovar bazada topilmadi');
-            return db.ref('products/' + real).set(prod);
-        });
-    });
+    // Legacy whole-record writes are no longer used by the UI. Fail closed.
+    return Promise.reject(new Error('Use a guarded product mutation'));
 };
