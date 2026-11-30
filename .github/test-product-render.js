@@ -11,7 +11,7 @@ const productsDB=[
  {id:2,name:'ordinary <b>part</b>',price:200,img:'x" onerror="evil()',category:'parts',stock:2},
  {id:'3);evil()',name:'invalid id',price:100,category:'parts',stock:1},
  {id:4,name:'hidden draft',price:100,category:'parts',is_draft:true,stock:1}];
-const c={productsDB,escHtml,document:{getElementById:elem,querySelector:()=>null,body:{style:{}}},window:{history:{pushState(){}},CAR_NAMES:{parts:'<b>"car</b>'}},_thumb:x=>x,cart,currentUser:1,ADMIN_ID:1,ADMIN_IDS:[1],activeModal:null,tg:{BackButton:{show(){}}},updateBtns(){},loadProductReviews(){},updateDynamicStock(){},openEditModal(){},closeModal(){closed++},addToCartWithOptions:x=>added.push(x),flyToCartAnimation(){},showToast(){},setTimeout:fn=>timers.push(fn),searchActive:true};
+const c={productsDB,escHtml,document:{getElementById:id=>id==='pm-flash-cd'?elements.get(id)||null:elem(id),querySelector:()=>null,body:{style:{}}},window:{history:{pushState(){}},CAR_NAMES:{parts:'<b>"car</b>'}},_thumb:x=>x,cart,currentUser:1,ADMIN_ID:1,ADMIN_IDS:[1],activeModal:null,tg:{BackButton:{show(){}}},updateBtns(){},loadProductReviews(){},updateDynamicStock(){},openEditModal(){},closeModal(){closed++},addToCartWithOptions:x=>added.push(x),flyToCartAnimation(){},showToast(){},setTimeout:fn=>timers.push(fn),searchActive:true};
 vm.createContext(c);
 vm.runInContext(cut('    function catalogRenderId(value)','    function fastSaveStock'),c);
 vm.runInContext(cut('let _productModalGeneration = 0;','    function backToCart()'),c);
