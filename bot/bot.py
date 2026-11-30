@@ -1972,35 +1972,25 @@ async def _run_import(message, state, markup_pct):
     msg = await message.answer("⏳ Tovarlar qo'shilmoqda…")
     try:
         partiya_nomi = f"Partiya_{time.strftime('%d_%m_%Y_%H_%M')}"
-        # products'ni o'qish -> ID hisoblash -> yozishni LOCK ostida bajaramiz.
-        # Aks holda AI bulk import bilan ayni vaqtda ishlaganda bir xil ID
-        # berilishi yoki yozuvlar bir-birini o'chirib yuborishi mumkin (#15).
-        async with products_lock:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(fb_url("products")) as resp:
-                    raw_products = await resp.json()
-                    next_id, next_index = product_offsets(raw_products)
-
-            result = await asyncio.to_thread(
-                parse_excel_file, file_path, usd_rate, markup_pct, next_id, partiya_nomi, currency
-            )
-
-            if not result["success"]:
-                if result.get("error_type") == "columns":
-                    await msg.edit_text(f"«Nomi» yoki «Narxi» ustuni topilmadi.\n\nUstunlar: {result['columns']}")
-                else:
-                    await msg.edit_text(f"Xatolik: {result['error']}")
-                return
-
-            new_products = result["new_products"]
-            if new_products:
-                # Butun massivni qayta yozmaymiz — har bir yangi mahsulot bo'sh
-                # slotga ETag (if-match) bilan ATOMIK qo'shiladi (#3).
+        # Parse outside the catalog lock. Parser IDs are temporary; the
+        # shared ETag append allocates actual IDs from the latest catalog.
+        result = await asyncio.to_thread(
+            parse_excel_file, file_path, usd_rate, markup_pct, 1, partiya_nomi, currency
+        )
+        if not result["success"]:
+            if result.get("error_type") == "columns":
+                await msg.edit_text(f"«Nomi» yoki «Narxi» ustuni topilmadi.\n\nUstunlar: {result['columns']}")
+            else:
+                await msg.edit_text(f"Xatolik: {result['error']}")
+            return
+        new_products = result["new_products"]
+        if new_products:
+            async with products_lock:
                 async with aiohttp.ClientSession() as session:
-                    ok = await firebase_append_products(session, new_products, next_index)
-                if not ok:
-                    await msg.edit_text("Mahsulotlar bazaga yozilmadi (Firebase xatosi). Qayta urinib ko'ring.")
-                    return
+                    ok = await firebase_append_products(session, new_products, 0)
+            if not ok:
+                await msg.edit_text("Yozuv tasdiqlanmadi. Qoralamalarni tekshiring; natija aniqlanmaguncha faylni qayta yubormang.")
+                return
 
         if not new_products:
             await msg.edit_text("Xo'jayin, qo'shiladigan tovar topilmadi (narxlar bo'sh yoki noto'g'ri).")
