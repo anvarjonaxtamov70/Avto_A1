@@ -1,0 +1,32 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('index.html','utf8');
+const i=html.indexOf('window._aiBulkBusy = false;'),j=html.indexOf('/** Qoralamalar darhol',i);
+assert.ok(i>=0&&j>i);
+const copy=v=>JSON.parse(JSON.stringify(v));
+let current=null, writes=0, stages=[], listener=null, timer=null;
+const values={'ai-bulk-text':'Kalotka 15','ai-bulk-usd-rate':'12600','ai-bulk-markup':'25'};
+const ref={transaction:async(fn,unused,local)=>{
+ assert.equal(local,false);
+ const next=fn(current?copy(current):null);
+ if(next===undefined)return {committed:false,snapshot:{val:()=>copy(current)}};
+ current=copy(next);writes++;return {committed:true,snapshot:{val:()=>copy(current)}};
+},on(event,cb){listener=cb},off(){listener=null}};
+const c={window:{isAdmin:()=>true,currentUser:'1',_aiBulkShowStage:(s)=>stages.push(s)},document:{getElementById:id=>({value:values[id],focus(){}})},db:{ref:()=>ref},showToast(){},setTimeout(fn){timer=fn;return 1},clearTimeout(){timer=null},Date,Math};
+vm.createContext(c);vm.runInContext(html.slice(i,j),c);
+const tick=()=>new Promise(r=>setImmediate(r));
+(async()=>{
+ c.window.sendAiBulk();await tick();assert.equal(writes,1);assert.ok(current.request_id);assert.equal(stages.at(-1),'working');
+ const first=copy(current);current.status='processing';current.needs_processing=false;
+ timer();assert.equal(c.window._aiBulkBusy,false);
+ c.window.sendAiBulk();await tick();assert.equal(writes,1);assert.equal(stages.at(-1),'working');
+ listener({val:()=>({...first,request_id:'other',status:'done',added:1})});
+ assert.equal(c.window._aiBulkBusy,true);
+ listener({val:()=>({...first,status:'done',added:1})});
+ assert.equal(c.window._aiBulkBusy,false);assert.equal(stages.at(-1),'done');
+ current={...first,status:'review_required',needs_processing:false};
+ c.window.sendAiBulk();await tick();assert.equal(writes,1);assert.equal(stages.at(-1),'error');
+ current={...first,status:'processing',needs_processing:false};values['ai-bulk-text']='Different 20';
+ c.window.sendAiBulk();await tick();assert.equal(writes,1);assert.equal(stages.at(-1),'error');
+ console.log('AI bulk transaction, reattach, stale completion and review lock OK');
+})().catch(e=>{console.error(e);process.exitCode=1});
