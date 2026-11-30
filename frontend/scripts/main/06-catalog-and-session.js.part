@@ -179,11 +179,13 @@
             const flashActive = p.flashUntil && Number(p.flashUntil) > _now;
             return !!(hasDiscount || flashActive);
         };
-        const inStock = items.filter(isInStock);
-        const outOfStock = items.filter(p => !isInStock(p));
-        // Sotuvda bor tovarlarni: AKSIYA va ODDIY guruhga ajratamiz
-        const promoIn = inStock.filter(isPromo);
-        const normalIn = inStock.filter(p => !isPromo(p));
+        // Classify each product once; each group is already a fresh array.
+        const promoIn = [], normalIn = [], outOfStock = [];
+        for (const product of items) {
+            if (!isInStock(product)) outOfStock.push(product);
+            else if (isPromo(product)) promoIn.push(product);
+            else normalIn.push(product);
+        }
         // 🎲 Har bir guruh alohida shuffle bo'ladi — shunda har safar kirganda/
         //    refreshda aksiya tovarlarining o'zaro tartibi tasodifiy almashadi,
         //    lekin AKSIYA bloki HAR DOIM eng tepada (birinchi) qoladi.
@@ -891,7 +893,17 @@ function openProduct(id) {
     buyB.setAttribute('data-id', id);
     loadProductReviews(id);
     let edB = document.getElementById('pm-edit-btn'); if (typeof window.isAdmin === 'function' ? window.isAdmin() : ADMIN_IDS.includes(currentUser)) { edB.style.display = 'flex'; edB.onclick = (e) => openEditModal(e); } else { edB.style.display = 'none'; }
-    let sC = document.getElementById('pm-similar-items'); let pC = p.categories ? p.categories[0] : p.category; let sP = productsDB.filter(x => x && !x.is_draft && catalogRenderId(x.id) !== null && catalogRenderId(x.id) !== safeId && (x.category === pC || (x.categories && x.categories.includes(pC))) ).slice(0, 6);
+    let sC = document.getElementById('pm-similar-items');
+    let pC = p.categories ? p.categories[0] : p.category;
+    let sP = [];
+    for (const candidate of productsDB) {
+        if (!candidate || candidate.is_draft) continue;
+        const candidateId = catalogRenderId(candidate.id);
+        if (candidateId === null || candidateId === safeId) continue;
+        if (candidate.category !== pC && !(candidate.categories && candidate.categories.includes(pC))) continue;
+        sP.push(candidate);
+        if (sP.length === 6) break;
+    }
     if(sP.length > 0) { document.getElementById('similar-title').style.display = 'block'; sC.innerHTML = sP.map(x => `<div class="similar-card" onclick="openProduct(${catalogRenderId(x.id)})"><div class="img-wrap"><img src="${escHtml(_thumb(x.img, 200))}" loading="lazy" decoding="async" data-full="${escHtml(x.img)}" onload="this.style.opacity=1" onerror="window._imgFallback(this)"></div><h4>${escHtml(x.name)}</h4><div class="price">${escHtml((x.price ?? 0).toLocaleString())} so'm</div></div>`).join(''); } else { document.getElementById('similar-title').style.display = 'none'; sC.innerHTML = ''; }
     // 🆕 Compare tugmasi + Notify me (tugaganda)
     let extra = document.getElementById('pm-extra-actions');
