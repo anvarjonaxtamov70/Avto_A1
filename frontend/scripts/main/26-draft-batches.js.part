@@ -355,39 +355,7 @@ window.onclick = function(event) {
 };
 
 // ➖➕ SAVATDAGI SONNI O'ZGARTIRISH (Toza va yagona versiya)
-window.chg = (safeId, d) => { 
-    let [baseId, carOptRaw] = String(safeId).split('||');
-    let p = productsDB.find(x => x.id == baseId);
-    if(!p) return;
-    
-    let carOpt = carOptRaw ? carOptRaw.replace(/_dot_/g, ".") : "";
-    
-    let st = 10;
-    if (p.product_type === 'razmerli' && p.sizes) {
-        let sizeObj = p.sizes.find(s => s.size === carOpt);
-        if(sizeObj) st = sizeObj.stock;
-    } else {
-        st = p.stock !== undefined ? p.stock : 10;
-    }
-    
-    let totalInCart = 0;
-    for(let cid in cart) { if(cid.startsWith(baseId + "||" + (carOptRaw||""))) totalInCart += parseInt(cart[cid]) || 0; }
-    
-    if(d > 0 && totalInCart >= st) { showToast("Omborda bunday ko'p emas", "warning"); return; }
-    
-    let currentQty = parseInt(cart[safeId]) || 0;
-    let newQty = currentQty + d;
-    
-    if (newQty <= 0) {
-        delete cart[safeId]; 
-    } else {
-        cart[safeId] = newQty;
-    }
-    
-    saveLocalCart(); 
-    updateCartBadge(); 
-    renderCartItems(); 
-};
+
 
 // 🛍️ SAVATNI CHIZISH VA RASM KO'RSATISH (Qotishlarsiz yagona versiya)
 window.renderCartItems = () => {
