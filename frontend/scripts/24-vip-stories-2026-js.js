@@ -541,8 +541,14 @@
             var sig = window.currentUser + '|' + JSON.stringify([payload.tier, payload.level, payload.isVip, payload.spent, payload.orders, payload.since || 0]);
             if (persist._sig === sig) return;
             persist._sig = sig;
-            DB().ref('users/' + window.currentUser + '/profile/vip').update(payload).catch(function () {});
-        } catch (e) {}
+            var failed = function (e) {
+                // An older failure must not invalidate a newer successful write.
+                if (persist._sig === sig) persist._sig = null;
+                if (window._dwarn) window._dwarn('[VIP] persist xato:', e);
+            };
+            try { Promise.resolve(DB().ref('users/' + window.currentUser + '/profile/vip').update(payload)).catch(failed); }
+            catch (e) { failed(e); }
+        } catch (e) { if (window._dwarn) window._dwarn('[VIP] persist xato:', e); }
     }
 
     /** Daraja ko'tarilganda: tabrik oynasi + konfetti + Telegram xabari (bir marta). */
