@@ -152,6 +152,7 @@ globalThis.fetch = async (input, init) => {
     if (dbErr) return jsonResponse({ error: 'injected' }, dbErr);
     if (method === 'GET') {
       const headers = {};
+      if (u.searchParams.has('print')) return jsonResponse({ error: 'unexpected GET print' }, 400);
       if (h.get('X-Firebase-ETag') === 'true') headers.ETag = db.etag(p);
       return jsonResponse(db.read(p), 200, headers);
     }
@@ -160,12 +161,12 @@ globalThis.fetch = async (input, init) => {
       if (im && im !== db.etag(p)) return jsonResponse({ error: 'etag' }, 412);
       const val = JSON.parse(opts.body);
       db.set(p, val);
-      return jsonResponse(val);
+      return u.searchParams.get('print') === 'silent' ? new Response(null, { status: 204 }) : jsonResponse(val);
     }
     if (method === 'PATCH') {
       const val = JSON.parse(opts.body);
       for (const k of Object.keys(val)) db.set(p + '/' + k, val[k]);
-      return jsonResponse(val);
+      return u.searchParams.get('print') === 'silent' ? new Response(null, { status: 204 }) : jsonResponse(val);
     }
     return jsonResponse({ error: 'method' }, 405);
   }
@@ -261,6 +262,30 @@ async function main() {
     FIREBASE_DB_URL: DB_URL,
     ADMIN_IDS: ADMINS.join(','),
   };
+
+  // Real REST helpers, backed by the same fake Firebase used by all order tests.
+  // Successful writes have no JSON body; the conditional-write guard still works.
+  {
+    resetWorld({ bandwidthProbe: { stock: 3 } });
+    const src = fs.readFileSync(path.join(ROOT, 'cloudflare-worker.js'), 'utf8');
+    const start = src.indexOf('function rtdbUrl(');
+    const end = src.indexOf('async function rtdbCreateIfNull(', start);
+    const { rtdbGet, rtdbGetEtag, rtdbPut, rtdbPatch } =
+      new Function(src.slice(start, end) + '; return { rtdbGet, rtdbGetEtag, rtdbPut, rtdbPatch };')();
+    const token = 'test-access-token';
+    const before = await rtdbGetEtag(DB_URL, 'bandwidthProbe', token);
+    eq(before.value, { stock: 3 }, 'ETag GET keeps JSON');
+    const put = await rtdbPut(DB_URL, 'bandwidthProbe', { stock: 2 }, token, before.etag);
+    eq(put.status, 204, 'conditional PUT suppresses response body');
+    eq(await put.text(), '', 'PUT body is empty');
+    const conflict = await rtdbPut(DB_URL, 'bandwidthProbe', { stock: 1 }, token, before.etag);
+    eq(conflict.status, 412, 'stale ETag still rejects write');
+    eq(await rtdbGet(DB_URL, 'bandwidthProbe', token), { stock: 2 }, 'conflict preserves committed stock');
+    const patch = await rtdbPatch(DB_URL, '', { 'bandwidthProbe/stock': 4 }, token);
+    eq(patch.status, 204, 'root multipath PATCH suppresses response body');
+    eq(await patch.text(), '', 'PATCH body is empty');
+    eq(await rtdbGet(DB_URL, 'bandwidthProbe', token), { stock: 4 }, 'root multipath PATCH commits');
+  }
 
   // ===== 1) Yangi buyurtma -> BARCHA adminlarga tugmali kartochka =====
   console.log('▶ 1) yangi buyurtma bildirishnomasi');
