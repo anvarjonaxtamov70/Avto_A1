@@ -47,3 +47,27 @@ console.log('Catalog card XSS (3 styles), stale pagination, flash timer and inde
  const first=card(),second=card();nodes=[first,second];ctx.initReveal();assert.equal(watched.size,2);first.isConnected=false;nodes=[second];ctx.initReveal();assert.equal(watched.size,1);IO.last.fn([{target:second,isIntersecting:true}],IO.last);assert.equal(watched.size,0);assert.ok(second.classList.contains('active'));
 }
 console.log('Motion lifecycle: latest price wins and detached reveal targets released');
+
+// Classification should preserve group priority and avoid repeat predicates.
+{
+  let stockReads=0,promoReads=0;
+  const products=Array.from({length:10000},(_,i)=>({id:i+1,get stock(){stockReads++;return i%5?1:0},get oldPrice(){promoReads++;return i%3?0:200},price:100}));
+  const start=html.indexOf('    function _shuffle(arr) {'),sort=html.indexOf('    function _sortDisplayDB(items) {',start);
+  const end=html.indexOf('\n    }',html.indexOf('..._shuffle(outOfStock)',sort));
+  assert.ok(start>=0&&sort>start&&end>sort);
+  const ctx={};vm.createContext(ctx);vm.runInContext(html.slice(start,end+6),ctx);
+  const sorted=ctx._sortDisplayDB(products);
+  assert.equal(sorted.length,10000);assert.equal(new Set(sorted.map(p=>p.id)).size,10000);
+  assert.equal(stockReads,20000);assert.ok(promoReads<=16000);
+  const rank=p=>p.stock<=0?2:p.oldPrice>p.price?0:1;
+  for(let i=1;i<sorted.length;i++)assert.ok(rank(sorted[i-1])<=rank(sorted[i]));
+}
+// Similar results stop after six eligible matches rather than scanning the tail.
+{
+ const source=cut('    let sP = [];\n    for (const candidate of productsDB)','    if(sP.length > 0)');
+ let reads=0;const productsDB=Array.from({length:10000},(_,i)=>({get id(){reads++;return i+1},category:'gazel',is_draft:i===1}));
+ const ctx={productsDB,pC:'gazel',safeId:1,catalogRenderId:Number};vm.createContext(ctx);
+ const result=vm.runInContext(source+';sP.map(p=>p.id)',ctx);
+ assert.deepEqual(Array.from(result),[3,4,5,6,7,8]);assert.ok(reads<=14);
+}
+console.log('Catalog single-pass grouping and bounded similar products: OK');
