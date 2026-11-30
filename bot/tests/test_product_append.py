@@ -86,6 +86,21 @@ async def main():
     assert not await append(s, lambda x:x, products, 4) and s.puts == 0
     s = Session({"3": {"id": 2}, "5": {"id": 2}})
     assert not await append(s, lambda x:x, products, 6) and s.puts == 0
-    print("Atomic import: entire batch, ID race, missing ETag and duplicate IDs OK")
+    # Preparation is independent from catalog IDs; only the CAS append reads.
+    s = Session({"12": {"id": 99, "stock": 2}})
+    temporary = [{"id": 1, "name": "Prepared"}, {"id": 2, "name": "Prepared 2"}]
+    assert await append(s, str, temporary, 0)
+    assert [p["id"] for p in temporary] == [100, 101]
+    assert s.puts == 1 and s.rows["12"]["stock"] == 2
+    bulk_node = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_process_single")
+    assert not any(isinstance(n, ast.Name) and n.id in {"_read_products_raw", "_product_offsets"} for n in ast.walk(bulk_node))
+    lock_nodes = [n for n in ast.walk(bulk_node) if isinstance(n, ast.AsyncWith)]
+    assert len(lock_nodes) == 1
+    assert not any(isinstance(n, ast.Name) and n.id == "fetch_image" for n in ast.walk(lock_nodes[0]))
+    bot_tree = ast.parse((Path(__file__).resolve().parents[1] / "bot.py").read_text(encoding="utf-8"))
+    excel_node = next(n for n in bot_tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_run_import")
+    assert not any(isinstance(n, ast.Name) and n.id == "product_offsets" for n in ast.walk(excel_node))
+    assert all(not any(isinstance(n, ast.Name) and n.id == "parse_excel_file" for n in ast.walk(lock)) for lock in ast.walk(excel_node) if isinstance(lock, ast.AsyncWith))
+    print("Atomic import: entire batch, ID race, missing ETag, duplicate IDs and lock scope OK")
 
 asyncio.run(main())
