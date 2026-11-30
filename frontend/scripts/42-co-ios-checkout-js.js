@@ -61,10 +61,9 @@
     window.animateValue = counter(900, false);
 
     /* ═══ 1) SAVAT ═══ */
-    function lineOf(fullId) {
+    function lineOf(fullId, pdb, index) {
         var parts = String(fullId).split('||');
-        var pdb = window.productsDB || (typeof productsDB !== 'undefined' ? productsDB : []);
-        var p = pdb.find(function (x) { return x.id == parts[0]; });
+        var p = index.get(parts[0]) || pdb.find(function (x) { return x && x.id == parts[0]; });
         if (!p) return null;
         var qty = parseInt(cart[fullId], 10) || 0;
         var opt = parts[1] ? parts[1].replace(/_dot_/g, '.') : '';
@@ -72,8 +71,12 @@
         return { id: fullId, p: p, qty: qty, opt: opt, sum: (Number(p.price) || 0) * qty };
     }
     function cartLines() {
-        var out = [];
-        for (var k in (cart || {})) { var l = lineOf(k); if (l && l.qty > 0) out.push(l); }
+        var out = [], keys = Object.keys(cart || {});
+        if (!keys.length) return out;
+        var pdb = window.productsDB || (typeof productsDB !== 'undefined' ? productsDB : []);
+        var index = new Map();
+        pdb.forEach(function (p) { if (p && !index.has(String(p.id))) index.set(String(p.id), p); });
+        keys.forEach(function (k) { var l = lineOf(k, pdb, index); if (l && l.qty > 0) out.push(l); });
         return out;
     }
     function grossTotal() { return cartLines().reduce(function (s, l) { return s + l.sum; }, 0); }
@@ -93,7 +96,7 @@
         var thumb = (typeof window._thumb === 'function') ? window._thumb : function (u) { return u; };
         c.innerHTML = '<div class="co-grp">' + lines.map(function (l) {
             t += l.sum; pcs += l.qty;
-            var sid = E(String(l.id).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+            var sid = E(l.id);
             var img = l.p.img || l.p.image || '';
             return '<div class="co-item">' +
                 (img ? '<img class="co-img" src="' + E(thumb(img, 140)) + '" alt="" loading="lazy" decoding="async" onerror="window._imgFallback ? window._imgFallback(this) : (this.style.visibility=\'hidden\')">' : '<span class="co-img"></span>') +
@@ -102,10 +105,10 @@
                     '<div class="co-price"><b>' + fmt(l.sum) + '</b>' + (l.qty > 1 ? fmt(l.p.price) + ' \u00D7 ' + l.qty : "so'm") + '</div></div>' +
                 '<div class="co-step">' +
                     (l.qty <= 1
-                        ? '<button type="button" class="del" aria-label="O\u2018chirish" onclick="chg(\'' + sid + '\',-1)">' + I.trash + '</button>'
-                        : '<button type="button" aria-label="Kamaytirish" onclick="chg(\'' + sid + '\',-1)">\u2212</button>') +
+                        ? '<button type="button" class="del" aria-label="O\u2018chirish" data-cart-id="' + sid + '" onclick="chg(this.dataset.cartId,-1)">' + I.trash + '</button>'
+                        : '<button type="button" aria-label="Kamaytirish" data-cart-id="' + sid + '" onclick="chg(this.dataset.cartId,-1)">\u2212</button>') +
                     '<span>' + l.qty + '</span>' +
-                    '<button type="button" aria-label="Ko\u2018paytirish" onclick="chg(\'' + sid + '\',1)">+</button>' +
+                    '<button type="button" aria-label="Ko\u2018paytirish" data-cart-id="' + sid + '" onclick="chg(this.dataset.cartId,1)">+</button>' +
                 '</div></div>';
         }).join('') + '</div>';
         window._cartTotal = t;

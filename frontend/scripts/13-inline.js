@@ -1844,15 +1844,22 @@ document.addEventListener('visibilitychange', function() {
         if (!_isNearListBottom()) return;
         if (limitCount >= displayDB.length) return;
         _isLoadingMore = true;
-        var oldLimit = limitCount;
-        limitCount += 12;
+        var oldLimit = limitCount, version = window.__a1GridVer, source = displayDB;
         var loader = document.getElementById('scroll-loader');
         if (loader) loader.classList.remove('hidden');
         setTimeout(function () {
             window.requestAnimationFrame(function () {
-                loadMoreProducts(oldLimit);
-                if (loader) loader.classList.add('hidden');
-                _isLoadingMore = false;
+                try {
+                    // A catalog/filter refresh may already have replaced the grid.
+                    // Never append the previous page onto that newer snapshot.
+                    if (window.__a1GridVer !== version || displayDB !== source || limitCount !== oldLimit ||
+                        activeModal || searchActive || mm.classList.contains('hidden')) return;
+                    limitCount = oldLimit + 12;
+                    loadMoreProducts(oldLimit);
+                } finally {
+                    if (loader) loader.classList.add('hidden');
+                    _isLoadingMore = false;
+                }
             });
         }, 550);
     }
@@ -1983,8 +1990,13 @@ function addToCartQuick(e, id) {
     if(e) flyToCartAnimation(e, p.img);
 }
     
-function cardHTML(p) { 
-    let st = p.stock !== undefined ? p.stock : 10;
+function cardHTML(p) {
+    // Existing catalog IDs are numeric. Never interpolate unvalidated data
+    // into an inline JavaScript handler.
+    if (!p || p.id == null || String(p.id).trim() === '') return '';
+    const safeId = Number(p.id);
+    if (!Number.isSafeInteger(safeId)) return '';
+    let st = p.stock !== undefined ? Number(p.stock) : 10;
     let bH = ''; 
     if(st <= 0) bH = '<div class="badge badge-out">' + icon('box') + ' Tugagan</div>';
     else if(p.badge === 'hot') bH = '<div class="badge hot">' + icon('flame') + ' Top</div>'; 
@@ -2002,7 +2014,7 @@ function cardHTML(p) {
     let flashGroup = '';
     if (flashOn) {
         flashGroup = `<div class="card-flash">`
-            + `<span class="cf-timer">🔥 <span class="flash-cd" data-until="${p.flashUntil}"></span></span>`
+            + `<span class="cf-timer">🔥 <span class="flash-cd" data-until="${Number(p.flashUntil)}"></span></span>`
             + (_pct > 0 ? `<span class="cf-disc">-${_pct}%</span>` : '')
             + `<span class="cf-old">${Number(p.oldPrice).toLocaleString()} so'm</span>`
             + `</div>`;
@@ -2024,12 +2036,12 @@ function cardHTML(p) {
     let metaHTML = (_ratingHTML || _stockHTML || discChip) ? `<div class="card-meta">${_ratingHTML}${discChip}${_stockHTML}</div>` : '';
     
     // Nuqta belgisi bo'yicha ajratish
-    let nameParts = p.name.split('·');
-    let mainName = nameParts[0] ? nameParts[0].trim() : p.name;
-    let carHint = nameParts[1] ? `<span class="car-hint">· ${nameParts[1].trim()}</span>` : '';
+    let nameParts = String(p.name || '').split('·');
+    let mainName = escHtml(nameParts[0] ? nameParts[0].trim() : p.name);
+    let carHint = nameParts[1] ? `<span class="car-hint">· ${escHtml(nameParts[1].trim())}</span>` : '';
     
     let isFav = wishlist.includes(p.id) ? 'active' : '';
-    let heartBtn = `<div class="btn-wishlist ${isFav}" onclick="toggleWishlist(event, ${p.id})"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></div>`;
+    let heartBtn = `<div class="btn-wishlist ${isFav}" onclick="toggleWishlist(event, ${safeId})"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></div>`;
     
     // 🎛 KARTA DIZAYNI — admin paneldan boshqariladi (Firebase settings/ui/cardStyle).
     //    'market' = B · Bozor (narx birinchi), 'appstore' = A · App Store, 'classic' = eski karta.
@@ -2042,18 +2054,18 @@ function cardHTML(p) {
     else if (p.badge === 'hot') acChips += `<i class="ac-chip is-hot">${icon('flame')} Top</i>`;
     else if (p.badge === 'new') acChips += `<i class="ac-chip is-new">Yangi</i>`;
     if (_pct > 0) acChips += `<i class="ac-chip is-disc">-${_pct}%</i>`;
-    if (flashOn) acChips += `<i class="ac-chip is-time">🔥 <span class="flash-cd" data-until="${p.flashUntil}"></span></i>`;
+    if (flashOn) acChips += `<i class="ac-chip is-time">🔥 <span class="flash-cd" data-until="${Number(p.flashUntil)}"></span></i>`;
     let acMeta = _ratingHTML + _stockHTML;
     if (!acMeta && st > 0) acMeta = `<span class="ac-trust">${icon('shield')} Kafolatlangan</span>`;
     let acAdd = st > 0
-        ? `<button class="btn-add-cart ac-add" aria-label="Savatga qo'shish" onclick="addToCartQuick(event, ${p.id})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`
+        ? `<button class="btn-add-cart ac-add" aria-label="Savatga qo'shish" onclick="addToCartQuick(event, ${safeId})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>`
         : `<button class="btn-add-cart ac-add is-out" disabled aria-label="Tugagan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>`;
     if (_cardStyle === 'appstore') {
-        return `<div class="luxury-card ac-card${Number(p.price) >= 1000000 ? ' is-long' : ''}" data-pid="${p.id}" onclick="openProduct(${p.id})">
+        return `<div class="luxury-card ac-card${Number(p.price) >= 1000000 ? ' is-long' : ''}" data-pid="${safeId}" onclick="openProduct(${safeId})">
         ${heartBtn}
-        <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${p.id}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
+        <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${safeId}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
         <div class="img-wrap" style="${oosStyle}">
-        <img src="${_thumb(p.img, 240)}" loading="lazy" decoding="async" class="card-img-lazy" data-full="${(p.img||'').replace(/"/g,'&quot;')}" onerror="window._imgFallback(this)">
+        <img src="${escHtml(_thumb(p.img, 240))}" loading="lazy" decoding="async" class="card-img-lazy" data-full="${escHtml(p.img || '')}" onerror="window._imgFallback(this)">
         ${acChips ? `<div class="ac-chips">${acChips}</div>` : ''}
         </div>
         <div class="info">
@@ -2074,17 +2086,17 @@ function cardHTML(p) {
         else if (p.badge === 'hot') bmChips += `<i class="bm-chip is-hot">${icon('flame')} Top</i>`;
         else if (p.badge === 'new') bmChips += `<i class="bm-chip is-new">Yangi</i>`;
         if (_pct > 0) bmChips += `<i class="bm-chip is-disc">-${_pct}%</i>`;
-        let bmTimer = flashOn ? `<i class="bm-chip is-time">🔥 <span class="flash-cd" data-until="${p.flashUntil}"></span></i>` : '';
+        let bmTimer = flashOn ? `<i class="bm-chip is-time">🔥 <span class="flash-cd" data-until="${Number(p.flashUntil)}"></span></i>` : '';
         let bmMeta = _ratingHTML + _stockHTML;
         if (!bmMeta && st > 0) bmMeta = `<span class="bm-trust">${icon('shield')} Kafolatlangan</span>`;
         let bmBtn = st > 0
-            ? `<button class="btn-add-cart bm-btn" onclick="addToCartQuick(event, ${p.id})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 7.2v-.5a4.1 4.1 0 0 1 8.2 0v.5h2.9c.5 0 .9.4.8.9l-1 12.2c-.1 1-.9 1.7-1.8 1.7H7c-.9 0-1.7-.7-1.8-1.7l-1-12.2c0-.5.3-.9.8-.9zm1.7 0h4.8v-.5a2.4 2.4 0 0 0-4.8 0z"/></svg><span>Savatga</span></button>`
+            ? `<button class="btn-add-cart bm-btn" onclick="addToCartQuick(event, ${safeId})"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.9 7.2v-.5a4.1 4.1 0 0 1 8.2 0v.5h2.9c.5 0 .9.4.8.9l-1 12.2c-.1 1-.9 1.7-1.8 1.7H7c-.9 0-1.7-.7-1.8-1.7l-1-12.2c0-.5.3-.9.8-.9zm1.7 0h4.8v-.5a2.4 2.4 0 0 0-4.8 0z"/></svg><span>Savatga</span></button>`
             : `<button class="btn-add-cart bm-btn is-out" disabled><span>Tugadi</span></button>`;
-        return `<div class="luxury-card bm-card${Number(p.price) >= 1000000 ? ' is-long' : ''}" data-pid="${p.id}" onclick="openProduct(${p.id})">
+        return `<div class="luxury-card bm-card${Number(p.price) >= 1000000 ? ' is-long' : ''}" data-pid="${safeId}" onclick="openProduct(${safeId})">
         <div class="img-wrap" style="${oosStyle}">
-            <img src="${_thumb(p.img, 240)}" loading="lazy" decoding="async" class="card-img-lazy" data-full="${(p.img||'').replace(/"/g,'&quot;')}" onerror="window._imgFallback(this)">
+            <img src="${escHtml(_thumb(p.img, 240))}" loading="lazy" decoding="async" class="card-img-lazy" data-full="${escHtml(p.img || '')}" onerror="window._imgFallback(this)">
             ${heartBtn}
-            <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${p.id}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
+            <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${safeId}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
             ${bmChips ? `<div class="bm-chips">${bmChips}</div>` : ''}
             ${bmTimer ? `<div class="bm-timer">${bmTimer}</div>` : ''}
         </div>
@@ -2100,8 +2112,8 @@ function cardHTML(p) {
     let cartBtn = '';
     if(st > 0) {
         cartBtn = `
-        <button class="btn-add-cart" onclick="addToCartQuick(event, ${p.id})">
-            <span class="cart-price">${p.price.toLocaleString()} so'm</span>
+        <button class="btn-add-cart" onclick="addToCartQuick(event, ${safeId})">
+            <span class="cart-price">${Number(p.price || 0).toLocaleString()} so'm</span>
             <svg viewBox="0 0 24 24"><path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49c.08-.14.12-.31.12-.48 0-.55-.45-1-1-1H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z"/></svg>
         </button>`;
     } else {
@@ -2115,15 +2127,15 @@ function cardHTML(p) {
     //    ishonch panelida va "Kafolat" bo'limida ko'rsatiladi.
     let trustHTML = (st > 0) ? `<div class="card-trust">${icon('shield')} Kafolatlangan</div>` : '';
 
-    return `<div class="luxury-card" data-pid="${p.id}" onclick="openProduct(${p.id})">
+    return `<div class="luxury-card" data-pid="${safeId}" onclick="openProduct(${safeId})">
         ${bH}${heartBtn}
-        <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${p.id}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
+        <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${safeId}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
         <div class="img-wrap" style="${oosStyle}">
-        <img src="${_thumb(p.img, 240)}" 
+        <img src="${escHtml(_thumb(p.img, 240))}" 
      loading="lazy" 
      decoding="async"
      class="card-img-lazy"
-     data-full="${(p.img||'').replace(/"/g,'&quot;')}"
+     data-full="${escHtml(p.img || '')}"
      onerror="window._imgFallback(this)">
         </div>
         <div class="info">
@@ -7526,7 +7538,7 @@ function initReveal() {
         catch(e){ return true; }
     }
 
-    var visible = new Set();
+    var visible = new Set(), observed = new Set();
     var ticking = false;
     var AMP = 7;          // px — siljish amplitudasi (juda nozik, premium his)
     var io = null;
@@ -7536,6 +7548,7 @@ function initReveal() {
         io = new IntersectionObserver(function(entries){
             entries.forEach(function(en){
                 var img = en.target;
+                if (!img.isConnected) { visible.delete(img); observed.delete(img); io.unobserve(img); return; }
                 if (en.isIntersecting){
                     visible.add(img);
                     img.style.willChange = 'transform';
@@ -7556,6 +7569,7 @@ function initReveal() {
         var vh = window.innerHeight || document.documentElement.clientHeight || 1;
         var mid = vh / 2;
         visible.forEach(function(img){
+            if (!img.isConnected) { visible.delete(img); observed.delete(img); if (io) io.unobserve(img); return; }
             var r = img.getBoundingClientRect();
             var c = r.top + r.height / 2;
             var rel = (c - mid) / vh;                       // -1 (tepa) .. +1 (past)
@@ -7581,10 +7595,14 @@ function initReveal() {
 
     // Render/loadMore'dan keyin initReveal ichidan chaqiriladi.
     window._scanParallax = function(){
+        observed.forEach(function(img){
+            if (!img.isConnected) { if (io) io.unobserve(img); observed.delete(img); visible.delete(img); }
+        });
         if (disabled()) return;
         var obs = ensureObserver();
         document.querySelectorAll('.luxury-card .img-wrap img:not(.ux-parallax)').forEach(function(img){
             img.classList.add('ux-parallax');
+            observed.add(img);
             obs.observe(img);
         });
         schedule();
@@ -8961,15 +8979,17 @@ window.applyFlashState = function(){
 };
 // 1 soniyalik ticker — FAQAT ekranda .flash-cd bo'lsa ish bajaradi (telefonni qizdirmaydi).
 (function flashTicker(){
-    function tick(){
+    function tick(refresh){
+        if (document.hidden) return;
         var nodes = document.querySelectorAll('.flash-cd');
-        if (!nodes.length) return;
-        var now = Date.now(), expired = false;
+        if (!nodes.length && refresh !== true) return;
+        var now = Date.now(), expired = refresh === true;
         nodes.forEach(function(el){
             var until = parseInt(el.getAttribute('data-until'), 10) || 0;
             var left = until - now;
-            if (left <= 0){ el.textContent = '00:00:00'; expired = true; }
-            else el.textContent = window._fmtFlash(left);
+            var label = left <= 0 ? '00:00:00' : window._fmtFlash(left);
+            if (el.textContent !== label) el.textContent = label;
+            if (left <= 0) expired = true;
         });
         if (expired && window.applyFlashState && window.applyFlashState()){
             try {
@@ -8979,8 +8999,18 @@ window.applyFlashState = function(){
             } catch(e){}
         }
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ setInterval(tick, 1000); });
-    else setInterval(tick, 1000);
+    var timer = null;
+    function stop(){ if (timer !== null) clearInterval(timer); timer = null; }
+    function start(){
+        if (document.hidden || timer !== null) return;
+        tick(true);
+        timer = setInterval(tick, 1000);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+    document.addEventListener('visibilitychange', function(){ if (document.hidden) stop(); else start(); });
+    window.addEventListener('pagehide', stop);
+    window.addEventListener('pageshow', start);
 })();
 
 window.generateProductId = () => {
