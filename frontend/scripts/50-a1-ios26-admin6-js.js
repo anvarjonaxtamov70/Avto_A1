@@ -39,6 +39,7 @@
     }
     var lastUid = '';
     function paint() {
+        if (!admin()) return;
         var c = window._usersSnapCache; if (c && c.snap) fromSnap(c.snap);
         document.querySelectorAll('.cx-row[data-uid] > .cx-av').forEach(function (av) { put(av, MAP[av.parentNode.getAttribute('data-uid')]); });
         document.querySelectorAll('#adminOrdersModal .ao-o').forEach(function (card) { put(card.querySelector('.ao-av'), MAP[orderUid(card)]); });
@@ -93,24 +94,36 @@
             try { if (typeof window._hap === 'function') window._hap('success'); } catch (e) {}
         }
     }
+    function detachOrders() {
+        var old = ref; ref = null;
+        if (old) { try { old.off('value'); } catch (e) { if (window._dwarn) window._dwarn('Orders detach', e); } }
+    }
     function listen() {
-        if (ref || !admin()) return;
+        if (!admin()) { detachOrders(); return; }
+        if (ref) return;
         var d = DB(); if (!d) return;
         try {
-            ref = d.ref('orders').orderByChild('status').equalTo('kutilmoqda');
-            ref.on('value', function (s) {
+            var query = d.ref('orders').orderByChild('status').equalTo('kutilmoqda');
+            ref = query;
+            query.on('value', function (s) {
+                if (ref !== query || !admin()) return;
                 var keys = {}; s.forEach(function (c) { keys[c.key] = 1; var v = c.val() || {}; if (v.uid != null && v.id != null) keys[v.uid + '_' + v.id] = 1; });
                 window._a6NewKeys = keys;
                 try { window.dispatchEvent(new CustomEvent('a6-new', { detail: keys })); } catch (e) {}
                 show(s.numChildren());
-            }, function () { ref = null; });
-        } catch (e) { ref = null; }
+            }, function () { if (ref === query) detachOrders(); });
+        } catch (e) { detachOrders(); }
     }
     window.__a6show = show; // test uchun
 
     function init() { watch(); badge(); listen(); if (count >= 0) show(count); }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
     window.addEventListener('load', init);
-    try { firebase.auth().onAuthStateChanged(function (u) { if (u) { if (ref) { try { ref.off(); } catch (e) {} ref = null; } listen(); } }); } catch (e) {}
+    try { firebase.auth().onAuthStateChanged(function (u) {
+        detachOrders();
+        MAP = {}; mapFrom = null; lastUid = ''; count = -1;
+        window._a6NewKeys = {};
+        if (u && admin()) listen(); else show(0);
+    }); } catch (e) { /* startup may precede Firebase */ }
     var n = 0, t = setInterval(function () { init(); if ((ref && document.querySelector('#adminModal .a6-new')) || ++n > 40) clearInterval(t); }, 1500);
 })();
