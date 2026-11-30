@@ -815,15 +815,30 @@ def _to_float(v, default=None):
         return default
 
 
+def _strict_write_int(value):
+    """Reject fractions, booleans, non-finite and unsafe JS integers."""
+    if isinstance(value, bool):
+        return None
+    try:
+        n = float(value)
+        if not n.is_integer() or abs(n) > 9007199254740991:
+            return None
+        return int(n)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 async def _resolve_product(ctx, product_id):
     """`product_id` bo'yicha tovarni topadi. `(tovar, xato)` qaytaradi."""
-    pid = safe_int(product_id, None)
+    pid = _strict_write_int(product_id)
     if pid is None:
         return None, _err("`product_id` butun son bo'lishi kerak "
                           "(search_products bilan toping)")
-    for p in await ctx.products():
-        if safe_int(p.get("id"), None) == pid:
-            return p, None
+    matches = [p for p in await ctx.products() if _strict_write_int(p.get("id")) == pid]
+    if len(matches) > 1:
+        return None, _err("Takroriy mahsulot ID — katalogni tekshiring")
+    if matches and pid > 0:
+        return matches[0], None
     return None, _err(f"id={pid} bo'lgan tovar topilmadi")
 
 
@@ -849,7 +864,7 @@ async def _t_set_price(ctx, product_id=None, new_price=None):
     p, err = await _resolve_product(ctx, product_id)
     if err:
         return err
-    price = safe_int(new_price, None)
+    price = _strict_write_int(new_price)
     if price is None or price <= 0:
         return _err("narx 0 dan katta butun son bo'lishi kerak")
     if price > MAX_PRICE:
@@ -898,7 +913,7 @@ async def _t_set_stock(ctx, product_id=None, new_stock=None, size=None):
     p, err = await _resolve_product(ctx, product_id)
     if err:
         return err
-    st = safe_int(new_stock, None)
+    st = _strict_write_int(new_stock)
     if st is None or st < 0:
         return _err("qoldiq 0 yoki undan katta butun son bo'lishi kerak")
     if st > MAX_STOCK:
@@ -915,8 +930,8 @@ async def _t_set_stock(ctx, product_id=None, new_stock=None, size=None):
 
     if sizes:
         found = [(s, q) for s, q in sizes if s == size_name]
-        if not found:
-            return _err(f"«{size_name}» razmeri yo'q",
+        if len(found) != 1:
+            return _err(f"«{size_name}» razmeri yo'q yoki takrorlangan",
                         mavjud_razmerlar=[s for s, _ in sizes])
         _s, old_q = found[0]
         if old_q == st:
@@ -970,15 +985,26 @@ async def _t_bulk_adjust_price(ctx, product_ids=None, percent=None):
     if not (-90 <= pct <= 1000):
         return _err("foiz -90 dan +1000 gacha bo'lishi kerak")
 
-    ids = [safe_int(x, None) for x in (product_ids or [])]
-    ids = [i for i in ids if i is not None]
+    if not isinstance(product_ids, list):
+        return _err("product_ids ro'yxat bo'lishi kerak")
+    ids = [_strict_write_int(x) for x in product_ids]
+    if any(i is None or i <= 0 for i in ids):
+        return _err("Mahsulot ID noto'g'ri")
+    ids = list(dict.fromkeys(ids))
     if not ids:
         return _err("`product_ids` bo'sh — avval `search_products` bilan toping")
     if len(ids) > MAX_BULK_ITEMS:
         return _err(f"bir vaqtda eng ko'p {MAX_BULK_ITEMS} ta tovarga tegish mumkin "
                     f"(so'ralgan: {len(ids)}). Qismlarga bo'lib bajaring")
 
-    by_id = {safe_int(p.get("id"), None): p for p in await ctx.products()}
+    by_id, duplicates = {}, set()
+    for p in await ctx.products():
+        pid = _strict_write_int(p.get("id"))
+        if pid in by_id:
+            duplicates.add(pid)
+        by_id[pid] = p
+    for pid in duplicates:
+        by_id.pop(pid, None)
     plan, skipped = [], []
     for pid in ids:
         p = by_id.get(pid)
@@ -1096,7 +1122,7 @@ async def _t_set_product_visibility(ctx, product_id=None, visible=None):
     p, err = await _resolve_product(ctx, product_id)
     if err:
         return err
-    if visible is None:
+    if not isinstance(visible, bool):
         return _err("`visible` true yoki false bo'lishi kerak")
     want_visible = bool(visible)
     is_draft = bool(p.get("is_draft"))
@@ -1158,7 +1184,7 @@ async def _t_create_flash_sale(ctx, product_id=None, flash_price=None, hours=Non
     if _flash_active(p):
         return _err("bu tovarda flash chegirma allaqachon aktiv — avval "
                     "`cancel_flash_sale` bilan bekor qiling")
-    fp = safe_int(flash_price, None)
+    fp = _strict_write_int(flash_price)
     cur = price_of(p)
     if fp is None or fp <= 0:
         return _err("chegirmali narx 0 dan katta butun son bo'lishi kerak")
@@ -1384,10 +1410,9 @@ _ATOMIC_RETRIES = 4
 def _find_index_by_id(raw, match_id, id_field="id"):
     """Massiv/lug'atdan `id` bo'yicha RTDB kalitini topadi."""
     want = str(match_id)
-    for key, item in fb_items(raw):
-        if isinstance(item, dict) and str(item.get(id_field)) == want:
-            return key
-    return None
+    matches = [key for key, item in fb_items(raw)
+               if isinstance(item, dict) and str(item.get(id_field)) == want]
+    return matches[0] if len(matches) == 1 else None
 
 
 async def atomic_update_by_id(deps, base_path, match_id, mutate,
@@ -1415,6 +1440,9 @@ async def atomic_update_by_id(deps, base_path, match_id, mutate,
             # Indeks siljidi: bu slotda BOSHQA yozuv turibdi. Yozmaymiz!
             logging.info("atomic_update: indeks siljidi (%s), qayta izlanadi", path)
             continue
+
+        if not etag or str(etag).strip() == "*":
+            return False, "ETag yo'q — xavfsiz yozish bekor qilindi", None
 
         try:
             new_value = mutate(dict(value))
@@ -1767,7 +1795,7 @@ def _same_value(a, b):
        xo'jayin tugmani bosardi, lekin narx o'zgarmasdi.
     """
     if isinstance(a, bool) or isinstance(b, bool):
-        return bool(a) == bool(b)
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
     fa, fb_ = _to_float(a, None), _to_float(b, None)
     if fa is not None and fb_ is not None:
         return abs(fa - fb_) < 1e-9
@@ -1796,6 +1824,17 @@ async def _apply_product(deps, item, verify):
                     raise ValueError(
                         f"«{field}» qiymati o'zgargan (kutilgan: {expected}, "
                         f"hozir: {cur.get(field, 'yo`q')}). Yozilmadi — qaytadan so'rang.")
+        if "price" in changes and not ({"oldPrice", "flashUntil"} & changes.keys()):
+            if cur.get("flashUntil") or cur.get("oldPrice"):
+                raise ValueError("Flash chegirma mavjud — avval bekor qiling")
+        if "stock" in changes and (cur.get("product_type") == "razmerli" or sizes_of(cur)):
+            raise ValueError("Tovar razmerli bo'lib o'zgargan — razmerni tanlang")
+        if changes.get("is_draft") == DEL:
+            imgs = [u for _, u in fb_items(cur.get("images")) if u] or ([cur.get("img")] if cur.get("img") else [])
+            if not str(cur.get("name") or "").strip() or price_of(cur) <= 0 or not imgs:
+                raise ValueError("Qoralama ma'lumoti yetarli emas")
+            if cur.get("product_type") == "razmerli" and not sizes_of(cur):
+                raise ValueError("Qoralama razmeri yo'q")
         return _apply_set(cur, changes)
 
     ok, err, _prev = await atomic_update_by_id(deps, "products", pid, mutate)
@@ -1805,18 +1844,23 @@ async def _apply_product(deps, item, verify):
 async def _apply_product_size(deps, item, verify):
     pid = item.get("id")
     size_name = str(item.get("size") or "")
-    new_stock = safe_int(item.get("set"), 0) or 0
-    old_stock = safe_int(item.get("old"), None)
+    new_stock = _strict_write_int(item.get("set"))
+    old_stock = _strict_write_int(item.get("old"))
+    if new_stock is None or not 0 <= new_stock <= 1000000 or (verify and old_stock is None):
+        return False, "Razmer qoldig'i noto'g'ri"
 
     def mutate(cur):
         sizes = cur.get("sizes")
         pairs = fb_items(sizes)
+        matches = [key for key, s in pairs if isinstance(s, dict) and str(s.get("size") or "").strip() == size_name]
+        if len(matches) != 1:
+            raise ValueError("Razmer yo'q yoki takrorlangan")
         target_key = None
         for key, s in pairs:
             if isinstance(s, dict) and str(s.get("size") or "").strip() == size_name:
                 target_key = key
                 if verify and old_stock is not None:
-                    have = safe_int(s.get("stock"), 0) or 0
+                    have = _strict_write_int(s.get("stock"))
                     if have != old_stock:
                         raise ValueError(
                             f"razmer «{size_name}» qoldig'i o'zgargan "
@@ -1834,8 +1878,10 @@ async def _apply_product_size(deps, item, verify):
         # 🔗 Denormallashgan `stock` maydonini QAYTA HISOBLAYMIZ.
         #    Mini App aynan shunday qiladi (`sizes.reduce`). Yangilamasak,
         #    katalogda tovar "bor/yo'q" belgisi yolg'on ko'rsatardi.
-        cur["stock"] = sum(safe_int(s.get("stock"), 0) or 0
-                           for _, s in fb_items(sizes) if isinstance(s, dict))
+        stocks = [_strict_write_int(s.get("stock")) for _, s in fb_items(sizes) if isinstance(s, dict)]
+        if any(q is None or not 0 <= q <= 1000000 for q in stocks) or sum(stocks) > 1000000:
+            raise ValueError("Jami qoldiq noto'g'ri")
+        cur["stock"] = sum(stocks)
         return cur
 
     ok, err, _prev = await atomic_update_by_id(deps, "products", pid, mutate)
