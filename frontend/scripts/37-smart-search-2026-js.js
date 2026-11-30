@@ -22,11 +22,8 @@
    *  deb yozishi mumkin — hammasi bir xil bo'lishi kerak. */
   function sNorm(s) {
     s = String(s == null ? '' : s).toLowerCase();
-    var out = '';
-    for (var i = 0; i < s.length; i++) {
-      var ch = s[i];
-      out += (CYR[ch] !== undefined) ? CYR[ch] : ch;
-    }
+    // Only mapped Cyrillic characters require transliteration.
+    var out = s.replace(/[а-яёўқғҳ]/g, function (ch) { return CYR[ch]; });
     // apostrof va uning barcha ko'rinishlari
     out = out.replace(/['\u2018\u2019\u02bb\u02bc\u0060\u00b4]/g, '');
     // qolgan hamma narsa -> bo'sh joy
@@ -151,16 +148,21 @@
   // Weak keys release removed/replaced product objects and avoid ID collisions.
   var IDX = new WeakMap();
 
-  function fp(p) {
-    return [String(p.name ?? ''), String(p.code ?? ''), String(p.aliases ?? ''),
-      String(p.brand ?? ''), String(p.model ?? ''), String(p.category ?? ''),
-      Array.isArray(p.categories) ? p.categories.join(' ') : '', String(p.desc ?? '')];
-  }
-
   function indexOf(p) {
     var hit = IDX.get(p);
-    var stamp = fp(p);
-    if (hit && stamp.every(function (v, i) { return v === hit.stamp[i]; })) return hit;
+    var rawName = String(p.name ?? ''), rawCode = String(p.code ?? ''),
+      rawAlias = String(p.aliases ?? ''), rawBrand = String(p.brand ?? ''),
+      rawModel = String(p.model ?? ''), rawCategory = String(p.category ?? ''),
+      rawCategories = Array.isArray(p.categories) ? p.categories.join(' ') : '',
+      rawDesc = String(p.desc ?? '');
+    if (hit) {
+      var prev = hit.stamp;
+      if (prev[0] === rawName && prev[1] === rawCode && prev[2] === rawAlias &&
+          prev[3] === rawBrand && prev[4] === rawModel && prev[5] === rawCategory &&
+          prev[6] === rawCategories && prev[7] === rawDesc) return hit;
+    }
+    // Allocate a stamp only when an index is new or a field changed.
+    var stamp = [rawName, rawCode, rawAlias, rawBrand, rawModel, rawCategory, rawCategories, rawDesc];
 
     var name = sNorm(stamp[0]);
     var code = sNorm(stamp[1]);
