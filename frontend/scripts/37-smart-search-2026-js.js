@@ -162,31 +162,20 @@
     var stamp = fp(p);
     if (hit && stamp.every(function (v, i) { return v === hit.stamp[i]; })) return hit;
 
-    var name = sNorm(p.name);
-    var code = sNorm(p.code);
+    var name = sNorm(stamp[0]);
+    var code = sNorm(stamp[1]);
     var cats = sNorm(stamp[6] + ' ' + stamp[5]);
-    var brand = sNorm(p.brand);
-    var model = sNorm(p.model);
-    var alias = sNorm(p.aliases);      // qo'lda kiritilgan sinonimlar
-    var desc = sNorm(p.desc);
+    var brand = sNorm(stamp[3]);
+    var model = sNorm(stamp[4]);
+    var alias = sNorm(stamp[2]);
+    var desc = sNorm(stamp[7]);
 
-    // Xato masofasi FAQAT shu to'plamga qo'llanadi: nom, kod, sinonim,
-    // brand, model. `desc` ataylab chiqarilgan — u eng uzun va eng
-    // «shovqinli» maydon, unga fuzzy qo'llash noto'g'ri natija beradi.
-    var fuzzySrc = (name + ' ' + code + ' ' + alias + ' ' + brand + ' ' + model)
-      .split(' ').filter(function (t) { return t.length >= 3; });
-    var seen = Object.create(null), ftok = [];
-    for (var i = 0; i < fuzzySrc.length; i++) {
-      var f = sFold(fuzzySrc[i]);
-      if (f && !seen[f]) { seen[f] = 1; ftok.push(f); }
-    }
-
+    // Exact searches need no phonetic index. Construct it on the first
+    // fuzzy lookup only, and invalidate it together with the field stamp.
     var idx = {
       stamp: stamp,
       name: name, code: code, cats: cats, brand: brand, model: model,
-      alias: alias, desc: desc,
-      nameFold: sFold(name),
-      ftok: ftok
+      alias: alias, desc: desc, ftok: null
     };
     IDX.set(p, idx);
     return idx;
@@ -226,15 +215,29 @@
     return s;
   }
 
+  function fuzzyTokens(idx) {
+    if (idx.ftok !== null) return idx.ftok;
+    var src = (idx.name + ' ' + idx.code + ' ' + idx.alias + ' ' + idx.brand + ' ' + idx.model).split(' ');
+    var seen = Object.create(null), tokens = [];
+    for (var i = 0; i < src.length; i++) {
+      if (src[i].length < 3) continue;
+      var folded = sFold(src[i]);
+      if (folded && !seen[folded]) { seen[folded] = 1; tokens.push(folded); }
+    }
+    idx.ftok = tokens;
+    return tokens;
+  }
+
   /** Fonetik + xato masofasi bo'yicha qo'shimcha bal. */
   function fuzzyScore(idx, foldedTokens) {
-    var s = 0;
+    var s = 0, ftok = null;
     for (var i = 0; i < foldedTokens.length; i++) {
       var qf = foldedTokens[i];
       if (qf.length < 3) continue;
       var best = 99;
-      for (var j = 0; j < idx.ftok.length; j++) {
-        var tf = idx.ftok[j];
+      if (ftok === null) ftok = fuzzyTokens(idx);
+      for (var j = 0; j < ftok.length; j++) {
+        var tf = ftok[j];
         if (tf === qf) { best = 0; break; }
         // fonetik kalit ichida bo'lsa — bu ham kuchli signal
         if (tf.indexOf(qf) !== -1 || qf.indexOf(tf) !== -1) { if (best > 0) best = 0; break; }
