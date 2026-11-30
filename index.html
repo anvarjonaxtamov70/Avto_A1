@@ -24289,8 +24289,14 @@ html.lite .cst-card, html.lite .st2-card, html.lite .cst-kpi { box-shadow: none 
             var sig = window.currentUser + '|' + JSON.stringify([payload.tier, payload.level, payload.isVip, payload.spent, payload.orders, payload.since || 0]);
             if (persist._sig === sig) return;
             persist._sig = sig;
-            DB().ref('users/' + window.currentUser + '/profile/vip').update(payload).catch(function () {});
-        } catch (e) {}
+            var failed = function (e) {
+                // An older failure must not invalidate a newer successful write.
+                if (persist._sig === sig) persist._sig = null;
+                if (window._dwarn) window._dwarn('[VIP] persist xato:', e);
+            };
+            try { Promise.resolve(DB().ref('users/' + window.currentUser + '/profile/vip').update(payload)).catch(failed); }
+            catch (e) { failed(e); }
+        } catch (e) { if (window._dwarn) window._dwarn('[VIP] persist xato:', e); }
     }
 
     /** Daraja ko'tarilganda: tabrik oynasi + konfetti + Telegram xabari (bir marta). */
@@ -42909,16 +42915,26 @@ html.lite #login-tg-wait .tgw-code.is-match { animation: none; }
     }
 
     /* ── 🔁 /session: bu qurilmadagi eski hisob boshqa joyda birlashtirilgan bo'lsa — Telegram hisobiga o'tamiz ── */
-    var sessP = null;
+    var sessP = null, sessUid = '';
     function sessionCheck(u, force) {
-        if (sessP && !force) return sessP;
-        sessP = (async function () {
-            if (!u || isTgUid(u.uid)) return false;
+        if (!u || isTgUid(u.uid)) return Promise.resolve(false);
+        // Deduplicate only an in-flight request for the same account.
+        if (sessP && sessUid === String(u.uid)) return sessP;
+        var uid = String(u.uid);
+        sessUid = uid;
+        var stillCurrent = function () {
+            var A = auth();
+            return !!(A && A.currentUser && String(A.currentUser.uid) === uid);
+        };
+        var pending = (async function () {
+            if (!stillCurrent()) return false;
             var tok; try { tok = await u.getIdToken(); } catch (e) { return false; }
             var r; try { r = await post('/session', { idToken: tok }, 10000); } catch (e) { return false; }
             var red = r && r.data && r.data.redirect;
-            if (!(r.status === 200 && red && red.token && isTgUid(red.uid))) return false;
+            if (!(r.status === 200 && red && red.token && isTgUid(red.uid)) || !stillCurrent()) return false;
             try { await auth().signInWithCustomToken(red.token); } catch (e) { return false; }
+            var A = auth();
+            if (!A || !A.currentUser || String(A.currentUser.uid) !== String(red.uid)) return false;
             var saved = {}; try { saved = JSON.parse(localStorage.getItem('avto_a1_user') || '{}') || {}; } catch (e) {}
             saved.id = red.uid;
             try {
@@ -42928,7 +42944,10 @@ html.lite #login-tg-wait .tgw-code.is-match { animation: none; }
             location.reload();
             return true;
         })();
-        return sessP;
+        sessP = pending;
+        var clear = function () { if (sessP === pending) { sessP = null; sessUid = ''; } };
+        pending.then(clear, clear);
+        return pending;
     }
     window.a1SessionCheck = function () { var A = auth(); return sessionCheck(A && A.currentUser, true); };
     // Worker «bu uid birlashtirilgan» (409 redirect) desa — darhol ko'chamiz
@@ -43001,7 +43020,7 @@ html.lite #login-tg-wait .tgw-code.is-match { animation: none; }
             window._authSettled().then(function (u) {
                 if (!u || isTgUid(u.uid)) return;           // Telegram hisobi — hammasi joyida
                 sessionCheck(u).then(function (moved) {
-                    if (moved || !u.isAnonymous || pwOff()) return;
+                    if (moved || !u.isAnonymous || pwOff() || !auth() || !auth().currentUser || auth().currentUser.uid !== u.uid) return;
                     // Avval anonim (parolsiz) kirgan mijoz — hisobni saqlash: Telegram (birlashtirib) yoki parol
                     var saved = {}; try { saved = JSON.parse(localStorage.getItem('avto_a1_user') || '{}'); } catch (e) {}
                     upgrade = true; linkMode = true; mode = 'phone';
@@ -44278,7 +44297,11 @@ html[data-theme="light"] .a1sv-warn { color: #000; }
         var uid = authUid(), d = DBX(), up = seenQ;
         if (!uid || !d || !Object.keys(up).length) return;
         seenQ = {};
-        try { d.ref('users/' + uid + '/story_seen').update(up).catch(function () { Object.keys(up).forEach(function (k) { seenQ[k] = up[k]; }); }); } catch (e) {}
+        var restore = function () {
+            if (authUid() !== uid) return;
+            Object.keys(up).forEach(function (k) { seenQ[k] = Math.max(Number(seenQ[k]) || 0, up[k]); });
+        };
+        try { d.ref('users/' + uid + '/story_seen').update(up).catch(restore); } catch (e) { restore(); }
     }
     var pulledFor = '';
     function pullSeen() {
@@ -44287,6 +44310,7 @@ html[data-theme="light"] .a1sv-warn { color: #000; }
         pulledFor = uid;
         try {
             d.ref('users/' + uid + '/story_seen').once('value').then(function (s) {
+                if (authUid() !== uid) return;
                 var v = s.val() || {}, ch = false;
                 Object.keys(v).forEach(function (k) { if (!SEEN2[k]) { SEEN2[k] = Number(v[k]) || 1; ch = true; } });
                 // Qurilmada ko'rilgan, lekin bulutda yo'q — bulutga ham yozamiz (boshqa qurilmada ham kulrang tursin)
@@ -44295,8 +44319,8 @@ html[data-theme="light"] .a1sv-warn { color: #000; }
                 });
                 if (ch) { lsSet(SEEN2_KEY, trimMap(SEEN2, 800)); refreshRings(); }
                 if (Object.keys(seenQ).length) flushSeen();
-            }).catch(function () { pulledFor = ''; });
-        } catch (e) { pulledFor = ''; }
+            }).catch(function () { if (pulledFor === uid) pulledFor = ''; });
+        } catch (e) { if (pulledFor === uid) pulledFor = ''; }
     }
     function refreshRings() { try { if (typeof W._refreshStoryRingsPublic === 'function') W._refreshStoryRingsPublic(); } catch (e) {} }
     function firstUnseen(cat) {
@@ -44326,7 +44350,7 @@ html[data-theme="light"] .a1sv-warn { color: #000; }
         if (me.n) rec.n = me.n;
         if (me.a) rec.a = me.a;
         if (me.u) rec.u = me.u;
-        try { d.ref('story_views/' + it.sid + '/' + uid).set(rec).catch(function () { viewedNow[it.sid] = 0; }); } catch (e) {}
+        try { d.ref('story_views/' + it.sid + '/' + uid).set(rec).catch(function () { viewedNow[it.sid] = 0; }); } catch (e) { viewedNow[it.sid] = 0; }
     }
 
     /* ═══════════════ MP4 "faststart" (qayta kodlashsiz) ═══════════════ */
@@ -45285,10 +45309,13 @@ html[data-theme="light"] .a1sv-warn { color: #000; }
     }
     function pullMine(it) {
         var uid = authUid(), d = DBX();
-        if (!uid || !d || pulledMine[it.sid]) return;
-        pulledMine[it.sid] = 1;
+        if (!uid || !d) return;
+        var pullKey = uid + '|' + it.sid;
+        if (pulledMine[pullKey]) return;
+        pulledMine[pullKey] = 1;
         try {
             d.ref('story_replies/' + it.sid + '/' + uid).once('value').then(function (s) {
+                if (authUid() !== uid) { delete pulledMine[pullKey]; return; }
                 var v = s.val() || {};
                 Object.keys(v).forEach(function (k) {
                     var r = v[k] || {};
@@ -45296,8 +45323,8 @@ html[data-theme="light"] .a1sv-warn { color: #000; }
                     if (r.e && !r.s && !REACT[it.sid]) { REACT[it.sid] = String(r.e); lsSet('a1sv_react_v1', trimMap(REACT, 400)); }
                 });
                 if (S.item === it) { renderMine(it); paintLike(it); }
-            }).catch(function () {});
-        } catch (e) {}
+            }).catch(function () { delete pulledMine[pullKey]; });
+        } catch (e) { delete pulledMine[pullKey]; }
     }
     function paintLike(it) {
         var r = it ? REACT[it.sid] : '';
@@ -45323,16 +45350,16 @@ html[data-theme="light"] .a1sv-warn { color: #000; }
             (function (node) { var rm = function () { if (node.parentNode) node.parentNode.removeChild(node); }; if (a) a.onfinish = rm; setTimeout(rm, 1600); })(s);
         }
     }
-    function persistReply(it, body) {
+    async function persistReply(it, body) {
         var uid = authUid(), d = DBX();
-        if (!uid || !d) return;
+        if (!uid || !d) throw new Error('auth required');
         var me = whoAmI(), rec = { t: Date.now() };
         if (body.x) rec.x = body.x;
         if (body.e) rec.e = body.e;
         if (me.n) rec.n = me.n;
         if (me.u) rec.u = me.u;
         if (me.a) rec.a = me.a;
-        try { d.ref('story_replies/' + it.sid + '/' + uid).push(rec).then(null, function () {}); } catch (e) {}
+        await d.ref('story_replies/' + it.sid + '/' + uid).push(rec);
     }
     function notifyAdmins(it, isReaction, contentHtml) {
         var ids = [];
@@ -45360,54 +45387,72 @@ html[data-theme="light"] .a1sv-warn { color: #000; }
     // 🛰 Javob SERVER orqali (/story-reply): Worker uni ism + TASDIQLANGAN raqam
     //    bilan yozadi va adminlarga «✍️ Javob yozish» tugmali kartochka yuboradi —
     //    ilova/saytdan (Telegram'siz) yozgan mijozga ham javob berish mumkin.
-    //    Worker eski bo'lsa (404) yoki tarmoq uzilsa — eski yo'l (to'g'ridan yozish).
+    //    No direct-write fallback after an ambiguous server/network failure.
     function capOf(it) {
         var list = DATA[it.cat] || [], no = list.indexOf(it) + 1;
         return (catName(it.cat) + (no > 0 ? ' \u00B7 ' + no + '-storis' : '') + (it.caption ? ' \u00AB' + String(it.caption).slice(0, 50) + '\u00BB' : '')).slice(0, 120);
     }
-    function sendStoryReply(it, body, isReaction, contentHtml) {
-        var legacy = function () { persistReply(it, body); notifyAdmins(it, isReaction, contentHtml); };
-        if (typeof W._workerPost !== 'function') { legacy(); return; }
-        var me = whoAmI(), p = { sid: it.sid, cap: capOf(it), via: W.A1_APP ? 'app' : 'web' };
-        if (body.x) p.x = body.x; else p.e = body.e;
-        if (me.n) p.n = me.n;
-        if (me.a) p.a = me.a;
-        W._workerPost('/story-reply', p).then(function (r) {
+    async function sendStoryReply(it, body, isReaction, contentHtml) {
+        var legacy = async function () {
+            await persistReply(it, body);
+            notifyAdmins(it, isReaction, contentHtml);
+            return true;
+        };
+        try {
+            if (typeof W._workerPost !== 'function') return await legacy();
+            var me = whoAmI(), p = { sid: it.sid, cap: capOf(it), via: W.A1_APP ? 'app' : 'web' };
+            if (body.x) p.x = body.x; else p.e = body.e;
+            if (me.n) p.n = me.n;
+            if (me.a) p.a = me.a;
+            var r = await W._workerPost('/story-reply', p);
             var st = r && r.resp ? r.resp.status : 0;
-            if (st >= 200 && st < 300 && r.data && r.data.ok) return;
-            if (st === 429) { toast('Juda tez \u2014 biroz kuting', 'warning'); return; }
-            if (st === 404 || st === 405 || st === 0 || st >= 500) legacy();
-        }, legacy);
+            if (st >= 200 && st < 300 && r.data && r.data.ok) return true;
+            // A timeout/5xx may mean the server saved the reply but lost the
+            // response. Never create a second record through the legacy path.
+            // Only an explicitly unsupported method allows compatibility mode.
+            if (st === 405) return await legacy();
+            toast(st === 429 ? 'Juda tez — biroz kuting' : 'Yuborish tasdiqlanmadi — qayta tekshiring', 'warning');
+        } catch (e) { toast('Yuborish tasdiqlanmadi — internetni tekshiring', 'warning'); }
+        return false;
     }
-    function sendReply(text) {
+    var replyPending = false, reactionPending = {};
+    async function sendReply(text) {
         text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 500);
-        var it = S.item;
-        if (!text || !it) return;
-        if (Date.now() - lastSend < 4000) { toast('Biroz kuting \u2014 oldingi xabar yuborilyapti', 'warning'); return; }
+        var it = S.item, uid = authUid(), draft = S.input.value;
+        if (!text || !it || replyPending) return;
+        if (Date.now() - lastSend < 4000) { toast('Biroz kuting — oldingi xabar yuborilyapti', 'warning'); return; }
+        replyPending = true;
         lastSend = Date.now();
-        S.input.value = '';
-        S.form.classList.remove('has-text');
-        var rec = { x: text, t: Date.now() };
-        addMine(it.sid, rec);
-        renderMine(it);
-        if (S.mine.lastChild) anim(S.mine.lastChild, [{ opacity: 0, transform: 'translateY(10px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.9,.25,1)' });
-        hap('success');
-        sendStoryReply(it, { x: text }, false, esc(text));
-        toast('Javobingiz do\u2018konga yuborildi \u2705 Javob shu yerda va \uD83D\uDD14 da chiqadi', 'success');
-        try { S.input.blur(); } catch (e) {}
+        try {
+            var ok = await sendStoryReply(it, { x: text }, false, esc(text));
+            if (!ok || authUid() !== uid) return;
+            addMine(it.sid, { x: text, t: Date.now() });
+            if (S.item === it) {
+                if (S.input.value === draft) { S.input.value = ''; S.form.classList.remove('has-text'); }
+                renderMine(it);
+                if (S.mine.lastChild) anim(S.mine.lastChild, [{ opacity: 0, transform: 'translateY(10px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.9,.25,1)' });
+                if (!S.input.value) { try { S.input.blur(); } catch (e) { /* optional keyboard dismissal */ } }
+            }
+            hap('success');
+            toast('Javobingiz do‘konga yuborildi ✅ Javob shu yerda va 🔔 da chiqadi', 'success');
+        } finally { replyPending = false; }
     }
-    function sendReaction(emoji, fromEl) {
-        var it = S.item;
-        if (!it || !emoji) return;
+    async function sendReaction(emoji, fromEl) {
+        var it = S.item, uid = authUid();
+        if (!it || !emoji || reactionPending[it.sid]) return;
         var prev = REACT[it.sid];
-        REACT[it.sid] = emoji;
-        lsSet('a1sv_react_v1', trimMap(REACT, 400));
         burst(emoji, fromEl || S.like);
         if (fromEl === S.like) anim(S.like, [{ transform: 'scale(1)' }, { transform: 'scale(1.32)', offset: .4 }, { transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.2,.9,.25,1)' });
         hap('light');
-        paintLike(it);
-        if (prev) return;   // bitta storisga — adminga BIR marta (spam bo'lmasin)
-        sendStoryReply(it, { e: emoji }, true, esc(emoji) + (emoji === '\u2753' ? ' <i>(narx / ma\u2018lumot so\u2018rayapti)</i>' : ''));
+        if (!prev) {
+            reactionPending[it.sid] = true;
+            try {
+                if (!await sendStoryReply(it, { e: emoji }, true, esc(emoji) + (emoji === '❓' ? ' <i>(narx / ma’lumot so‘rayapti)</i>' : '')) || authUid() !== uid) return;
+            } finally { delete reactionPending[it.sid]; }
+        }
+        REACT[it.sid] = emoji;
+        lsSet('a1sv_react_v1', trimMap(REACT, 400));
+        if (S.item === it) paintLike(it);
     }
 
     /* ═══════════════ 6) ADMIN: kim ko'rdi + javoblar ═══════════════ */

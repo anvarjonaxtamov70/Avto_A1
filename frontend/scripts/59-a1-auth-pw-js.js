@@ -520,16 +520,26 @@
     }
 
     /* ── 🔁 /session: bu qurilmadagi eski hisob boshqa joyda birlashtirilgan bo'lsa — Telegram hisobiga o'tamiz ── */
-    var sessP = null;
+    var sessP = null, sessUid = '';
     function sessionCheck(u, force) {
-        if (sessP && !force) return sessP;
-        sessP = (async function () {
-            if (!u || isTgUid(u.uid)) return false;
+        if (!u || isTgUid(u.uid)) return Promise.resolve(false);
+        // Deduplicate only an in-flight request for the same account.
+        if (sessP && sessUid === String(u.uid)) return sessP;
+        var uid = String(u.uid);
+        sessUid = uid;
+        var stillCurrent = function () {
+            var A = auth();
+            return !!(A && A.currentUser && String(A.currentUser.uid) === uid);
+        };
+        var pending = (async function () {
+            if (!stillCurrent()) return false;
             var tok; try { tok = await u.getIdToken(); } catch (e) { return false; }
             var r; try { r = await post('/session', { idToken: tok }, 10000); } catch (e) { return false; }
             var red = r && r.data && r.data.redirect;
-            if (!(r.status === 200 && red && red.token && isTgUid(red.uid))) return false;
+            if (!(r.status === 200 && red && red.token && isTgUid(red.uid)) || !stillCurrent()) return false;
             try { await auth().signInWithCustomToken(red.token); } catch (e) { return false; }
+            var A = auth();
+            if (!A || !A.currentUser || String(A.currentUser.uid) !== String(red.uid)) return false;
             var saved = {}; try { saved = JSON.parse(localStorage.getItem('avto_a1_user') || '{}') || {}; } catch (e) {}
             saved.id = red.uid;
             try {
@@ -539,7 +549,10 @@
             location.reload();
             return true;
         })();
-        return sessP;
+        sessP = pending;
+        var clear = function () { if (sessP === pending) { sessP = null; sessUid = ''; } };
+        pending.then(clear, clear);
+        return pending;
     }
     window.a1SessionCheck = function () { var A = auth(); return sessionCheck(A && A.currentUser, true); };
     // Worker «bu uid birlashtirilgan» (409 redirect) desa — darhol ko'chamiz
@@ -612,7 +625,7 @@
             window._authSettled().then(function (u) {
                 if (!u || isTgUid(u.uid)) return;           // Telegram hisobi — hammasi joyida
                 sessionCheck(u).then(function (moved) {
-                    if (moved || !u.isAnonymous || pwOff()) return;
+                    if (moved || !u.isAnonymous || pwOff() || !auth() || !auth().currentUser || auth().currentUser.uid !== u.uid) return;
                     // Avval anonim (parolsiz) kirgan mijoz — hisobni saqlash: Telegram (birlashtirib) yoki parol
                     var saved = {}; try { saved = JSON.parse(localStorage.getItem('avto_a1_user') || '{}'); } catch (e) {}
                     upgrade = true; linkMode = true; mode = 'phone';
