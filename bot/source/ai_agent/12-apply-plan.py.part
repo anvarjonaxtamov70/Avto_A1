@@ -51,7 +51,7 @@ def _same_value(a, b):
        xo'jayin tugmani bosardi, lekin narx o'zgarmasdi.
     """
     if isinstance(a, bool) or isinstance(b, bool):
-        return bool(a) == bool(b)
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
     fa, fb_ = _to_float(a, None), _to_float(b, None)
     if fa is not None and fb_ is not None:
         return abs(fa - fb_) < 1e-9
@@ -80,6 +80,17 @@ async def _apply_product(deps, item, verify):
                     raise ValueError(
                         f"«{field}» qiymati o'zgargan (kutilgan: {expected}, "
                         f"hozir: {cur.get(field, 'yo`q')}). Yozilmadi — qaytadan so'rang.")
+        if "price" in changes and not ({"oldPrice", "flashUntil"} & changes.keys()):
+            if cur.get("flashUntil") or cur.get("oldPrice"):
+                raise ValueError("Flash chegirma mavjud — avval bekor qiling")
+        if "stock" in changes and (cur.get("product_type") == "razmerli" or sizes_of(cur)):
+            raise ValueError("Tovar razmerli bo'lib o'zgargan — razmerni tanlang")
+        if changes.get("is_draft") == DEL:
+            imgs = [u for _, u in fb_items(cur.get("images")) if u] or ([cur.get("img")] if cur.get("img") else [])
+            if not str(cur.get("name") or "").strip() or price_of(cur) <= 0 or not imgs:
+                raise ValueError("Qoralama ma'lumoti yetarli emas")
+            if cur.get("product_type") == "razmerli" and not sizes_of(cur):
+                raise ValueError("Qoralama razmeri yo'q")
         return _apply_set(cur, changes)
 
     ok, err, _prev = await atomic_update_by_id(deps, "products", pid, mutate)
@@ -89,18 +100,23 @@ async def _apply_product(deps, item, verify):
 async def _apply_product_size(deps, item, verify):
     pid = item.get("id")
     size_name = str(item.get("size") or "")
-    new_stock = safe_int(item.get("set"), 0) or 0
-    old_stock = safe_int(item.get("old"), None)
+    new_stock = _strict_write_int(item.get("set"))
+    old_stock = _strict_write_int(item.get("old"))
+    if new_stock is None or not 0 <= new_stock <= 1000000 or (verify and old_stock is None):
+        return False, "Razmer qoldig'i noto'g'ri"
 
     def mutate(cur):
         sizes = cur.get("sizes")
         pairs = fb_items(sizes)
+        matches = [key for key, s in pairs if isinstance(s, dict) and str(s.get("size") or "").strip() == size_name]
+        if len(matches) != 1:
+            raise ValueError("Razmer yo'q yoki takrorlangan")
         target_key = None
         for key, s in pairs:
             if isinstance(s, dict) and str(s.get("size") or "").strip() == size_name:
                 target_key = key
                 if verify and old_stock is not None:
-                    have = safe_int(s.get("stock"), 0) or 0
+                    have = _strict_write_int(s.get("stock"))
                     if have != old_stock:
                         raise ValueError(
                             f"razmer «{size_name}» qoldig'i o'zgargan "
@@ -118,8 +134,10 @@ async def _apply_product_size(deps, item, verify):
         # 🔗 Denormallashgan `stock` maydonini QAYTA HISOBLAYMIZ.
         #    Mini App aynan shunday qiladi (`sizes.reduce`). Yangilamasak,
         #    katalogda tovar "bor/yo'q" belgisi yolg'on ko'rsatardi.
-        cur["stock"] = sum(safe_int(s.get("stock"), 0) or 0
-                           for _, s in fb_items(sizes) if isinstance(s, dict))
+        stocks = [_strict_write_int(s.get("stock")) for _, s in fb_items(sizes) if isinstance(s, dict)]
+        if any(q is None or not 0 <= q <= 1000000 for q in stocks) or sum(stocks) > 1000000:
+            raise ValueError("Jami qoldiq noto'g'ri")
+        cur["stock"] = sum(stocks)
         return cur
 
     ok, err, _prev = await atomic_update_by_id(deps, "products", pid, mutate)
