@@ -1461,18 +1461,30 @@ function loyaltyAvailable(account) {
   );
 }
 
+// Legacy clients stored a remaining balance before cashbackSpent existed.
+// Preserve that balance when reconstructing the ledger; an explicit spent
+// value (including zero) always takes precedence over the cached balance.
+function legacyLoyaltyTotals(phase2) {
+  const data = phase2 && typeof phase2 === "object" ? phase2 : {};
+  const earned = Math.max(0, Number(data.cashbackTotal) || 0);
+  const refunded = Math.max(0, Number(data.cashbackRefunded) || 0);
+  let spent = Math.max(0, Number(data.cashbackSpent) || 0);
+  if (data.cashbackSpent == null &&
+      typeof data.cashbackTotal === "number" && Number.isFinite(data.cashbackTotal) &&
+      typeof data.cashback === "number" && Number.isFinite(data.cashback) && data.cashback >= 0) {
+    spent = Math.max(0, earned + refunded - data.cashback);
+  }
+  return { earned, spent, refunded, reversed: 0 };
+}
+
 // Yangi cashback hisobi — eski `users/{uid}/phase2` qiymatlaridan (bootstrap).
 // phase2 FAQAT hisob hali yo'q bo'lganda o'qiladi: ilgari HAR chaqiruvda
 // o'qilardi (har amalga +1 ketma-ket so'rov va +1 subrequest).
 async function newLoyaltyAccount(ctx, token, uid) {
   const phase2 = await rtdbGet(ctx.dbUrl, "users/" + uid + "/phase2", token);
-  const bootstrap = phase2 && typeof phase2 === "object" ? phase2 : {};
   return {
     version: 0,
-    earned: Math.max(0, Number(bootstrap.cashbackTotal) || 0),
-    spent: Math.max(0, Number(bootstrap.cashbackSpent) || 0),
-    refunded: Math.max(0, Number(bootstrap.cashbackRefunded) || 0),
-    reversed: 0,
+    ...legacyLoyaltyTotals(phase2),
     ops: {},
     bootstrappedAt: Date.now(),
   };
@@ -1511,7 +1523,7 @@ function loyaltyProjection(account) {
 
 async function writeLoyaltyProjection(ctx, token, uid, account) {
   const projection = loyaltyProjection(account);
-  await rtdbEtagMutate(ctx.dbUrl, "users/" + requireSafeUid(uid, 400) + "/phase2", token, (current) => {
+  const result = await rtdbEtagMutate(ctx.dbUrl, "users/" + requireSafeUid(uid, 400) + "/phase2", token, (current) => {
     const phase2 = current && typeof current === "object" ? cloneJson(current) : {};
     const existing = phase2.loyaltyProjection && typeof phase2.loyaltyProjection === "object"
       ? phase2.loyaltyProjection
@@ -1525,7 +1537,7 @@ async function writeLoyaltyProjection(ctx, token, uid, account) {
     phase2.cashbackRefunded = projection.cashbackRefunded;
     return { value: phase2, result: projection };
   });
-  return projection;
+  return result.result || projection;
 }
 
 async function mutateLoyalty(ctx, token, uid, operationKey, apply) {
@@ -2446,7 +2458,14 @@ async function reconcileUserOrderStatus(ctx, token, uid, orderId, fromStatus, ta
       }
       const status = String(current.status || "kutilmoqda");
       if (status === targetStatus) return { abort: true, result: { found: true } };
-      if (status !== fromStatus) return { abort: true, result: { found: true } };
+      // The canonical state machine only moves forward; cancellation is terminal.
+      // Projection publication can fail or arrive out of order AFTER a transition
+      // completes. Catch up from any earlier known status, never regress a newer one.
+      const currentRank = ORDER_STATUSES.indexOf(status);
+      const targetRank = ORDER_STATUSES.indexOf(targetStatus);
+      if (currentRank < 0 || targetRank <= currentRank) {
+        return { abort: true, result: { found: true } };
+      }
       const next = cloneJson(current);
       next.status = targetStatus;
       next.statusUpdatedAt = Date.now();
@@ -4258,10 +4277,7 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
   const fromPhase2 = plainObj(fromUser && fromUser.phase2);
   const toPhase2 = plainObj(toUser && toUser.phase2);
   const fromAcc = fromLoyalty && typeof fromLoyalty === "object" ? fromLoyalty : {
-    earned: numOf(fromPhase2.cashbackTotal),
-    spent: numOf(fromPhase2.cashbackSpent),
-    refunded: numOf(fromPhase2.cashbackRefunded),
-    reversed: 0,
+    ...legacyLoyaltyTotals(fromPhase2),
     ops: {},
   };
   const add = {
@@ -4272,10 +4288,7 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
   const loyalty = await rtdbEtagMutate(ctx.dbUrl, "loyalty_accounts/" + to, token, (current) => {
     const account = current && typeof current === "object" ? cloneJson(current) : {
       version: 0,
-      earned: numOf(toPhase2.cashbackTotal),
-      spent: numOf(toPhase2.cashbackSpent),
-      refunded: numOf(toPhase2.cashbackRefunded),
-      reversed: 0,
+      ...legacyLoyaltyTotals(toPhase2),
       ops: {},
       bootstrappedAt: now,
     };

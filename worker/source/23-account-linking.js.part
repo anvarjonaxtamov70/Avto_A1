@@ -478,10 +478,7 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
   const fromPhase2 = plainObj(fromUser && fromUser.phase2);
   const toPhase2 = plainObj(toUser && toUser.phase2);
   const fromAcc = fromLoyalty && typeof fromLoyalty === "object" ? fromLoyalty : {
-    earned: numOf(fromPhase2.cashbackTotal),
-    spent: numOf(fromPhase2.cashbackSpent),
-    refunded: numOf(fromPhase2.cashbackRefunded),
-    reversed: 0,
+    ...legacyLoyaltyTotals(fromPhase2),
     ops: {},
   };
   const add = {
@@ -492,10 +489,7 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
   const loyalty = await rtdbEtagMutate(ctx.dbUrl, "loyalty_accounts/" + to, token, (current) => {
     const account = current && typeof current === "object" ? cloneJson(current) : {
       version: 0,
-      earned: numOf(toPhase2.cashbackTotal),
-      spent: numOf(toPhase2.cashbackSpent),
-      refunded: numOf(toPhase2.cashbackRefunded),
-      reversed: 0,
+      ...legacyLoyaltyTotals(toPhase2),
       ops: {},
       bootstrappedAt: now,
     };

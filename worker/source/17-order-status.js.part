@@ -328,7 +328,14 @@ async function reconcileUserOrderStatus(ctx, token, uid, orderId, fromStatus, ta
       }
       const status = String(current.status || "kutilmoqda");
       if (status === targetStatus) return { abort: true, result: { found: true } };
-      if (status !== fromStatus) return { abort: true, result: { found: true } };
+      // The canonical state machine only moves forward; cancellation is terminal.
+      // Projection publication can fail or arrive out of order AFTER a transition
+      // completes. Catch up from any earlier known status, never regress a newer one.
+      const currentRank = ORDER_STATUSES.indexOf(status);
+      const targetRank = ORDER_STATUSES.indexOf(targetStatus);
+      if (currentRank < 0 || targetRank <= currentRank) {
+        return { abort: true, result: { found: true } };
+      }
       const next = cloneJson(current);
       next.status = targetStatus;
       next.statusUpdatedAt = Date.now();

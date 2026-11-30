@@ -7,18 +7,30 @@ function loyaltyAvailable(account) {
   );
 }
 
+// Legacy clients stored a remaining balance before cashbackSpent existed.
+// Preserve that balance when reconstructing the ledger; an explicit spent
+// value (including zero) always takes precedence over the cached balance.
+function legacyLoyaltyTotals(phase2) {
+  const data = phase2 && typeof phase2 === "object" ? phase2 : {};
+  const earned = Math.max(0, Number(data.cashbackTotal) || 0);
+  const refunded = Math.max(0, Number(data.cashbackRefunded) || 0);
+  let spent = Math.max(0, Number(data.cashbackSpent) || 0);
+  if (data.cashbackSpent == null &&
+      typeof data.cashbackTotal === "number" && Number.isFinite(data.cashbackTotal) &&
+      typeof data.cashback === "number" && Number.isFinite(data.cashback) && data.cashback >= 0) {
+    spent = Math.max(0, earned + refunded - data.cashback);
+  }
+  return { earned, spent, refunded, reversed: 0 };
+}
+
 // Yangi cashback hisobi — eski `users/{uid}/phase2` qiymatlaridan (bootstrap).
 // phase2 FAQAT hisob hali yo'q bo'lganda o'qiladi: ilgari HAR chaqiruvda
 // o'qilardi (har amalga +1 ketma-ket so'rov va +1 subrequest).
 async function newLoyaltyAccount(ctx, token, uid) {
   const phase2 = await rtdbGet(ctx.dbUrl, "users/" + uid + "/phase2", token);
-  const bootstrap = phase2 && typeof phase2 === "object" ? phase2 : {};
   return {
     version: 0,
-    earned: Math.max(0, Number(bootstrap.cashbackTotal) || 0),
-    spent: Math.max(0, Number(bootstrap.cashbackSpent) || 0),
-    refunded: Math.max(0, Number(bootstrap.cashbackRefunded) || 0),
-    reversed: 0,
+    ...legacyLoyaltyTotals(phase2),
     ops: {},
     bootstrappedAt: Date.now(),
   };
@@ -57,7 +69,7 @@ function loyaltyProjection(account) {
 
 async function writeLoyaltyProjection(ctx, token, uid, account) {
   const projection = loyaltyProjection(account);
-  await rtdbEtagMutate(ctx.dbUrl, "users/" + requireSafeUid(uid, 400) + "/phase2", token, (current) => {
+  const result = await rtdbEtagMutate(ctx.dbUrl, "users/" + requireSafeUid(uid, 400) + "/phase2", token, (current) => {
     const phase2 = current && typeof current === "object" ? cloneJson(current) : {};
     const existing = phase2.loyaltyProjection && typeof phase2.loyaltyProjection === "object"
       ? phase2.loyaltyProjection
@@ -71,7 +83,7 @@ async function writeLoyaltyProjection(ctx, token, uid, account) {
     phase2.cashbackRefunded = projection.cashbackRefunded;
     return { value: phase2, result: projection };
   });
-  return projection;
+  return result.result || projection;
 }
 
 async function mutateLoyalty(ctx, token, uid, operationKey, apply) {

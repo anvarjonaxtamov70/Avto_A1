@@ -736,6 +736,66 @@ async function main() {
     ok(!decision.abort && decision.value.status === 'bekor_qilingan','newer canonical status reconciles');
   }
 
+  // ===== Financial regression: legacy bootstrap, concurrent spend, projection recovery =====
+  {
+    const legacySource = workerSource.slice(workerSource.indexOf('function loyaltyAvailable('), workerSource.indexOf('async function ensureLoyaltyAccount('));
+    const helpers = new Function(legacySource + ';return {legacyLoyaltyTotals,loyaltyAvailable};')();
+    const legacy = helpers.legacyLoyaltyTotals({cashbackTotal:50000,cashback:12000});
+    eq(legacy.spent,38000,'legacy balance reconstructs previously spent cashback');
+    eq(helpers.loyaltyAvailable(legacy),12000,'legacy balance is not inflated during bootstrap');
+    eq(helpers.loyaltyAvailable(helpers.legacyLoyaltyTotals({cashbackTotal:50000,cashbackRefunded:3000,cashback:12000})),12000,'legacy balance includes refunds exactly once');
+    eq(helpers.loyaltyAvailable(helpers.legacyLoyaltyTotals({cashbackTotal:50000,cashbackSpent:0,cashback:12000})),50000,'explicit zero spent takes precedence');
+    const data = baseData();
+    data.users[CUSTOMER].phase2 = {cashbackTotal:50000,cashback:12000};
+    resetWorld(data);
+    const spendOrder = attemptId => call('/order-commit', {
+      initData:initDataFor(CUSTOMER),attemptId,items:[{id:'1',size:'',qty:1}],
+      customer:{name:'Ali'},delivery:{method:'courier'},payment:{method:'cash'},
+      cashbackRequested:10000,notifyMode:'split'
+    });
+    const [a,b] = await Promise.all([spendOrder('finance_parallel_a'),spendOrder('finance_parallel_b')]);
+    ok(a.status===201 && b.status===201,'parallel cashback orders both commit');
+    if (a.data && a.data.order && b.data && b.data.order) {
+      const used = a.data.order.cashbackUsed + b.data.order.cashbackUsed;
+      eq(used,12000,'parallel orders cannot spend more than migrated balance');
+      eq(db.read('loyalty_accounts/'+CUSTOMER+'/spent'),50000,'parallel spends atomically update ledger');
+      const projection = db.read('users/'+CUSTOMER+'/phase2');
+      eq(projection.cashbackTotal + projection.cashbackRefunded - projection.cashbackSpent,0,'server and projected balance agree');
+      const again = await spendOrder('finance_parallel_a');
+      eq(again.data.order.cashbackUsed,a.data.order.cashbackUsed,'retry keeps original cashback amount');
+      eq(db.read('loyalty_accounts/'+CUSTOMER+'/spent'),50000,'retry does not debit twice');
+      const orderId = a.data.order.id;
+      const p = '/users/'+CUSTOMER+'/orders/'+orderId;
+      dbFail = (method,key) => method==='PUT' && key===p ? 500 : null;
+      const accepted = await setStatus(ADMINS[0],CUSTOMER,orderId,'qabul',{notifyMode:'split'});
+      eq(accepted.status,503,'failed user projection is retryable after canonical transition');
+      dbFail = null;
+      const shipped = await setStatus(ADMINS[0],CUSTOMER,orderId,'yolda',{notifyMode:'split'});
+      eq(shipped.status,200,'next status can advance after projection failure');
+      eq(db.read(p+'/status'),'yolda','projection catches up across missed status');
+      const delivered = await setStatus(ADMINS[0],CUSTOMER,orderId,'yetkazildi',{notifyMode:'split'});
+      eq(delivered.status,200,'delivery succeeds');
+      const earned = Math.round(a.data.order.payable * a.data.order.cbRate);
+      eq(db.read('loyalty_accounts/'+CUSTOMER+'/earned'),50000+earned,'delivery credits payable amount');
+      const cancelled = await setStatus(ADMINS[0],CUSTOMER,orderId,'bekor_qilingan',{notifyMode:'split'});
+      eq(cancelled.status,200,'cancellation succeeds');
+      const cancelAgain = await setStatus(ADMINS[0],CUSTOMER,orderId,'bekor_qilingan',{notifyMode:'split'});
+      eq(cancelAgain.status,200,'duplicate cancellation succeeds');
+      eq(db.read('loyalty_accounts/'+CUSTOMER+'/refunded'),a.data.order.cashbackUsed,'cashback refunded once');
+      eq(db.read('loyalty_accounts/'+CUSTOMER+'/reversed'),earned,'earned cashback reversed once');
+      eq(db.read(p+'/status'),'bekor_qilingan','cancelled projection is terminal');
+      eq(db.read('products/0/stock'),4,'cancelled order restocked once');
+    }
+    const source = workerSource.slice(workerSource.indexOf('async function reconcileUserOrderStatus('),workerSource.indexOf('// Eski (server-authoritative'));
+    let current = {id:'ord1',status:'bekor_qilingan'};
+    const reconcile = new Function('rtdbEtagMutate','cloneJson','ORDER_STATUSES',source+';return reconcileUserOrderStatus;')(
+      async (url,key,token,mutate) => {const result=mutate(current);if(!result.abort)current=result.value;return {result:result.result};},
+      clone,['kutilmoqda','qabul','yolda','yetkazildi','bekor_qilingan']
+    );
+    await reconcile({dbUrl:'mock'},'token',CUSTOMER,'ord1','yolda','yetkazildi');
+    eq(current.status,'bekor_qilingan','late delivery publication cannot reopen cancelled order');
+  }
+
   // ===== 10) Eskirgan initData =====
   console.log('▶ 10) eskirgan initData');
   const oldInit = await call('/order-status', { initData: initDataFor(ADMINS[0], 2 * 3600), uid: CUSTOMER, orderId: '1', status: 'qabul' });
