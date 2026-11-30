@@ -34,15 +34,17 @@ window.applyFlashState = function(){
 };
 // 1 soniyalik ticker — FAQAT ekranda .flash-cd bo'lsa ish bajaradi (telefonni qizdirmaydi).
 (function flashTicker(){
-    function tick(){
+    function tick(refresh){
+        if (document.hidden) return;
         var nodes = document.querySelectorAll('.flash-cd');
-        if (!nodes.length) return;
-        var now = Date.now(), expired = false;
+        if (!nodes.length && refresh !== true) return;
+        var now = Date.now(), expired = refresh === true;
         nodes.forEach(function(el){
             var until = parseInt(el.getAttribute('data-until'), 10) || 0;
             var left = until - now;
-            if (left <= 0){ el.textContent = '00:00:00'; expired = true; }
-            else el.textContent = window._fmtFlash(left);
+            var label = left <= 0 ? '00:00:00' : window._fmtFlash(left);
+            if (el.textContent !== label) el.textContent = label;
+            if (left <= 0) expired = true;
         });
         if (expired && window.applyFlashState && window.applyFlashState()){
             try {
@@ -52,8 +54,18 @@ window.applyFlashState = function(){
             } catch(e){}
         }
     }
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ setInterval(tick, 1000); });
-    else setInterval(tick, 1000);
+    var timer = null;
+    function stop(){ if (timer !== null) clearInterval(timer); timer = null; }
+    function start(){
+        if (document.hidden || timer !== null) return;
+        tick(true);
+        timer = setInterval(tick, 1000);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+    else start();
+    document.addEventListener('visibilitychange', function(){ if (document.hidden) stop(); else start(); });
+    window.addEventListener('pagehide', stop);
+    window.addEventListener('pageshow', start);
 })();
 
 window.generateProductId = () => {

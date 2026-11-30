@@ -1,0 +1,34 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('index.html','utf8');
+const cut=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&j>i,a);return html.slice(i,j)};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+let c={window:{},wishlist:[],icon:()=>'',escHtml:esc,_thumb:v=>v};
+vm.createContext(c);vm.runInContext(cut('function cardHTML(p) {','function openProduct('),c);
+for(const style of ['market','appstore','classic']){
+  c.window.__cardStyle=style;
+  const m=c.cardHTML({id:1,name:'<img onerror=x> · <b>bad</b>',img:'x" onerror="evil()',price:100,stock:1});
+  assert.ok(m.includes('&lt;img'));assert.ok(m.includes('&lt;b&gt;'));assert.ok(!m.includes('onerror="evil()'));assert.ok(m.includes('data-pid="1"'));
+  assert.equal(c.cardHTML({id:'1);evil();//',name:'x',price:1,stock:1}), '');
+}
+let queue=[],append=0,hidden=false,loaderHidden=true;
+const mm={classList:{contains:()=>false}},loader={classList:{add(){loaderHidden=true},remove(){loaderHidden=false}}};
+const p={window:{__a1GridVer:1,requestAnimationFrame:f=>f()},document:{getElementById:id=>id==='main-menu'?mm:loader},displayDB:Array(40).fill({}),limitCount:12,_isLoadingMore:false,activeModal:null,searchActive:false,_isNearListBottom:()=>true,setTimeout:f=>queue.push(f),loadMoreProducts:()=>append++};
+vm.createContext(p);vm.runInContext(cut('    function _maybeLoadMoreOnScroll()','    (function attachInfiniteScroll()'),p);
+p._maybeLoadMoreOnScroll();p._maybeLoadMoreOnScroll();assert.equal(queue.length,1);assert.equal(p.limitCount,12);
+p.window.__a1GridVer++;queue.shift()();assert.equal(append,0);assert.equal(loaderHidden,true);assert.equal(p._isLoadingMore,false);
+p._maybeLoadMoreOnScroll();queue.shift()();assert.equal(append,1);assert.equal(p.limitCount,24);
+p._maybeLoadMoreOnScroll();p.activeModal='cart';queue.shift()();assert.equal(append,1);assert.equal(p.limitCount,24);
+const events={},wevents={};let started=0,stopped=0,checks=0;
+const f={window:{addEventListener:(n,fn)=>wevents[n]=fn,applyFlashState:()=>{checks++;return false}},document:{hidden:false,readyState:'complete',querySelectorAll:()=>[],addEventListener:(n,fn)=>events[n]=fn},setInterval:()=>++started,clearInterval:()=>stopped++};
+vm.createContext(f);vm.runInContext(cut('(function flashTicker(){','window.generateProductId'),f);
+assert.equal(started,1);assert.equal(checks,1);wevents.pageshow();assert.equal(started,1);
+f.document.hidden=true;events.visibilitychange();assert.equal(stopped,1);
+f.document.hidden=false;events.visibilitychange();assert.equal(started,2);assert.equal(checks,2);
+wevents.pagehide();assert.equal(stopped,2);
+const cart={window:{productsDB:[{id:1,price:100},{id:2,price:200}]},cart:{'1||Universal':2,'2||92_dot_5':3}};
+vm.createContext(cart);vm.runInContext(cut('    function lineOf(fullId, pdb, index)','    window.renderCartItems = function ()'),cart);
+assert.equal(cart.grossTotal(),800);assert.equal(cart.cartLines()[1].opt,'92.5');
+assert.match(html,/data-cart-id="[^"]*' \+ sid \+ '" onclick="chg\(this\.dataset\.cartId,-1\)"/);
+assert.match(html,/observed\.delete\(img\); visible\.delete\(img\)/);
+console.log('Catalog card XSS (3 styles), stale pagination, flash timer and indexed cart: OK');

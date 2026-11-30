@@ -216,7 +216,7 @@ function initReveal() {
         catch(e){ return true; }
     }
 
-    var visible = new Set();
+    var visible = new Set(), observed = new Set();
     var ticking = false;
     var AMP = 7;          // px — siljish amplitudasi (juda nozik, premium his)
     var io = null;
@@ -226,6 +226,7 @@ function initReveal() {
         io = new IntersectionObserver(function(entries){
             entries.forEach(function(en){
                 var img = en.target;
+                if (!img.isConnected) { visible.delete(img); observed.delete(img); io.unobserve(img); return; }
                 if (en.isIntersecting){
                     visible.add(img);
                     img.style.willChange = 'transform';
@@ -246,6 +247,7 @@ function initReveal() {
         var vh = window.innerHeight || document.documentElement.clientHeight || 1;
         var mid = vh / 2;
         visible.forEach(function(img){
+            if (!img.isConnected) { visible.delete(img); observed.delete(img); if (io) io.unobserve(img); return; }
             var r = img.getBoundingClientRect();
             var c = r.top + r.height / 2;
             var rel = (c - mid) / vh;                       // -1 (tepa) .. +1 (past)
@@ -271,10 +273,14 @@ function initReveal() {
 
     // Render/loadMore'dan keyin initReveal ichidan chaqiriladi.
     window._scanParallax = function(){
+        observed.forEach(function(img){
+            if (!img.isConnected) { if (io) io.unobserve(img); observed.delete(img); visible.delete(img); }
+        });
         if (disabled()) return;
         var obs = ensureObserver();
         document.querySelectorAll('.luxury-card .img-wrap img:not(.ux-parallax)').forEach(function(img){
             img.classList.add('ux-parallax');
+            observed.add(img);
             obs.observe(img);
         });
         schedule();
