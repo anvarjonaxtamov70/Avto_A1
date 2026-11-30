@@ -1826,9 +1826,12 @@ async function releaseQuoteItems(ctx, token, uid, attemptId, quote, attemptPath,
 
 async function cleanReservationMarkers(ctx, token, quote) {
   const markerKey = await reservationMarkerKey(quote);
+  const productKeys = new Set();
   for (const item of quote.items) {
-    if (!item || item.productKey == null || item.productKey === "") continue;
-    await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, (current) => {
+    if (item && item.productKey != null && item.productKey !== "") productKeys.add(String(item.productKey));
+  }
+  for (const productKey of productKeys) {
+    await rtdbEtagMutate(ctx.dbUrl, "products/" + productKey, token, (current) => {
       if (!current || !current._orderReservations || !current._orderReservations[markerKey]) {
         return { abort: true, result: { cleaned: true } };
       }
@@ -3225,7 +3228,17 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
       const admins = getAdminIds(env).filter(isTelegramChatId);
       const uid = String(order.uid || event.uid || "");
 
-      if (event.type === "order_created") {
+      const superseded = event.type === "order_status" && String(event.status || "") !== status;
+      if (superseded) {
+        // A later canonical state already exists. Don't send an old status
+        // or re-edit current cards using stale event actor information.
+        // Keep the record terminal and explicitly distinguish it from delivery.
+        for (const adminId of admins) {
+          const key = "card_" + adminId;
+          if (!done[key]) done[key] = "skip: superseded";
+        }
+        if (!done.customer) done.customer = "skip: superseded";
+      } else if (event.type === "order_created") {
         const pendingAdmins = [];
         for (const adminId of admins) {
           const key = "admin_" + adminId;
@@ -3247,7 +3260,8 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
               })));
         }
         if (!done.customer) {
-          if (!isTelegramChatId(uid)) done.customer = "skip";
+          if (status !== "kutilmoqda") done.customer = "skip: superseded";
+          else if (!isTelegramChatId(uid)) done.customer = "skip";
           else {
             const lang = await customerLang(ctx, token, uid);
             await sendCustomerOnce({ chat_id: uid, text: customerOrderText(lang, "created", order, env, true) });
@@ -3279,12 +3293,15 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
             "👤 " + escapeTelegramHtml(order.customerName || "Mijoz") +
             (order.customerPhone ? NL + "📞 <code>" + escapeTelegramHtml(order.customerPhone) + "</code>" : "") + NL +
             "💰 " + fmtSomW(order.total) + " so'm" + NL + NL + "<i>Tovarlar omborga qaytarildi.</i>";
-          for (const adminId of admins) {
-            const key = "alert_" + adminId;
-            if (done[key]) continue;
-            const payload = { chat_id: adminId, text: alert, parse_mode: "HTML" };
-            if (msgs[adminId]) payload.reply_parameters = { message_id: msgs[adminId], allow_sending_without_reply: true };
-            await sendNoticeOnce(key, () => telegramCall(env, "sendMessage", payload));
+          const pendingAlerts = admins.filter(id => !done["alert_" + id]);
+          for (let offset = 0; offset < pendingAlerts.length; offset += 3) {
+            const wave = pendingAlerts.slice(offset, offset + 3);
+            const claimed = new Set(await claimNoticeWave(wave.map(id => "alert_" + id)));
+            await Promise.all(wave.filter(id => claimed.has("alert_" + id)).map(adminId => {
+              const payload = { chat_id: adminId, text: alert, parse_mode: "HTML" };
+              if (msgs[adminId]) payload.reply_parameters = { message_id: msgs[adminId], allow_sending_without_reply: true };
+              return performClaimedNotice("alert_" + adminId, () => telegramCall(env, "sendMessage", payload));
+            }));
           }
         }
         if (!done.customer) {

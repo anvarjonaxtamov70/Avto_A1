@@ -637,6 +637,25 @@ async function main() {
   })();
   ok(!/принят/i.test(ruText) && /отправлен/.test(ruText), 'ruscha matn ham "принят" demaydi');
 
+  {
+  // A delayed acceptance event must not announce an older state after shipment.
+  resetWorld(baseData());
+  const delayedNoticeOrder = await placeOrder(CUSTOMER, [{id:'1',size:'',qty:1}], 'attempt_stale_notice_123');
+  const lateId = delayedNoticeOrder.data.order.id;
+  const lateAccept = await call('/order-status', {initData:initDataFor(ADMINS[0]),uid:CUSTOMER,orderId:lateId,status:'qabul',notifyMode:'split'});
+  eq(lateAccept.status,200,'acceptance queued');
+  const lateShip = await call('/order-status', {initData:initDataFor(ADMINS[0]),uid:CUSTOMER,orderId:lateId,status:'yolda',notifyMode:'split'});
+  eq(lateShip.status,200,'shipment queued');
+  tgCalls = [];
+  await notifyAgain(lateShip.data.deliver);
+  eq(custSends().length,1,'current shipment notice sent');
+  await notifyAgain(lateAccept.data.deliver);
+  eq(custSends().length,1,'stale acceptance notice not sent');
+  eq(tgBy('editMessageText').length,3,'stale event does not edit cards');
+  eq(db.read('notification_outbox/' + lateAccept.data.deliver + '/done/customer'),'skip: superseded','stale outcome explicitly recorded');
+
+  }
+
   // ===== 9c) notifyMode:"split" + /order-deliver + subrequest byudjeti =====
   console.log('▶ 9c) alohida yetkazish (split) va byudjet');
   const LIMIT = 50;   // Cloudflare bepul rejasi: bitta so'rovga 50 ta tashqi fetch
@@ -702,6 +721,18 @@ async function main() {
 
   // Reservation race: a product can be hidden after quote creation.
   const workerSource = fs.readFileSync(path.join(ROOT, 'cloudflare-worker.js'), 'utf8');
+  {
+  const cleanupSrc = workerSource.slice(workerSource.indexOf('async function cleanReservationMarkers('), workerSource.indexOf('function canonicalMatchesAttempt('));
+  const cleanedKeys = [];
+  const clean = new Function('reservationMarkerKey','rtdbEtagMutate','cloneJson', cleanupSrc + ';return cleanReservationMarkers;')(
+    async () => 'marker', async (url,key,token,mutate) => {
+      cleanedKeys.push(key);
+      const next = mutate({_orderReservations:{marker:true,other:true},stock:7});
+      ok(next.value.stock === 7 && next.value._orderReservations.other === true && !next.value._orderReservations.marker,'cleanup preserves stock and other markers');
+    }, clone);
+  await clean({dbUrl:'mock'},'token',{items:[{productKey:0},{productKey:'0'},{productKey:'4'},{productKey:null}]});
+  eq(cleanedKeys,['products/0','products/4'],'duplicate reservation cleanup keys coalesced');
+  }
   const reservationSource = workerSource.slice(workerSource.indexOf('async function reserveQuoteItems('), workerSource.indexOf('async function releaseQuoteItems('));
   const item = {id:'1', name:'Test', size:'Universal', sizeKey:null, productKey:'0', lineKey:'i0', qty:2};
   const quote = {items:[item]};

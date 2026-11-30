@@ -138,9 +138,12 @@ async function releaseQuoteItems(ctx, token, uid, attemptId, quote, attemptPath,
 
 async function cleanReservationMarkers(ctx, token, quote) {
   const markerKey = await reservationMarkerKey(quote);
+  const productKeys = new Set();
   for (const item of quote.items) {
-    if (!item || item.productKey == null || item.productKey === "") continue;
-    await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, (current) => {
+    if (item && item.productKey != null && item.productKey !== "") productKeys.add(String(item.productKey));
+  }
+  for (const productKey of productKeys) {
+    await rtdbEtagMutate(ctx.dbUrl, "products/" + productKey, token, (current) => {
       if (!current || !current._orderReservations || !current._orderReservations[markerKey]) {
         return { abort: true, result: { cleaned: true } };
       }
