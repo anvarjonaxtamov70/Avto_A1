@@ -234,7 +234,7 @@ async def process_ai_bulk_requests_v2(bot, fb_url, groq_client, fetch_image=None
        foydalanuvchiga O'Z tuguniga yozishga ruxsat beradi. Ya'ni oddiy mijoz
        `ai_bulk_requests/{o'z_id}` ga yozib, bot orqali (bot admin tokeni bilan
        yozadi!) do'kon katalogiga tovar qo'shib yuborishi mumkin edi.
-       Endi admin bo'lmagan so'rovlar rad etiladi va bayrog'i o'chiriladi.
+       Endi admin bo'lmagan so'rovlar qayta ishlanmaydi.
     """
     allowed = set()
     for a in (admin_ids or []):
@@ -264,8 +264,7 @@ async def process_ai_bulk_requests_v2(bot, fb_url, groq_client, fetch_image=None
                     for uid, data in _node_items(requests):
                         if not isinstance(data, dict) or data.get("needs_processing") is not True:
                             continue
-                        # 🔐 FAQAT ADMIN. Admin bo'lmasa — bayrog'ini o'chirib, rad etamiz
-                        # (aks holda tsikl har 3 soniyada shu tugunni qayta ko'rardi).
+                        # 🔐 FAQAT ADMIN. Begona so'rovni o'zgartirmaymiz.
                         if str(uid) not in allowed:
                             log.warning(f"AI bulk: RUXSAT YO'Q — so'rov rad etildi (uid={uid})")
                             continue
@@ -349,60 +348,48 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
 
     partiya_nomi = f"AI_{time.strftime('%d_%m_%Y_%H_%M')}"
 
-    # 2) products'ni o'qib-yozishni LOCK ostida bajaramiz (ID poyga holatini oldini olish)
+    # Build drafts without retaining a catalog snapshot or holding the lock
+    # during image lookup. Real IDs are assigned only by the conditional append.
+    new_products = []
+    for it in parsed[:MAX_LINES]:
+        raw_price = it["price_usd"] * usd_rate * (1 + markup_pct / 100)
+        if not math.isfinite(raw_price) or not 0 < raw_price <= 500000000:
+            continue
+        img = ""
+        if fetch_image is not None:
+            try:
+                img = await fetch_image(it["name"]) or ""
+            except Exception:
+                img = ""
+        new_products.append({
+            "id": len(new_products) + 1,
+            "name": it["name"],
+            "price": _round_price(it["price_usd"], usd_rate, markup_pct),
+            "unit": "dona",
+            "desc": "",
+            "category": "umumiy",
+            "categories": ["umumiy"],
+            "brand": "Umumiy",
+            "model": "Umumiy",
+            "img": img,
+            "images": [img] if img else [],
+            "product_type": "oddiy",
+            "stock": 10,
+            "is_draft": True,
+            "batch_id": partiya_nomi,
+            "has_conflict": False,
+        })
+
+    if not new_products:
+        await _finish(session, fb_url, uid, claim_id, status="error",
+                      error="Yaroqli narx topilmadi", added=0)
+        return
     async with lock:
-        try:
-            raw = await _read_products_raw(session, fb_url)
-        except Exception as e:
-            log.error(f"AI bulk: products o'qishda xato ({uid}): {e}")
-            await _finish(session, fb_url, uid, claim_id, status="error", error=str(e), added=0)
-            return
-
-        next_id, next_index = _product_offsets(raw)
-
-        new_products = []
-        for it in parsed[:MAX_LINES]:
-            raw_price = it["price_usd"] * usd_rate * (1 + markup_pct / 100)
-            if not math.isfinite(raw_price) or not 0 < raw_price <= 500000000:
-                continue
-            img = ""
-            if fetch_image is not None:
-                try:
-                    img = await fetch_image(it["name"]) or ""
-                except Exception:
-                    img = ""
-            new_products.append({
-                "id": next_id,
-                "name": it["name"],
-                "price": _round_price(it["price_usd"], usd_rate, markup_pct),
-                "unit": "dona",
-                "desc": "",
-                "category": "umumiy",
-                "categories": ["umumiy"],
-                "brand": "Umumiy",
-                "model": "Umumiy",
-                "img": img,
-                "images": [img] if img else [],
-                "product_type": "oddiy",
-                "stock": 10,
-                "is_draft": True,
-                "batch_id": partiya_nomi,
-                "has_conflict": False,
-            })
-            next_id += 1
-
-        # Har bir mahsulotni bo'sh slotga ETag (if-match) bilan ATOMIK qo'shamiz.
-        # Shunda admin Mini App'da boshqa mahsulotlarga kiritgan o'zgarishlar
-        # (tahrir/o'chirish/qo'shish) ustidan HECH QACHON yozib yuborilmaydi.
-        if not new_products:
-            await _finish(session, fb_url, uid, claim_id, status="error",
-                          error="Yaroqli narx topilmadi", added=0)
-            return
-        ok = await _append_products_safe(session, fb_url, new_products, next_index)
-        if not ok:
-            await _finish(session, fb_url, uid, claim_id, status="review_required",
-                          error="Yozuv natijasi noaniq. Qoralamalarni tekshiring; qayta yubormang.", added=0)
-            return
+        ok = await _append_products_safe(session, fb_url, new_products, 0)
+    if not ok:
+        await _finish(session, fb_url, uid, claim_id, status="review_required",
+                      error="Yozuv natijasi noaniq. Qoralamalarni tekshiring; qayta yubormang.", added=0)
+        return
 
     added = len(new_products)
     finished = await _finish(session, fb_url, uid, claim_id, status="done", error="", added=added)
