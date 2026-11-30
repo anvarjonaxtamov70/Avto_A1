@@ -369,6 +369,56 @@ function imageMimeFromBytes(b) {
   return null;
 }
 
+// Enforce the byte limit on the decoded stream, not just a possibly absent
+// or incorrect Content-Length header. Never buffer an oversized response.
+async function readBoundedImageBody(body, maxBytes) {
+  if (!body) return null;
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0, complete = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) { complete = true; break; }
+      if (!value || !value.byteLength) continue;
+      if (value.byteLength > maxBytes - total) return null;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return bytes;
+  } finally {
+    if (!complete) { try { void reader.cancel().catch(() => {}); } catch (_) {} }
+    try { reader.releaseLock(); } catch (_) {}
+  }
+}
+
+function validImageProxyTarget(url) {
+  return url.protocol === "https:" && IMG_PROXY_HOSTS.includes(url.hostname) &&
+    !url.port && !url.username && !url.password;
+}
+
+async function fetchImageProxyTarget(target, signal) {
+  let next = target;
+  for (let hop = 0; hop <= 3; hop++) {
+    const upstream = await fetch(next.toString(), {
+      signal,
+      redirect: "manual",
+      headers: { Accept: "image/webp,image/jpeg,image/png,image/gif;q=0.9,*/*;q=0.1" },
+      cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": IMG_PROXY_CACHE_SECONDS, "300-599": 0 } },
+    });
+    if (![301, 302, 303, 307, 308].includes(upstream.status)) return upstream;
+    const location = upstream.headers.get("Location");
+    if (upstream.body) { try { void upstream.body.cancel().catch(() => {}); } catch (_) {} }
+    if (!location || hop === 3) return null;
+    try { next = new URL(location, next); } catch (_) { return null; }
+    if (!validImageProxyTarget(next)) return null;
+  }
+  return null;
+}
+
 async function handleImageProxy(request, execCtx) {
   if (request.method !== "GET" && request.method !== "HEAD") return imgProxyFail(405, "Faqat GET");
   const raw = new URL(request.url).searchParams.get("u") || "";
@@ -396,12 +446,8 @@ async function handleImageProxy(request, execCtx) {
   const timer = setTimeout(() => ac.abort(), IMG_PROXY_TIMEOUT_MS);
   let upstream, bytes;
   try {
-    upstream = await fetch(target.toString(), {
-      signal: ac.signal,
-      headers: { Accept: "image/webp,image/jpeg,image/png,image/gif;q=0.9,*/*;q=0.1" },
-      // Faqat 2xx Cloudflare keshida saqlanadi; xato javoblar keshlanmaydi
-      cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": IMG_PROXY_CACHE_SECONDS, "300-599": 0 } },
-    });
+    upstream = await fetchImageProxyTarget(target, ac.signal);
+    if (!upstream) return imgProxyFail(502, "rasm manzili ruxsat etilmagan");
     let finalHost = "";
     try { finalHost = new URL(upstream.url || target.toString()).hostname; } catch (_) {}
     if (upstream.status !== 200 || !IMG_PROXY_HOSTS.includes(finalHost)) {
@@ -414,7 +460,8 @@ async function handleImageProxy(request, execCtx) {
       try { await upstream.body?.cancel(); } catch (_) {}
       return imgProxyFail(502, "rasm emas yoki juda katta");
     }
-    bytes = new Uint8Array(await upstream.arrayBuffer());
+    bytes = await readBoundedImageBody(upstream.body, IMG_PROXY_MAX_BYTES);
+    if (!bytes) return imgProxyFail(502, "rasm juda katta yoki bo'sh");
   } catch (_) {
     return imgProxyFail(504, "rasm manbasi javob bermadi");
   } finally {
