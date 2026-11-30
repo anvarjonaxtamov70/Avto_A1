@@ -1583,10 +1583,12 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
   if (!products.length) throw httpError(503, "mahsulotlar mavjud emas");
   // Index once; never silently select the first of duplicate product IDs.
   const productIndex = new Map();
+  const requestedIds = new Set(intent.items.map(item => item.id));
   for (const entry of products) {
     const id = String(entry.val.id);
-    productIndex.set(id, productIndex.has(id) ? null : entry);
+    if (requestedIds.has(id)) productIndex.set(id, productIndex.has(id) ? null : entry);
   }
+  const sizesByKey = new Map();
   const quotedItems = [];
   let total = 0;
 
@@ -1604,7 +1606,8 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
     if (!Number.isSafeInteger(price) || price < 0 || price > 1000000000) {
       throw httpError(409, "mahsulot narxi noto'g'ri", { productId: requested.id });
     }
-    const sizeEntries = toEntries(product.sizes);
+    if (!sizesByKey.has(hit.key)) sizesByKey.set(hit.key, toEntries(product.sizes));
+    const sizeEntries = sizesByKey.get(hit.key);
     const isSized = product.product_type === "razmerli" || sizeEntries.length > 0;
     let size = "Universal";
     let sizeKey = null;
@@ -1651,10 +1654,9 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
     });
   }
 
-  const deliveredSpend = toEntries(ordersRaw)
-    .map((entry) => entry.val)
-    .filter((order) => order && order.status === "yetkazildi")
-    .reduce((sum, order) => sum + Math.max(0, Number(order.total) || 0), 0);
+  const deliveredSpend = toEntries(ordersRaw).reduce((sum, entry) =>
+    entry.val && entry.val.status === "yetkazildi"
+      ? sum + Math.max(0, Number(entry.val.total) || 0) : sum, 0);
   const cbRate = deliveredSpend >= 3000000 || manualVip === "vip" ? 0.01 : 0.008;
   const now = Date.now();
   const profile = profileRaw && typeof profileRaw === "object" ? profileRaw : {};
@@ -2218,7 +2220,6 @@ function retryableInventoryConflict(message, extra) {
 }
 
 async function resolveOrderStockItems(ctx, token, order) {
-  const products = toEntries(await rtdbGet(ctx.dbUrl, "products", token));
   let sourceItems;
   if (Array.isArray(order.itemDetails) && order.itemDetails.length) {
     sourceItems = order.itemDetails;
@@ -2243,6 +2244,19 @@ async function resolveOrderStockItems(ctx, token, order) {
     });
   }
   if (!sourceItems.length) retryableInventoryConflict("buyurtmada tiklanadigan mahsulot yo'q");
+
+  // Only index identities needed by this order, keeping duplicate detection
+  // and the original stored-key preference without rescanning per line.
+  const wantedIds = new Set(sourceItems.filter(item => item && typeof item === "object").map(item => String(item.id || "")));
+  const wantedKeys = new Set(sourceItems.filter(item => item && item.productKey != null).map(item => String(item.productKey)));
+  const byId = new Map();
+  const byKey = new Map();
+  for (const entry of toEntries(await rtdbGet(ctx.dbUrl, "products", token))) {
+    const id = String(entry.val.id);
+    if (wantedIds.has(id)) byId.set(id, byId.has(id) ? null : entry);
+    if (wantedKeys.has(entry.key)) byKey.set(entry.key, entry);
+  }
+  const sizesByKey = new Map();
 
   // ⚠️ Tiklab bo'lmaydigan qator (mahsulot o'chirilgan, razmer olib tashlangan)
   //    ilgari BEKOR QILISHNI butunlay bloklardi: har urinishda 409 qaytardi va
@@ -2269,17 +2283,16 @@ async function resolveOrderStockItems(ctx, token, order) {
     lineKeys.add(lineKey);
 
     const skip = (reason) => out.skipped.push({ id, size, qty, name: String(item.name || id), reason });
-    const idMatches = products.filter((entry) => String(entry.val.id) === id);
-    const storedProduct = item.productKey != null
-      ? products.find((entry) => entry.key === String(item.productKey))
-      : null;
+    const idMatch = byId.get(id);
+    const storedProduct = item.productKey != null ? byKey.get(String(item.productKey)) : null;
     const storedOk = !!storedProduct && String(storedProduct.val.id) === id;
-    if (!storedOk && idMatches.length !== 1) {
-      skip(idMatches.length ? "noaniq mahsulot" : "mahsulot o'chirilgan");
+    if (!storedOk && !idMatch) {
+      skip(idMatch === null ? "noaniq mahsulot" : "mahsulot o'chirilgan");
       continue;
     }
-    const productHit = storedOk ? storedProduct : idMatches[0];
-    const sizeEntries = toEntries(productHit.val.sizes);
+    const productHit = storedOk ? storedProduct : idMatch;
+    if (!sizesByKey.has(productHit.key)) sizesByKey.set(productHit.key, toEntries(productHit.val.sizes));
+    const sizeEntries = sizesByKey.get(productHit.key);
     const isSized = productHit.val.product_type === "razmerli" || sizeEntries.length > 0;
     let sizeKey = null;
     let effectiveSize = size;
