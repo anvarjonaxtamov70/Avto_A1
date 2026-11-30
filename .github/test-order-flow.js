@@ -546,6 +546,28 @@ async function main() {
   eq(custSends().length, 1, 'yakuniy yozuv yo\'qolsa ham watchdog mijozga QAYTA yubormadi');
   ok(db.read('notification_outbox/' + key9d).delivered === true, 'keyingi urinish yozuvni yakunladi');
   eq(tgBy('sendMessage').filter((c) => ADMINS.includes(String(c.payload.chat_id))).length, 3, 'adminlarga ham dublikat ketmadi');
+  // Reject the entire admin claim wave: no card may be sent without a marker.
+  resetWorld(baseData());
+  dbFail = (m,p,b) => (m === 'PUT' && p.startsWith('/notification_outbox/') && String(b || '').includes('"admin_' + ADMINS[0] + '":"sending"') ? 503 : null);
+  const waveRejected = await placeOrder(CUSTOMER, [{id:'1',size:'',qty:1}], 'attempt_wave_rejected_123');
+  const waveKey = CUSTOMER + '_' + waveRejected.data.order.id;
+  eq(tgBy('sendMessage').filter(c=>ADMINS.includes(String(c.payload.chat_id))).length,0,'failed wave claim sends no cards');
+  dbFail = null;
+  await notifyAgain(waveKey);
+  eq(tgBy('sendMessage').filter(c=>ADMINS.includes(String(c.payload.chat_id))).length,3,'retry sends three cards after successful claim');
+  // Admin card accepted by Telegram but message ID projection fails.
+  resetWorld(baseData());
+  dbFail = (m, p, b) => (m === 'PATCH' && p.startsWith('/order_tg/') && p.endsWith('/msgs') && String(b || '').includes(ADMINS[0]) ? 503 : null);
+  const projectionLost = await placeOrder(CUSTOMER, [{id:'1',size:'',qty:1}], 'attempt_card_projection_123');
+  const projectionKey = CUSTOMER + '_' + projectionLost.data.order.id;
+  dbFail = null;
+  const admin0Sends = () => tgBy('sendMessage').filter(c => String(c.payload.chat_id) === ADMINS[0]);
+  eq(admin0Sends().length, 1, 'first admin card accepted once');
+  const projectionRecord = db.read('notification_outbox/' + projectionKey);
+  ok(projectionRecord.deliveryUncertain.includes('admin_' + ADMINS[0]), 'lost message ID explicitly uncertain');
+  await notifyAgain(projectionKey);
+  eq(admin0Sends().length, 1, 'projection failure does not duplicate admin card');
+
   // b) Belgini yozib bo'lmadi — bu safar YUBORILMAYDI, keyingi urinish yuboradi
   resetWorld(baseData());
   dbFail = (m, p, b) => (m === 'PUT' && p.startsWith('/notification_outbox/') && String(b || '').includes('"customer":"sending"') ? 503 : null);
@@ -575,6 +597,15 @@ async function main() {
   ok(String(db.read('notification_outbox/' + key9g2 + '/done/customer')).startsWith('uncertain'), 'noaniq natija belgilandi');
   ok(db.read('notification_outbox/' + key9g2).delivered === true, 'noaniq mijoz xabari qayta urinishga sabab bo\'lmadi');
   ok(db.read('notification_outbox/' + key9g2).deliveryUncertain.includes('customer'), 'noaniq natija alohida audit maydonida');
+  // Ambiguous admin send must not be retried blindly.
+  resetWorld(baseData());
+  tgThrow = (m,p) => String(p.chat_id) === ADMINS[0];
+  const ambiguousCard = await placeOrder(CUSTOMER, [{id:'1',size:'',qty:1}], 'attempt_card_network_123');
+  const ambiguousKey = CUSTOMER + '_' + ambiguousCard.data.order.id;
+  tgThrow = null;
+  ok(db.read('notification_outbox/' + ambiguousKey).deliveryUncertain.includes('admin_' + ADMINS[0]), 'ambiguous admin recorded');
+  await notifyAgain(ambiguousKey);
+  eq(admin0Sends().length,1,'ambiguous admin card not duplicated');
   // A lost lease immediately before a send must not permit the stale worker to send.
   resetWorld(baseData());
   let fenced = false;
