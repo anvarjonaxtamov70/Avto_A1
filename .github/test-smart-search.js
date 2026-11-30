@@ -361,7 +361,7 @@ t('fuzzy distance reuse preserves ranking and bounds query-local memo', () => {
     return {w,c};
   }
   const cached = probe(LAYER_SRC);
-  const uncachedSrc = LAYER_SRC.replace('var d = distanceMemo.get(key);', 'var d;')
+  const uncachedSrc = LAYER_SRC.replace('var d = distanceMemo.get(key);', 'var d = undefined;')
     .replace('if (distanceMemo.size < 8192) distanceMemo.set(key, d);', '');
   ok(uncachedSrc !== LAYER_SRC);
   const uncached = probe(uncachedSrc);
@@ -375,7 +375,17 @@ t('fuzzy distance reuse preserves ranking and bounds query-local memo', () => {
   const observed = LAYER_SRC.replace('distanceMemo.set(key, d);',
     'distanceMemo.set(key, d); largestMemo = Math.max(largestMemo, distanceMemo.size);');
   vm.runInContext(observed,c);
-  w.productsDB = Array.from({length:10000}, (_,i) => ({id:i,name:'z' + i.toString(36).padStart(5,'0')}));
+  // Encode unique digit strings without adjacent repeated characters so
+  // phonetic folding cannot collapse the fixture into fewer unique tokens.
+  w.productsDB = Array.from({length:10000}, (_,i) => {
+    let n = i, prev = -1, name = 'z';
+    for (let j = 0; j < 5; j++) {
+      let digit = n % 9; n = Math.floor(n / 9);
+      if (digit >= prev && prev >= 0) digit++;
+      name += digit; prev = digit;
+    }
+    return {id:i,name};
+  });
   w._smartMatch('abcdef ghijkl');
   eq(c.largestMemo,8192);
   w.productsDB = [{id:1,name:'radiator'}];
