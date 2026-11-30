@@ -81,23 +81,42 @@
     window._a1HasBought = function (pid) { return !!purchaseOf(pid); };
 
     /* ---------------- sharhlar keshi ---------------- */
-    var cache = {};   // pid -> { list:[], mine:obj|null, at }
+    // Cache only public review lists. Derive "mine" for the requesting UID.
+    var cache = Object.create(null), inFlight = Object.create(null), cacheEpoch = 0;
+    function reviewFor(entry, me) {
+        return { list: entry.list, at: entry.at, mine: me ? entry.list.find(function (r) { return r._k === me || String(r.userId) === me; }) || null : null };
+    }
+    function invalidateReviews(pid) {
+        delete cache[pid]; delete inFlight[pid]; cacheEpoch++;
+    }
     function fetchReviews(pid, force) {
-        var c = cache[pid];
-        if (c && !force && (Date.now() - c.at) < 60000) return Promise.resolve(c);
-        var d = DB(); if (!d) return Promise.resolve({ list: [], mine: null, at: Date.now() });
-        return d.ref('reviews/' + pid).once('value').then(function (snap) {
-            var v = snap.val() || {}, me = uid(), list = [], mine = null;
+        pid = String(pid);
+        var me = uid(), c = cache[pid], empty = { list: [], at: 0 };
+        if (c && !force && Date.now() - c.at < 60000) return Promise.resolve(reviewFor(c, me));
+        if (inFlight[pid]) return inFlight[pid].then(function (entry) { return reviewFor(entry, me); });
+        var d = DB(); if (!d) return Promise.resolve(reviewFor(c || empty, me));
+        var epoch = cacheEpoch;
+        var pending = Promise.resolve().then(function () { return d.ref('reviews/' + pid).once('value'); }).then(function (snap) {
+            var v = snap.val() || {}, list = [];
             Object.keys(v).forEach(function (k) {
                 var r = v[k]; if (!r || !(Number(r.rating) > 0)) return;
-                r = Object.assign({}, r, { _k: k, rating: Math.max(1, Math.min(5, Math.round(Number(r.rating)))) });
-                list.push(r);
-                if (me && (k === me || String(r.userId) === me)) mine = r;
+                list.push(Object.assign({}, r, { _k: k, rating: Math.max(1, Math.min(5, Math.round(Number(r.rating)))) }));
             });
             list.sort(function (a, b) { return (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0); });
-            cache[pid] = { list: list, mine: mine, at: Date.now() };
-            return cache[pid];
-        }).catch(function () { return cache[pid] || { list: [], mine: null, at: 0 }; });
+            var entry = { list: list, at: Date.now() };
+            if (epoch === cacheEpoch) {
+                cache[pid] = entry;
+                var keys = Object.keys(cache);
+                if (keys.length > 80) {
+                    keys.sort(function (a,b) { return cache[a].at - cache[b].at; });
+                    delete cache[keys[0]];
+                }
+            }
+            return entry;
+        }).catch(function () { return cache[pid] || empty; });
+        inFlight[pid] = pending;
+        pending.then(function () { if (inFlight[pid] === pending) delete inFlight[pid]; });
+        return pending.then(function (entry) { return reviewFor(entry, me); });
     }
 
     /* ---------------- yulduz tanlagich ---------------- */
@@ -203,11 +222,13 @@
         if (!order) return;
         var pids = orderProductIds(order);
         if (!pids.length) { toast("Bu buyurtmada baholanadigan tovar topilmadi", 'warning'); return; }
-        S = { order: order, pids: pids, i: Math.max(0, pids.indexOf(String(startPid || ''))), drafts: {}, saved: 0, preset: preset || 0 };
+        S = { owner: uid(), order: order, pids: pids, i: Math.max(0, pids.indexOf(String(startPid || ''))), drafts: {}, saved: 0, preset: preset || 0 };
         ensureModal();
         try { window.openModal('a1RateModal'); } catch (e) { var m = $('a1RateModal'); if (m) m.style.display = 'flex'; }
         // mavjud baholarni oldindan yuklab, qoralamaga qo'yamiz
+        var session = S, owner = uid();
         Promise.all(pids.map(function (p) { return fetchReviews(p); })).then(function (rs) {
+            if (S !== session || uid() !== owner) return;
             rs.forEach(function (r, k) { if (r && r.mine) S.drafts[pids[k]] = { rating: r.mine.rating, text: r.mine.text || '', tags: (r.mine.tags || []).slice(), existed: true }; });
             renderStep();
         });
@@ -274,7 +295,7 @@
     var lastSend = 0;
     function submit(pid, d, btn) {
         var me = uid(), base = DB();
-        if (!me || !base) { toast("Xavfsiz ulanish kerak \u2014 ilovani qayta oching", 'warning'); return; }
+        if (!me || !base || !S || S.owner !== me) { toast("Xavfsiz ulanish kerak \u2014 ilovani qayta oching", 'warning'); return; }
         if (!d.rating) { toast("Avval yulduzni tanlang", 'warning'); return; }
         if (Date.now() - lastSend < 2500) return;
         lastSend = Date.now();
@@ -288,9 +309,11 @@
             date: now.toLocaleDateString('uz-UZ'), timestamp: now.getTime()
         };
         if (d.existed) data.edited = true;
+        var session = S;
         base.ref('reviews/' + pid + '/' + me).set(data).then(function () {
+            invalidateReviews(pid);
+            if (S !== session || uid() !== me) return;
             d.existed = true; S.saved++;
-            delete cache[pid];
             hap('success');
             try { if (typeof window.loadProductRatings === 'function') window.loadProductRatings(); else if (typeof loadProductRatings === 'function') loadProductRatings(); } catch (e) {}
             try { if (typeof currentReviewProductId !== 'undefined' && String(currentReviewProductId) === String(pid)) window.loadProductReviews(pid); } catch (e) {}
@@ -389,7 +412,8 @@
         var sec = $('pm-review-section'); if (!sec) return;
         pmState = { pid: String(productId), showAll: false };
         sec.innerHTML = '<div class="rv-pm-head"><h3>Baholar va sharhlar</h3></div>' + (window._skel ? window._skel(2, 70) : '');
-        fetchReviews(String(productId), true).then(function (data) { renderPM(String(productId), data); });
+        var state = pmState, owner = uid();
+        fetchReviews(String(productId), true).then(function (data) { if (pmState === state && uid() === owner) renderPM(String(productId), data); });
     };
 
     /* ---------------- buyurtma tafsiloti ---------------- */
@@ -406,9 +430,9 @@
         }
         if (!o || o.status !== 'yetkazildi' || !uid()) { box.innerHTML = ''; return; }
         var pids = orderProductIds(o); if (!pids.length) { box.innerHTML = ''; return; }
-        var oid = String(o.id);
+        var oid = String(o.id), owner = uid();
         Promise.all(pids.map(function (p) { return fetchReviews(p); })).then(function (rs) {
-            if (!odCur || String(odCur.id) !== oid) return;
+            if (odCur !== o || uid() !== owner) return;
             var done = rs.filter(function (r) { return r && r.mine; }).length;
             ensureDefs();
             if (done >= pids.length) {
@@ -470,7 +494,7 @@
         if (nudgeBusy || !window.__a1Booted || !uid() || document.hidden) return;
         if (activeModalNow()) return;
         if ($('rv-nudge')) return;
-        var pm = prompted(), now = Date.now();
+        var owner = uid(), pm = prompted(), now = Date.now();
         var cand = deliveredOrders().filter(function (o) {
             var t = orderTime(o);
             return o && o.id && !pm[String(o.id)] && (!t || now - t < PROMPT_DAYS * 86400000);
@@ -481,10 +505,12 @@
         nudgeBusy = true;
         Promise.all(pids.map(function (p) { return fetchReviews(p); })).then(function (rs) {
             nudgeBusy = false;
-            markPrompted(String(cand.id));
+            if (uid() !== owner || rs.some(function (r) { return !r || !r.at; })) return;
             var k = -1; for (var i = 0; i < rs.length; i++) if (!(rs[i] && rs[i].mine)) { k = i; break; }
-            if (k < 0 || activeModalNow()) return;
+            if (k < 0) { markPrompted(String(cand.id)); return; }
+            if (activeModalNow() || document.hidden || $('rv-nudge')) return;
             showNudge(cand, pids[k]);
+            markPrompted(String(cand.id));
         }).catch(function () { nudgeBusy = false; });
     }
 
@@ -496,9 +522,23 @@
     }
     boot();
     document.addEventListener('DOMContentLoaded', boot);
+    var promptTimer = null;
+    function stopPromptTimer() {
+        if (promptTimer !== null) clearInterval(promptTimer);
+        promptTimer = null;
+    }
+    function startPromptTimer() {
+        if (document.hidden || !window.__a1Booted || promptTimer !== null) return;
+        promptTimer = setInterval(checkPrompt, 8000);
+    }
     window.addEventListener('a1-ready', function () {
         boot();
-        setTimeout(checkPrompt, 3500);
-        setInterval(checkPrompt, 8000);   // buyurtma ilova ochiq paytda "yetkazildi" bo'lsa ham
+        if (promptTimer === null && !document.hidden) { setTimeout(checkPrompt, 3500); startPromptTimer(); }
     });
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) stopPromptTimer();
+        else { startPromptTimer(); checkPrompt(); }
+    });
+    window.addEventListener('pagehide', stopPromptTimer);
+    window.addEventListener('pageshow', startPromptTimer);
 })();

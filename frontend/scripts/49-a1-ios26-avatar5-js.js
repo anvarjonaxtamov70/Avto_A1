@@ -60,15 +60,29 @@
     }
 
     // Bazadagi haqiqiy qiymat (boshqa qurilmada o'chirilgan bo'lsa ham)
-    var attached = '';
+    var attached = '', avatarRef = null, avatarOwner = '';
+    function detachAvatar() {
+        var old = avatarRef;
+        avatarRef = null; attached = '';
+        if (old) { try { old.off('value'); } catch (e) { if (window._dwarn) window._dwarn('Avatar detach', e); } }
+    }
     function listen() {
         var u = uid(), d = DB();
-        if (!u || !d || attached === u) return;
-        attached = u;
-        try { var c = localStorage.getItem(cacheKey()); if (c && !current) apply(c); } catch (e) {}
-        d.ref('users/' + u + '/profile/avatar').on('value', function (s) {
-            var v = s.val(); remember(typeof v === 'string' && /^https:\/\//.test(v) ? v : '');
-        }, function () { attached = ''; });
+        if (avatarOwner !== u) {
+            detachAvatar(); avatarOwner = u;
+            var cached = '';
+            try { if (u) cached = localStorage.getItem(cacheKey()) || ''; } catch (e) { /* optional cache */ }
+            apply(cached);
+        }
+        if (!u || !d || !realUser() || attached === u) return;
+        var ref = d.ref('users/' + u + '/profile/avatar');
+        avatarRef = ref; attached = u;
+        try {
+            ref.on('value', function (s) {
+                if (avatarRef !== ref || uid() !== u) return;
+                var v = s.val(); remember(typeof v === 'string' && /^https:\/\//.test(v) ? v : '');
+            }, function () { if (avatarRef === ref) detachAvatar(); });
+        } catch (e) { if (avatarRef === ref) detachAvatar(); }
     }
 
     // ── Action sheet ──
@@ -106,7 +120,8 @@
     function removeAvatar() {
         if (!realUser()) { remember(''); return; }
         var d = DB(); if (!d) return;
-        d.ref('users/' + uid() + '/profile/avatar').remove().then(function () { remember(''); hap('success'); toast('Profil rasmi o\'chirildi', 'success'); })
+        var owner = uid();
+        d.ref('users/' + owner + '/profile/avatar').remove().then(function () { if (uid() !== owner) return; remember(''); hap('success'); toast('Profil rasmi o\'chirildi', 'success'); })
             .catch(function () { toast('O\'chirib bo\'lmadi. Internetni tekshiring.', 'warning'); });
     }
 
@@ -203,20 +218,23 @@
         var fg = w.querySelector('.a5-prog .fg'); if (fg) fg.setAttribute('stroke-dashoffset', String(207.3 * (1 - p / 100)));
     }
     function upload(blob, preview) {
-        var w = wrapEl(), prev = current;
+        var w = wrapEl(), prev = current, owner = uid(), wasReal = realUser();
         apply(preview); if (w) w.classList.add('a5-busy'); progress(4);
         if (typeof uploadFileWithProgress !== 'function') { if (w) w.classList.remove('a5-busy'); apply(prev); toast('Yuklash xizmati topilmadi', 'warning'); return; }
         uploadFileWithProgress(blob, function (p) { progress(Math.max(4, p * 0.95)); }).then(function (link) {
             if (!/^https:\/\//.test(link || '')) throw new Error('URL');
             progress(100);
-            if (!realUser()) return link;
-            return DB().ref('users/' + uid() + '/profile/avatar').set(link).then(function () { return link; });
+            if (uid() !== owner) throw new Error('Hisob o‘zgardi');
+            if (!wasReal) return link;
+            return DB().ref('users/' + owner + '/profile/avatar').set(link).then(function () { return link; });
         }).then(function (link) {
             var pre = new Image();
-            pre.onload = pre.onerror = function () { remember(link); if (w) w.classList.remove('a5-busy'); hap('success'); toast('✅ Profil rasmi yangilandi', 'success'); };
+            pre.onload = pre.onerror = function () { if (w) w.classList.remove('a5-busy'); if (uid() !== owner) return; remember(link); hap('success'); toast('✅ Profil rasmi yangilandi', 'success'); };
             pre.src = link;
         }).catch(function (err) {
-            if (w) w.classList.remove('a5-busy'); apply(prev); hap('error');
+            if (w) w.classList.remove('a5-busy');
+            if (uid() !== owner) return;
+            apply(prev); hap('error');
             toast('Rasm yuklanmadi: ' + (err && err.message ? err.message : 'xato'), 'warning');
         });
     }
@@ -224,6 +242,9 @@
     function init() { setup(); listen(); }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
     window.addEventListener('load', init);
-    try { firebase.auth().onAuthStateChanged(function (u) { if (u) { attached = ''; listen(); } }); } catch (e) {}
+    try { firebase.auth().onAuthStateChanged(function (u) {
+        if (!u) { detachAvatar(); avatarOwner = ''; apply(''); return; }
+        listen();
+    }); } catch (e) { /* startup may precede Firebase */ }
     var n = 0, t = setInterval(function () { init(); if (attached || ++n > 40) clearInterval(t); }, 1500);
 })();

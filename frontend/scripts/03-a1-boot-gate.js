@@ -14,6 +14,7 @@
         var QUIET_MS = 450;          // qayta chizishlar to'xtagach shuncha tinchlik
         var QUIET_CAP_MS = 3000;     // tinchlikni ko'pi bilan kutish
         var dclAt = 0, baseAt = 0, lastMut = 0, minUntil = 0, cbs = [], registered = false, finishing = false;
+        var bootObserver = null;
 
         window.__a1Booted = false;
 
@@ -22,7 +23,7 @@
         document.addEventListener('DOMContentLoaded', function () {
             dclAt = Date.now(); lastMut = dclAt;
             try {
-                var mo = new MutationObserver(function () { lastMut = Date.now(); });
+                var mo = bootObserver = new MutationObserver(function () { lastMut = Date.now(); });
                 ['home-products', 'main-slider', 'stories-list'].forEach(function (id) {
                     var el = document.getElementById(id); if (el) mo.observe(el, { childList: true });
                 });
@@ -73,6 +74,7 @@
         function finish() {
             if (finishing) return; finishing = true;
             clearInterval(timer);
+            if (bootObserver) { bootObserver.disconnect(); bootObserver = null; }
             try { if (window.__endBootLite) window.__endBootLite(); } catch (e) {}
             // Uslublar (blur/soya) va kartalarning "suzib chiqishi" welcome ORTIDA tugasin
             var raf = window.requestAnimationFrame || function (f) { return setTimeout(f, 16); };
