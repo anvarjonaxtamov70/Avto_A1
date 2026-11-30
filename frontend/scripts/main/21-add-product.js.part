@@ -1,7 +1,9 @@
 // =====================================
 // 2. YANGI TOVAR QO'SHISH (ADD) FUNKSIYASI
 // =====================================
-window.saveNewProduct = function() {
+let _newProductPending = false;
+window.saveNewProduct = async function() {
+    if (_newProductPending) return false;
     let n = document.getElementById('add-name').value.trim();
     let p = parsePrice(document.getElementById('add-price').value);
     let codeEl = document.getElementById('add-code');
@@ -27,7 +29,9 @@ window.saveNewProduct = function() {
     let _addOriginEl = document.querySelector('#add-origin-chips .origin-chip.selected');
     let pOrigin = _addOriginEl ? (_addOriginEl.getAttribute('data-origin') || "") : "";
 
-    let newId = generateProductId();
+    if (!Number.isSafeInteger(p) || p <= 0 || p > 500000000 || n.length > 200 || !['oddiy','razmerli'].includes(pType)) {
+        showToast("Mahsulot ma'lumotlarini tekshiring", "warning"); return false;
+    }
     // 🔎 Qidiruv so'zlari (qo'lda kiritilgan sinonimlar). Chegara qo'yamiz —
     //    bu maydon qidiruv indeksiga tushadi, cheksiz uzun bo'lmasligi kerak.
     var pAliases = '';
@@ -35,10 +39,11 @@ window.saveNewProduct = function() {
         var _alEl = document.getElementById('add-aliases');
         pAliases = _alEl ? String(_alEl.value || '').trim().slice(0, 300) : '';
     } catch (e) {}
-    let newProduct = { id: newId, name: n, desc: descVal, price: p, code: pCode, unit: pUnit, origin: pOrigin, aliases: pAliases, img: imagesArr[0], images: imagesArr, product_type: pType };
+    let newProduct = { name: n, desc: descVal, price: p, code: pCode, unit: pUnit, origin: pOrigin, aliases: pAliases, img: imagesArr[0], images: imagesArr, product_type: pType };
 
     if (pType === 'oddiy') {
-        let st = parseInt(document.getElementById('add-stock').value) || 0;
+        let st = _inventoryStockValue(document.getElementById('add-stock').value);
+        if (st === null || st > 1000000) { showToast("Qoldiqni tekshiring", "warning"); return false; }
         if (sMods.length === 0) { showToast("Mashina rusumini tanlang!", "warning"); return; }
         
         newProduct.stock = st; 
@@ -48,12 +53,8 @@ window.saveNewProduct = function() {
         let brand = document.getElementById('admin-prod-brand').value;
         let model = document.getElementById('admin-prod-model') ? document.getElementById('admin-prod-model').value : "";
         
-        let sizes = [];
-        document.querySelectorAll('#admin-sizes-container .size-input-row').forEach(row => {
-            let sName = row.querySelector('.size-name').value.trim();
-            let sStock = parseInt(row.querySelector('.size-stock').value) || 0;
-            if (sName) sizes.push({ size: sName, stock: sStock });
-        });
+        const sizes = _readProductSizeRows('#admin-sizes-container .size-input-row');
+        if (sizes === null) { showToast("Razmerlar va qoldiqni tekshiring", "warning"); return false; }
         if (sizes.length === 0) { showToast("Kamida 1 razmer kiriting!", "warning"); return; }
         
         let sCats = [];
@@ -74,26 +75,27 @@ window.saveNewProduct = function() {
         var fpEl = document.getElementById('add-flash-price');
         var fhEl = document.getElementById('add-flash-hours');
         var fp = fpEl ? parsePrice(fpEl.value) : 0;
-        var fh = fhEl ? (parseFloat(String(fhEl.value).replace(',', '.')) || 0) : 0;
-        if (fp > 0 && fp < p && fh > 0) {
+        var fh = fhEl ? (Number(String(fhEl.value).replace(',', '.')) || 0) : 0;
+        if (Number.isSafeInteger(fp) && fp > 0 && fp < p && Number.isFinite(fh) && fh > 0 && Number.isSafeInteger(Date.now() + Math.round(fh * 3600000))) {
             newProduct.oldPrice = p;
             newProduct.price = fp;
             newProduct.flashUntil = Date.now() + Math.round(fh * 3600000);
         }
     })();
 
-    productsDB.push(newProduct);
-    let newIdx = productsDB.length - 1;
-    window._formDirty = false;
-    saveProductAt(newIdx).then(() => {
+    _newProductPending = true;
+    try {
+        await window._createProductAtomic(newProduct);
+        if (activeModal === 'addProductModal') window._formDirty = false;
         showToast("✅ Tovar qo'shildi!", "success");
         // Reload o'rniga xotirada yangilaymiz — tezroq va silliqroq
         displayDB = _sortDisplayDB(productsDB.filter(x => !x.is_draft).slice().reverse());
         renderProducts();
         if (typeof filterAdminDrafts === 'function' && document.getElementById('adminDraftsModal') && document.getElementById('adminDraftsModal').style.display === 'flex') filterAdminDrafts();
-        resetAddForm();
-        closeModal();
-    }).catch(() => {
+        if (activeModal === 'addProductModal') { resetAddForm(); closeModal(); }
+        return true;
+    } catch(e) {
         showToast("Saqlashda xato! Internetni tekshiring.", "warning");
-    });
+        return false;
+    } finally { _newProductPending = false; }
 };

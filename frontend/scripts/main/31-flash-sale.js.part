@@ -24,10 +24,20 @@ window.applyFlashState = function(){
     for (var i = 0; i < list.length; i++){
         var p = list[i];
         if (p && p.flashUntil && p.flashUntil <= now){
+            const expectedUntil = Number(p.flashUntil), expectedPrice = Number(p.price), expectedOldPrice = Number(p.oldPrice);
             if (p.oldPrice && Number(p.oldPrice) > 0) p.price = Number(p.oldPrice);
             delete p.oldPrice; delete p.flashUntil;
             changed = true;
-            try { if (window.isAdmin && window.isAdmin() && window.saveProductAt) window.saveProductAt(i); } catch(e){}
+            if (window.isAdmin && window.isAdmin() && window._mutateExistingProduct) {
+                window._mutateExistingProduct(p.id, cur => {
+                    if (Number(cur.flashUntil) !== expectedUntil || Number(cur.price) !== expectedPrice ||
+                        Number(cur.oldPrice || 0) !== (expectedOldPrice || 0) || Number(cur.flashUntil) > Date.now()) return;
+                    const out = {...cur};
+                    if (Number(cur.oldPrice) > 0) out.price = Number(cur.oldPrice);
+                    delete out.oldPrice; delete out.flashUntil;
+                    return out;
+                }).catch(e => { if (window._dwarn) window._dwarn('Flash cleanup deferred', e); });
+            }
         }
     }
     return changed;
