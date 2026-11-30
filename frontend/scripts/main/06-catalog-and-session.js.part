@@ -158,8 +158,8 @@
     // 🎲 Fisher-Yates shuffle — har safar random tartib (lekin har bir
     // sahifa ochilganда BIR XIL tartib saqlanadi - skroll/qaytishда qotmaydi).
     // Faqat 'inStock' guruhi aralashtiriladi, tugaganlari oxirda qoladi.
-    function _shuffle(arr) {
-        const a = arr.slice();
+    function _shuffle(arr, owned) {
+        const a = owned ? arr : arr.slice();
         for (let i = a.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [a[i], a[j]] = [a[j], a[i]];
@@ -170,9 +170,10 @@
         const _now = Date.now();
         const isInStock = (p) => {
             if (p.product_type === 'razmerli' && Array.isArray(p.sizes)) {
-                return p.sizes.some(s => (parseInt(s.stock) || 0) > 0);
+                return p.sizes.some(s => s && (parseInt(s.stock) || 0) > 0);
             }
-            return (p.stock !== undefined ? p.stock : 10) > 0;
+            const stock = p.stock;
+            return (stock !== undefined ? stock : 10) > 0;
         };
         // 🏷️ AKSIYA aniqlash: chegirmada (oldPrice > price) yoki taymerda
         //    (flashUntil hali tugamagan) bo'lgan tovar "aksiya" hisoblanadi.
@@ -192,11 +193,9 @@
         //    refreshda aksiya tovarlarining o'zaro tartibi tasodifiy almashadi,
         //    lekin AKSIYA bloki HAR DOIM eng tepada (birinchi) qoladi.
         //    Oddiy tovarlar undan keyin, tugagan tovarlar esa eng oxirida.
-        return [
-            ..._shuffle(promoIn),
-            ..._shuffle(normalIn),
-            ..._shuffle(outOfStock)
-        ];
+        // These three arrays are locally owned. Shuffle in place and concatenate
+        // once instead of allocating three extra full-group copies.
+        return _shuffle(promoIn, true).concat(_shuffle(normalIn, true), _shuffle(outOfStock, true));
     }
 
     function toggleChip(el) { el.classList.toggle('selected'); }

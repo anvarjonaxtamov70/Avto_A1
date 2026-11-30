@@ -53,12 +53,15 @@ console.log('Motion lifecycle: latest price wins and detached reveal targets rel
   let stockReads=0,promoReads=0;
   const products=Array.from({length:10000},(_,i)=>({id:i+1,get stock(){stockReads++;return i%5?1:0},get oldPrice(){promoReads++;return i%3?0:200},price:100}));
   const start=html.indexOf('    function _shuffle(arr) {'),sort=html.indexOf('    function _sortDisplayDB(items) {',start);
-  const end=html.indexOf('\n    }',html.indexOf('..._shuffle(outOfStock)',sort));
+  const end=html.indexOf('\n    }',html.indexOf('_shuffle(outOfStock, true)',sort));
   assert.ok(start>=0&&sort>start&&end>sort);
   const ctx={};vm.createContext(ctx);vm.runInContext(html.slice(start,end+6),ctx);
   const sorted=ctx._sortDisplayDB(products);
   assert.equal(sorted.length,10000);assert.equal(new Set(sorted.map(p=>p.id)).size,10000);
-  assert.equal(stockReads,20000);assert.ok(promoReads<=16000);
+  assert.equal(stockReads,10000);assert.ok(promoReads<=16000);
+  const original=[1,2,3];ctx._shuffle(original);assert.deepEqual(original,[1,2,3]);
+  const owned=[1,2,3];assert.equal(ctx._shuffle(owned,true),owned);
+  assert.equal(ctx._sortDisplayDB([{id:1,product_type:'razmerli',sizes:[null,{stock:1}]}]).length,1);
   const rank=p=>p.stock<=0?2:p.oldPrice>p.price?0:1;
   for(let i=1;i<sorted.length;i++)assert.ok(rank(sorted[i-1])<=rank(sorted[i]));
 }
