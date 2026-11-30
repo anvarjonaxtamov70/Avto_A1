@@ -164,6 +164,8 @@ function cacheGetPath(fileId) {
 
 function cacheSetPath(fileId, filePath) {
   // Eng eski yozuvlarni tashlaymiz (Map kiritish tartibini saqlaydi)
+  // Updating an existing key must not evict another file.
+  filePathCache.delete(fileId);
   if (filePathCache.size >= FILE_PATH_MAX) {
     const oldest = filePathCache.keys().next();
     if (!oldest.done) filePathCache.delete(oldest.value);
@@ -240,7 +242,13 @@ async function handleMedia(request, env) {
     if (upstream.status === 404 || upstream.status === 401 || upstream.status === 403) {
       filePathCache.delete(fileId);
       const fresh = await resolveFilePath(fileId, env, true);
-      if (fresh) upstream = await fetchPart(fresh);
+      if (fresh) {
+        // The discarded response is not streamed to the client.
+        if (upstream.body) {
+          try { void upstream.body.cancel().catch(() => {}); } catch (_) {}
+        }
+        upstream = await fetchPart(fresh);
+      }
     }
 
     // 3) javobni mijozga uzatamiz (to'g'ri Content-Type + kesh + Range)
@@ -269,7 +277,11 @@ async function handleMedia(request, env) {
         if (sniffed) mime = sniffed;
       }
       if (mime !== "application/octet-stream") {
-        if (mediaMimeCache.size > 500) mediaMimeCache.clear();
+        mediaMimeCache.delete(fileId);
+        if (mediaMimeCache.size >= 500) {
+          const oldest = mediaMimeCache.keys().next();
+          if (!oldest.done) mediaMimeCache.delete(oldest.value);
+        }
         mediaMimeCache.set(fileId, mime);
       }
     }
@@ -293,16 +305,18 @@ const mediaMimeCache = new Map();
 async function sniffMime(stream) {
   const reader = stream.getReader();
   try {
-    let got = new Uint8Array(0);
-    while (got.length < 16) {
+    // Only the first 16 bytes are needed. A network chunk may be much
+    // larger; do not allocate or copy the rest of it on the peek branch.
+    const prefix = new Uint8Array(16);
+    let length = 0;
+    while (length < prefix.length) {
       const part = await reader.read();
       if (part.done || !part.value) break;
-      const next = new Uint8Array(got.length + part.value.length);
-      next.set(got, 0);
-      next.set(part.value, got.length);
-      got = next;
+      const chunk = part.value.subarray(0, prefix.length - length);
+      prefix.set(chunk, length);
+      length += chunk.length;
     }
-    const b = got;
+    const b = prefix.subarray(0, length);
     const s = (i, n) => String.fromCharCode.apply(null, Array.from(b.subarray(i, i + n)));
     if (b.length >= 12 && s(4, 4) === "ftyp") return "video/mp4";          // MP4 / MOV (H.264)
     if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
@@ -314,7 +328,10 @@ async function sniffMime(stream) {
   } catch (_) {
     return null;
   } finally {
-    try { reader.cancel(); } catch (_) {}
+    // A tee's cancellation can wait for the pass-through branch. Never
+    // await it here, and handle asynchronous cancellation rejection.
+    try { void reader.cancel().catch(() => {}); } catch (_) {}
+    try { reader.releaseLock(); } catch (_) {}
   }
 }
 

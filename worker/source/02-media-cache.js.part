@@ -24,6 +24,8 @@ function cacheGetPath(fileId) {
 
 function cacheSetPath(fileId, filePath) {
   // Eng eski yozuvlarni tashlaymiz (Map kiritish tartibini saqlaydi)
+  // Updating an existing key must not evict another file.
+  filePathCache.delete(fileId);
   if (filePathCache.size >= FILE_PATH_MAX) {
     const oldest = filePathCache.keys().next();
     if (!oldest.done) filePathCache.delete(oldest.value);

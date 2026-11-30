@@ -1019,6 +1019,38 @@ async function main() {
     eq(stockOf(0),0,'winning retry does not decrement stock twice');
   }
 
+  // Media peek and cache limits: exercise actual Worker helpers.
+  {
+    const cacheSrc = workerSource.slice(workerSource.indexOf('const FILE_PATH_TTL ='),workerSource.indexOf('// ===================== /media :'));
+    const paths = new Function(cacheSrc+';return {cacheGetPath,cacheSetPath,filePathCache};')();
+    for(let i=0;i<400;i++) paths.cacheSetPath('f'+i,'path'+i);
+    paths.cacheSetPath('f399','updated');
+    eq(paths.filePathCache.size,400,'updating a full file cache retains its capacity');
+    eq(paths.cacheGetPath('f0'),'path0','updating one file does not evict another');
+    eq(paths.cacheGetPath('f399'),'updated','updated path is available');
+    paths.cacheSetPath('new','newpath');
+    eq(paths.filePathCache.size,400,'file cache stays bounded');
+    eq(paths.cacheGetPath('f0'),null,'only oldest entry is evicted');
+    const start=workerSource.indexOf('async function sniffMime(');
+    const end=workerSource.indexOf('\n}\n',start);
+    ok(start>=0&&end>start,'media MIME helper located');
+    const sniff=new Function(workerSource.slice(start,end+2)+';return sniffMime;')();
+    const chunk=new Uint8Array(1024*1024);
+    chunk.set([0,0,0,16,102,116,121,112,0,0,0,0]);
+    let copied=0,cancelled=0,released=0;
+    const original=chunk.subarray.bind(chunk);
+    chunk.subarray=(a,b)=>{const slice=original(a,b);copied+=slice.length;return slice};
+    const source={getReader:()=>({read:async()=>({value:chunk,done:false}),cancel:()=>{cancelled++;return Promise.reject(Error('closed'))},releaseLock(){released++}})};
+    eq(await sniff(source),'video/mp4','large chunk still detects MP4');
+    eq(copied,16,'peek copies only sixteen bytes from large chunk');
+    eq(cancelled,1,'peek branch cancellation attempted');
+    eq(released,1,'peek reader lock released');
+    const split=new ReadableStream({start(controller){controller.enqueue(Uint8Array.of(255));controller.enqueue(Uint8Array.of(216,255));controller.close()}});
+    eq(await sniff(split),'image/jpeg','split signature still detected');
+    const empty=new ReadableStream({start(controller){controller.close()}});
+    eq(await sniff(empty),null,'empty stream has no MIME signature');
+  }
+
   // ===== Persisted quotes and ambiguous catalog recovery =====
   {
     resetWorld(baseData());
