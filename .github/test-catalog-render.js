@@ -32,3 +32,18 @@ assert.equal(cart.grossTotal(),800);assert.equal(cart.cartLines()[1].opt,'92.5')
 assert.match(html,/data-cart-id="[^"]*' \+ sid \+ '" onclick="chg\(this\.dataset\.cartId,-1\)"/);
 assert.match(html,/observed\.delete\(img\); visible\.delete\(img\)/);
 console.log('Catalog card XSS (3 styles), stale pagination, flash timer and indexed cart: OK');
+
+// Animation lifecycle: old frames cannot overwrite new prices; detached cards are released.
+{
+ const callbacks=new Map(),canceled=[],watched=new Set(),timers=[];let seq=0, nodes=[];
+ const el={isConnected:true,innerText:'100',textContent:'100'};
+ const win={requestAnimationFrame:fn=>{callbacks.set(++seq,fn);return seq},cancelAnimationFrame:id=>{canceled.push(id);callbacks.delete(id)}};
+ class IO{constructor(fn){this.fn=fn;IO.last=this} observe(e){watched.add(e)} unobserve(e){watched.delete(e)}}
+ const card=()=>{const cls=new Set();return {isConnected:true,classList:{contains:x=>cls.has(x),add:x=>cls.add(x)}}};
+ const ctx={window:win,document:{getElementById:()=>el,querySelectorAll:()=>nodes,documentElement:{classList:{contains:()=>false}}},IntersectionObserver:IO,setTimeout:fn=>timers.push(fn)};
+ vm.createContext(ctx);vm.runInContext(cut('const priceAnimationFrames =','/* ====================================================================\n   🌊 KARTA PARALLAX'),ctx);
+ win.animatePrice('price',200);const stale=callbacks.get(1);win.animatePrice('price',300);assert.deepEqual(canceled,[1]);stale(10);assert.equal(el.textContent,'100');
+ callbacks.get(2)(0);callbacks.get(3)(800);assert.equal(el.textContent,"300 so'm");
+ const first=card(),second=card();nodes=[first,second];ctx.initReveal();assert.equal(watched.size,2);first.isConnected=false;nodes=[second];ctx.initReveal();assert.equal(watched.size,1);IO.last.fn([{target:second,isIntersecting:true}],IO.last);assert.equal(watched.size,0);assert.ok(second.classList.contains('active'));
+}
+console.log('Motion lifecycle: latest price wins and detached reveal targets released');
