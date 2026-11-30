@@ -1,0 +1,59 @@
+import ast
+import asyncio
+import copy
+import logging
+from pathlib import Path
+
+# Run the real functions without importing aiohttp or contacting Firebase.
+tree = ast.parse((Path(__file__).resolve().parents[1] / "bulk_import_fixed.py").read_text(encoding="utf-8"))
+nodes = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in {"_node_items", "_append_products_safe"}]
+env = {"asyncio": asyncio, "log": logging.getLogger("test")}
+exec(compile(ast.Module(body=nodes, type_ignores=[]), "<product-append>", "exec"), env)
+append = env["_append_products_safe"]
+
+class Response:
+    def __init__(self, status, value=None, etag=None):
+        self.status, self.value = status, value
+        self.headers = {"ETag": etag} if etag else {}
+    async def __aenter__(self):
+        return self
+    async def __aexit__(self, *args):
+        return False
+    async def json(self):
+        return copy.deepcopy(self.value)
+
+class Session:
+    def __init__(self, rows, race=False, no_etag=False):
+        self.rows, self.race, self.no_etag = rows, race, no_etag
+        self.version, self.puts = 0, 0
+    def get(self, url, **kwargs):
+        assert url == "products"
+        return Response(200, self.rows, None if self.no_etag else str(self.version))
+    def put(self, url, json, headers, **kwargs):
+        assert url == "products"
+        self.puts += 1
+        if self.race:
+            self.race = False
+            self.rows["7"] = {"id": 8, "stock": 9}
+            self.rows["3"]["stock"] -= 1
+            self.version += 1
+        if headers["if-match"] != str(self.version):
+            return Response(412)
+        self.rows = copy.deepcopy(json)
+        self.version += 1
+        return Response(200)
+
+async def main():
+    s = Session({"3": {"id": 2, "stock": 5}}, race=True)
+    products = [{"id": 3, "name": "A"}, {"id": 4, "name": "B"}]
+    assert await append(s, lambda x:x, products, 4)
+    assert s.puts == 2 and s.rows["3"]["stock"] == 4 and s.rows["7"]["id"] == 8
+    assert [p["id"] for p in products] == [9, 10]
+    assert s.rows["8"]["id"] == 9 and s.rows["9"]["id"] == 10
+    s = Session({"3": {"id": 2}}, no_etag=True)
+    assert not await append(s, lambda x:x, products, 4) and s.puts == 0
+    s = Session({"3": {"id": 2}, "5": {"id": 2}})
+    assert not await append(s, lambda x:x, products, 6) and s.puts == 0
+    print("Atomic import: entire batch, ID race, missing ETag and duplicate IDs OK")
+
+asyncio.run(main())

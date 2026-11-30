@@ -159,51 +159,60 @@ def _product_offsets(raw):
 
 
 async def _append_products_safe(session, fb_url, new_products, start_index, max_probe=64):
-    """Yangi mahsulotlarni massivga XAVFSIZ (atomik) append qiladi.
+    """Allocate IDs and slots from one ETag-protected catalog snapshot.
 
-    Har bir mahsulot uchun bo'sh slot topiladi va u ETag (if-match) bilan ATOMIK
-    egallanadi. Slot band bo'lsa yoki 412 (poyga) qaytsa — keyingi slotga o'tiladi,
-    shu sababli mavjud mahsulotlar ustidan HECH QACHON yozilmaydi (#3).
-    Hammasi yozilsa True, qattiq xatoda False.
+    Both Excel and AI imports use this path. A 412 retries the entire batch
+    against the latest data; an ambiguous network failure is not retried.
     """
     if not new_products:
         return True
-    idx = start_index
-    for p in new_products:
-        placed = False
-        probes = 0
-        while probes < max_probe:
-            probes += 1
-            try:
-                async with session.get(fb_url(f"products/{idx}"),
-                                       headers={"X-Firebase-ETag": "true"}) as gr:
-                    etag = gr.headers.get("ETag")
-                    value = await gr.json()
-            except Exception as e:
-                log.error(f"AI bulk: products[{idx}] ETag o'qish xatosi: {e}")
-                return False
-            if value is not None:
-                idx += 1  # slot band — ustidan yozmaymiz
-                continue
-            headers = {"if-match": etag} if etag else {}
-            try:
-                async with session.put(fb_url(f"products/{idx}"), json=p, headers=headers) as pr:
-                    if pr.status == 200:
-                        placed = True
-                        idx += 1
-                        break
-                    if pr.status == 412:  # poyga: slotni boshqasi egalladi
-                        idx += 1
-                        continue
-                    log.error(f"AI bulk: products[{idx}] yozilmadi (status={pr.status})")
+    if not all(isinstance(p, dict) for p in new_products):
+        return False
+    for attempt in range(min(max_probe, 8)):
+        try:
+            async with session.get(fb_url("products"),
+                                   headers={"X-Firebase-ETag": "true"}, timeout=30) as gr:
+                if gr.status != 200 or not gr.headers.get("ETag"):
                     return False
-            except Exception as e:
-                log.error(f"AI bulk: products[{idx}] PUT xatosi: {e}")
+                etag = gr.headers["ETag"]
+                raw = await gr.json()
+            if raw is not None and not isinstance(raw, (list, dict)):
                 return False
-        if not placed:
-            log.error("AI bulk: bo'sh slot topilmadi (max_probe tugadi)")
+            rows = {str(k): v for k, v in _node_items(raw) if v is not None}
+            max_id = 0
+            seen = set()
+            for p in rows.values():
+                if not isinstance(p, dict) or isinstance(p.get("id"), bool):
+                    return False
+                pid = int(p["id"])
+                if str(pid) != str(p["id"]) and p["id"] != pid:
+                    return False
+                if pid in seen or pid < 0 or pid > 9007199254740991:
+                    return False
+                seen.add(pid)
+                max_id = max(max_id, pid)
+            max_key = max((int(k) for k in rows if k.isascii() and k.isdigit()), default=-1)
+            if max_id + len(new_products) > 9007199254740991 or max_key + len(new_products) > 2147483646:
+                return False
+            assigned = []
+            for offset, product in enumerate(new_products, 1):
+                pid = max_id + offset
+                rows[str(max_key + offset)] = {**product, "id": pid}
+                assigned.append(pid)
+            async with session.put(fb_url("products"), json=rows,
+                                   headers={"if-match": etag}, timeout=30) as pr:
+                if pr.status == 200:
+                    for product, pid in zip(new_products, assigned):
+                        product["id"] = pid
+                    return True
+                if pr.status != 412:
+                    log.error("Catalog append rejected (status=%s)", pr.status)
+                    return False
+        except Exception as exc:
+            log.error("Catalog append failed: %s", type(exc).__name__)
             return False
-    return True
+        await asyncio.sleep(min(0.05 * (attempt + 1), 0.4))
+    return False
 
 
 async def process_ai_bulk_requests_v2(bot, fb_url, groq_client, fetch_image=None,

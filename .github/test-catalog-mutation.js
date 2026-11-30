@@ -1,0 +1,27 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('index.html','utf8');
+const cut=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&j>i,a);return html.slice(i,j)};
+const copy=v=>JSON.parse(JSON.stringify(v));
+let rows={'2':{id:1,name:'Live',stock:5},'7':{id:2,name:'Draft',is_draft:true,batch_id:'A'},'9':{id:3,name:'Other',stock:2}};
+let retry=true,fail=false,renders=0;
+const c={window:{},productsDB:[],displayDB:[],_sortDisplayDB:x=>x,renderProducts(){renders++},db:{ref(path){assert.equal(path,'products');return {once:async()=>({}),transaction:async(fn,unused,local)=>{assert.equal(local,false);let next=fn(copy(rows));if(retry){rows['2'].stock=4;rows['15']={id:8,name:'Concurrent',stock:1};next=fn(copy(rows));retry=false;}if(fail||next===undefined)return {committed:false};rows=copy(next);return {committed:true,snapshot:{forEach(cb){Object.values(rows).forEach(v=>cb({val:()=>copy(v)}))}}};}};}}};
+vm.createContext(c);vm.runInContext(cut('function _catalogMutationRows(raw, mutator)','// ---------- 7) ADD FORMANI'),c);
+(async()=>{
+ await c.window._rewriteProductsSafely(fresh=>c._deleteSelectedDrafts(fresh,[2],'A'));
+ assert.equal(rows['7'],undefined);assert.equal(rows['2'].stock,4);assert.equal(rows['15'].id,8);assert.equal(rows['9'].id,3);assert.equal(renders,1);
+ const before=c.productsDB;fail=true;await assert.rejects(c.window._rewriteProductsSafely(f=>[]));assert.equal(c.productsDB,before);assert.equal(renders,1);fail=false;
+ assert.equal(c._catalogMutationRows({'1':{id:1},'2':{id:'1'}},x=>x),undefined);
+ assert.equal(c._catalogMutationRows({'1':{id:1}},x=>[...x,{id:9}]),undefined);
+ assert.equal(c._deleteSelectedDrafts([{id:2,is_draft:false}],[2],null),undefined);
+ assert.equal(c._deleteSelectedDrafts([{id:2,is_draft:true,batch_id:'B'}],[2],'A'),undefined);
+ const original={id:10,name:'Part',is_draft:true,desc:'DIQQAT',stock:4,price:10};
+ const draft={id:11,name:'Part',is_draft:true,has_conflict:true,batch_id:'A'};
+ const restored=c._deleteSelectedDrafts([original,draft],[10,11],null);
+ assert.equal(restored.length,1);assert.equal(restored[0].id,10);assert.equal(restored[0].stock,4);assert.equal(restored[0].is_draft,undefined);
+ assert.equal(c._deleteSelectedDrafts([original,draft,{...original,id:12}],[11],'A'),undefined);
+ assert.equal(c._deleteSelectedDrafts([original,draft,{...draft,id:12}],[11],'A'),undefined);
+ assert.equal((html.match(/window\.processDraftDeletion\s*=/g)||[]).length,1);
+ assert.ok(html.includes('openDraftFolder(this.dataset.batch)'));
+ console.log('Catalog mutation retry, stable child keys, stale draft and conflict restoration OK');
+})().catch(e=>{console.error(e);process.exitCode=1});

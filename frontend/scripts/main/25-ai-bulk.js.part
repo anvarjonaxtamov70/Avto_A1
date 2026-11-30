@@ -148,7 +148,6 @@ window._aiBulkWatch = function (reqRef, startedAt, btn) {
 window._aiBulkReloadProducts = function () {
     try {
         db.ref('products').once('value').then(function (snap) {
-            if (!snap.exists()) return;
             var all = [];
             snap.forEach(function (c) { if (c.val()) all.push(c.val()); });
             productsDB = all;
@@ -178,23 +177,11 @@ window.deleteAllDrafts = () => {
 };
 
 window.executeDeleteAllDrafts = () => {
-    // 2. Bazadagi jami tovarlar sonini eslab qolamiz
-    let originalCount = productsDB.length;
-    let deletedCount = productsDB.filter(p => p.is_draft).length;
-
-    if (deletedCount === 0) {
-        showToast("O'chirish uchun qoralamalar yo'q!", "warning");
-        return;
-    }
-
-    // #7: eng so'nggi holatni o'qib, faqat qoralamalarni olib tashlab yozamiz
-    window._rewriteProductsSafely(function (fresh) {
-        return fresh.filter(p => !p.is_draft);
-    }).then(() => {
-        showToast(`✅ ${deletedCount} ta qoralama o'chirildi!`, "success");
-        filterAdminDrafts(); // Oynadagi ro'yxatni yangilab qo'yamiz (bo'm-bo'sh bo'lib qoladi)
-    }).catch(err => {
-        showToast("Xatolik yuz berdi!", "warning");
-    });
+    const ids = productsDB.filter(p => p && p.is_draft).map(p => p.id);
+    if (!ids.length) { showToast("O'chirish uchun qoralamalar yo'q!", "warning"); return; }
+    return window._rewriteProductsSafely(fresh => _deleteSelectedDrafts(fresh, ids, null)).then(() => {
+        showToast("Tanlangan qoralamalar bekor qilindi!", "success");
+        showDraftFolders();
+    }).catch(() => showToast("Qoralamalar o'zgargan yoki saqlanmadi", "warning"));
 };
 
