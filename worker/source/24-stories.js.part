@@ -44,6 +44,10 @@ async function handleStoryReply(request, env, execCtx) {
     const x = cleanText(body.x, 500, false);
     const e = x ? "" : cleanText(body.e, 16, false);
     if (!x && !e) throw httpError(400, "javob bo'sh");
+    const requestId = body.requestId == null ? "" : String(body.requestId);
+    if (body.requestId != null && (typeof body.requestId !== "string" || !/^[A-Za-z0-9_-]{16,80}$/.test(requestId))) {
+      throw httpError(400, "requestId noto'g'ri");
+    }
     const isAdmin = getAdminIds(env).includes(identity.uid);
     consumeMessageRate("story|" + identity.uid, isAdmin);
     const ctx = getDbContext(env);
@@ -69,18 +73,30 @@ async function handleStoryReply(request, env, execCtx) {
       : (viaHint === "app" ? "Ilova" : "Sayt") + (isTgUid(identity.uid) ? " (Telegram hisobi)" : "");
     const cap = cleanText(String(body.cap || "").slice(0, 120), 120, false);
 
-    const rid = pushId();
-    const rec = { t: Date.now(), n: name };
+    const rid = requestId ? "sr_" + (await sha256Hex(JSON.stringify([identity.uid, sid, requestId]))).slice(0, 40) : pushId();
+    let rec = { t: Date.now(), n: name };
     if (x) rec.x = x; else rec.e = e;
     if (username) rec.u = username;
     if (avatar) rec.a = avatar;
     if (phone) rec.ph = phone;
     if (vPhone) rec.pv = 1;
     const short = (await sha256Hex("sr|" + sid + "|" + identity.uid + "|" + rid)).slice(0, 20);
-    const updates = {};
-    updates["story_replies/" + sid + "/" + identity.uid + "/" + rid] = rec;
-    updates["story_reply_index/" + short] = { sid, uid: identity.uid, rid, at: rec.t, n: name };
-    await rtdbPatch(ctx.dbUrl, "", updates, token);
+    const replyPath = "story_replies/" + sid + "/" + identity.uid + "/" + rid;
+    const indexPath = "story_reply_index/" + short;
+    if (requestId) {
+      const claim = await rtdbCreateIfNull(ctx.dbUrl, replyPath, rec, token, value =>
+        value && !value.s && String(value.x || "") === x && String(value.e || "") === e);
+      rec = claim.value;
+      // Replays repair the index without repeating an external notification.
+      await rtdbCreateIfNull(ctx.dbUrl, indexPath, { sid, uid: identity.uid, rid, at: rec.t, n: rec.n }, token,
+        value => value && value.sid === sid && value.uid === identity.uid && value.rid === rid);
+      if (!claim.created) return json({ ok: true, rid, at: rec.t, duplicate: true, notified: 0 });
+    } else {
+      const updates = {};
+      updates[replyPath] = rec;
+      updates[indexPath] = { sid, uid: identity.uid, rid, at: rec.t, n: name };
+      await rtdbPatch(ctx.dbUrl, "", updates, token);
+    }
 
     const admins = getAdminIds(env).filter(isTelegramChatId).filter((id) => id !== identity.uid);
     const text = storyReplyCardText({ uid: identity.uid, name, username, phone, phoneVerified: !!vPhone, via, cap, x, e });
@@ -94,7 +110,7 @@ async function handleStoryReply(request, env, execCtx) {
         chat_id: chatId, text, parse_mode: "HTML", reply_markup: keyboard, disable_web_page_preview: true,
       })))
       : [];
-    return json({ ok: true, rid, notified: results.filter((r) => r.ok).length });
+    return json({ ok: true, rid, at: rec.t, notified: results.filter((r) => r.ok).length });
   } catch (err) {
     const response = errorResponse(err);
     if (response.status === 429) response.headers.set("Retry-After", String(err.extra && err.extra.retryAfter || 60));

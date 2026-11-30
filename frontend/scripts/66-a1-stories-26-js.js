@@ -1181,17 +1181,35 @@
     function hideTray() { if (S.tray) S.tray.classList.remove('on'); }
 
     /* ═══════════════ 5) JAVOBLAR VA REAKSIYALAR (mijoz o'zi yozganini KO'RADI) ═══════════════ */
-    var MINE = lsGet('a1sv_mine_v1'), REACT = lsGet('a1sv_react_v1'), pulledMine = {};
+    // Ignore unowned legacy private caches; fetch server history per account.
+    var MINE = {}, REACT = {}, pulledMine = {}, privateOwner = '';
     var lastSend = 0;
+    function privateKey(kind, uid) { return 'a1sv_' + kind + '_v2:' + uid; }
+    function syncPrivateStoryCache() {
+        var uid = authUid();
+        if (uid !== privateOwner) {
+            privateOwner = uid;
+            MINE = uid ? lsGet(privateKey('mine', uid)) : {};
+            REACT = uid ? lsGet(privateKey('react', uid)) : {};
+            pulledMine = {};
+        }
+        return uid;
+    }
+    function storePrivateStory(kind, map, limit) {
+        var uid = syncPrivateStoryCache();
+        if (uid) lsSet(privateKey(kind, uid), trimMap(map, limit));
+    }
     function addMine(sid, rec) {
+        if (!syncPrivateStoryCache()) return;
         var a = Array.isArray(MINE[sid]) ? MINE[sid] : (MINE[sid] = []);
-        for (var i = 0; i < a.length; i++) if (a[i].t === rec.t && a[i].x === rec.x && a[i].e === rec.e) return;
+        for (var i = 0; i < a.length; i++) if ((rec.rid && a[i].rid === rec.rid) || (a[i].t === rec.t && a[i].x === rec.x && a[i].e === rec.e && a[i].s === rec.s)) return;
         a.push(rec);
         a.sort(function (x, y) { return x.t - y.t; });
         if (a.length > 6) a.splice(0, a.length - 6);
-        lsSet('a1sv_mine_v1', trimMap(MINE, 200));
+        storePrivateStory('mine', MINE, 200);
     }
     function renderMine(it) {
+        syncPrivateStoryCache();
         var a = (it && Array.isArray(MINE[it.sid])) ? MINE[it.sid] : [];
         var txt = a.filter(function (r) { return r.x; }).slice(-3);
         if (!txt.length) { S.mine.hidden = true; S.mine.innerHTML = ''; return; }
@@ -1204,7 +1222,7 @@
         S.mine.hidden = false;
     }
     function pullMine(it) {
-        var uid = authUid(), d = DBX();
+        var uid = syncPrivateStoryCache(), d = DBX();
         if (!uid || !d) return;
         var pullKey = uid + '|' + it.sid;
         if (pulledMine[pullKey]) return;
@@ -1215,20 +1233,22 @@
                 var v = s.val() || {};
                 Object.keys(v).forEach(function (k) {
                     var r = v[k] || {};
-                    if (r.x) addMine(it.sid, { x: String(r.x), t: Number(r.t) || 0, s: r.s === 1 ? 1 : 0 });
-                    if (r.e && !r.s && !REACT[it.sid]) { REACT[it.sid] = String(r.e); lsSet('a1sv_react_v1', trimMap(REACT, 400)); }
+                    if (r.x) addMine(it.sid, { x: String(r.x), t: Number(r.t) || 0, s: r.s === 1 ? 1 : 0, rid: k });
+                    if (r.e && !r.s && !REACT[it.sid]) { REACT[it.sid] = String(r.e); storePrivateStory('react', REACT, 400); }
                 });
                 if (S.item === it) { renderMine(it); paintLike(it); }
             }).catch(function () { delete pulledMine[pullKey]; });
         } catch (e) { delete pulledMine[pullKey]; }
     }
     function paintLike(it) {
+        syncPrivateStoryCache();
         var r = it ? REACT[it.sid] : '';
         S.like.classList.toggle('on', r === '\u2764\uFE0F');
         S.like.setAttribute('aria-pressed', r === '\u2764\uFE0F' ? 'true' : 'false');
         paintTray();
     }
     function paintTray() {
+        syncPrivateStoryCache();
         var r = S.item ? REACT[S.item.sid] : '';
         S.tray.querySelectorAll('button[data-e]').forEach(function (b) { b.classList.toggle('on', !!r && b.getAttribute('data-e') === r); });
     }
@@ -1288,6 +1308,18 @@
         var list = DATA[it.cat] || [], no = list.indexOf(it) + 1;
         return (catName(it.cat) + (no > 0 ? ' \u00B7 ' + no + '-storis' : '') + (it.caption ? ' \u00AB' + String(it.caption).slice(0, 50) + '\u00BB' : '')).slice(0, 120);
     }
+    var pendingStoryRequests = new Map();
+    function storyRequestKey(uid, it, body) {
+        var key = JSON.stringify([uid, it.sid, body.x || '', body.e || '']);
+        var id = pendingStoryRequests.get(key);
+        if (!id) {
+            id = W.crypto && typeof W.crypto.randomUUID === 'function' ? W.crypto.randomUUID() :
+                Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + '_' + Math.random().toString(36).slice(2);
+            pendingStoryRequests.set(key, id);
+            if (pendingStoryRequests.size > 50) pendingStoryRequests.delete(pendingStoryRequests.keys().next().value);
+        }
+        return { key: key, id: id };
+    }
     async function sendStoryReply(it, body, isReaction, contentHtml) {
         var legacy = async function () {
             await persistReply(it, body);
@@ -1296,13 +1328,21 @@
         };
         try {
             if (typeof W._workerPost !== 'function') return await legacy();
-            var me = whoAmI(), p = { sid: it.sid, cap: capOf(it), via: W.A1_APP ? 'app' : 'web' };
+            var uid = authUid();
+            if (!uid) { toast('Xavfsiz ulanish kerak', 'warning'); return false; }
+            var request = storyRequestKey(uid, it, body);
+            var me = whoAmI(), p = { sid: it.sid, cap: capOf(it), via: W.A1_APP ? 'app' : 'web', requestId: request.id };
             if (body.x) p.x = body.x; else p.e = body.e;
             if (me.n) p.n = me.n;
             if (me.a) p.a = me.a;
             var r = await W._workerPost('/story-reply', p);
             var st = r && r.resp ? r.resp.status : 0;
-            if (st >= 200 && st < 300 && r.data && r.data.ok) return true;
+            if (st >= 200 && st < 300 && r.data && r.data.ok) {
+                pendingStoryRequests.delete(request.key);
+                body.rid = r.data.rid;
+                body.at = r.data.at;
+                return true;
+            }
             // A timeout/5xx may mean the server saved the reply but lost the
             // response. Never create a second record through the legacy path.
             // Only an explicitly unsupported method allows compatibility mode.
@@ -1320,9 +1360,10 @@
         replyPending = true;
         lastSend = Date.now();
         try {
-            var ok = await sendStoryReply(it, { x: text }, false, esc(text));
+            var body = { x: text };
+            var ok = await sendStoryReply(it, body, false, esc(text));
             if (!ok || authUid() !== uid) return;
-            addMine(it.sid, { x: text, t: Date.now() });
+            addMine(it.sid, { x: text, t: Number(body.at) || Date.now(), rid: body.rid, s: 0 });
             if (S.item === it) {
                 if (S.input.value === draft) { S.input.value = ''; S.form.classList.remove('has-text'); }
                 renderMine(it);
@@ -1334,8 +1375,8 @@
         } finally { replyPending = false; }
     }
     async function sendReaction(emoji, fromEl) {
-        var it = S.item, uid = authUid();
-        if (!it || !emoji || reactionPending[it.sid]) return;
+        var it = S.item, uid = syncPrivateStoryCache();
+        if (!it || !emoji || !uid || reactionPending[it.sid]) return;
         var prev = REACT[it.sid];
         burst(emoji, fromEl || S.like);
         if (fromEl === S.like) anim(S.like, [{ transform: 'scale(1)' }, { transform: 'scale(1.32)', offset: .4 }, { transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.2,.9,.25,1)' });
@@ -1347,7 +1388,7 @@
             } finally { delete reactionPending[it.sid]; }
         }
         REACT[it.sid] = emoji;
-        lsSet('a1sv_react_v1', trimMap(REACT, 400));
+        storePrivateStory('react', REACT, 400);
         if (S.item === it) paintLike(it);
     }
 
@@ -1959,7 +2000,11 @@
     // Auth tayyor bo'lgach — bulutdagi "ko'rilgan" belgilarini qo'shamiz (boshqa qurilmada ko'rilganlar ham kulrang)
     (function hookAuth() {
         try {
-            if (W.firebase && firebase.auth) { firebase.auth().onAuthStateChanged(function (u) { if (u) { pulledFor = ''; pullSeen(); } }); return; }
+            if (W.firebase && firebase.auth) { firebase.auth().onAuthStateChanged(function (u) {
+                syncPrivateStoryCache();
+                if (S.item && S.mine && S.like && S.tray) { renderMine(S.item); paintLike(S.item); if (u) pullMine(S.item); }
+                if (u) { pulledFor = ''; pullSeen(); }
+            }); return; }
         } catch (e) {}
         setTimeout(hookAuth, 900);
     })();
