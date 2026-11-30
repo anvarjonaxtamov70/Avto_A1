@@ -400,7 +400,7 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
             return
         ok = await _append_products_safe(session, fb_url, new_products, next_index)
         if not ok:
-            await _finish(session, fb_url, uid, claim_id, status="error",
+            await _finish(session, fb_url, uid, claim_id, status="review_required",
                           error="Yozuv natijasi noaniq. Qoralamalarni tekshiring; qayta yubormang.", added=0)
             return
 

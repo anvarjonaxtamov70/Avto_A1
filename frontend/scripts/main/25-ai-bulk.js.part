@@ -28,6 +28,14 @@
 // ============================================================================
 window._aiBulkBusy = false;
 
+// Never replace a request whose outcome is unknown or still in progress.
+function _aiBulkCanSubmit(cur) {
+    return !cur || (!cur.needs_processing && !['pending','processing','review_required'].includes(cur.status));
+}
+function _aiBulkSameInput(cur, req) {
+    return !!cur && cur.raw_text === req.raw_text && cur.usd_rate === req.usd_rate && cur.markup_pct === req.markup_pct;
+}
+
 window.sendAiBulk = (btn) => {
     if (window._aiBulkBusy) { showToast("So'rov yuborilmoqda, kuting...", "warning"); return; }
 
@@ -47,8 +55,10 @@ window.sendAiBulk = (btn) => {
     // 3) Qiymatlarni HAQIQATAN tekshiramiz (jimgina almashtirmaymiz)
     var rateEl = document.getElementById('ai-bulk-usd-rate');
     var markEl = document.getElementById('ai-bulk-markup');
-    var usdRate = parseFloat(rateEl ? rateEl.value : '');
-    var markup = parseFloat(markEl ? markEl.value : '');
+    var rateText = rateEl ? rateEl.value.trim() : '';
+    var markText = markEl ? markEl.value.trim() : '';
+    var usdRate = rateText ? Number(rateText) : NaN;
+    var markup = markText ? Number(markText) : NaN;
     if (!isFinite(usdRate) || usdRate < 100 || usdRate > 1000000) {
         showToast("USD kursi noto'g'ri (100 – 1 000 000)", "warning");
         if (rateEl) rateEl.focus();
@@ -61,6 +71,9 @@ window.sendAiBulk = (btn) => {
     }
 
     var lineCount = text.split('\n').filter(function (l) { return l.trim(); }).length;
+    if (text.length > 200000 || text.split('\n').some(function(l){ return l.length > 1000; })) {
+        showToast("Ro'yxat juda uzun", "warning"); return;
+    }
     if (lineCount > 200) {
         showToast("Ro'yxat 200 qatordan oshmasin (hozir " + lineCount + " ta)", "warning");
         return;
@@ -73,17 +86,33 @@ window.sendAiBulk = (btn) => {
     var reqRef = db.ref('ai_bulk_requests/' + uid);
     var startedAt = Date.now();
 
-    reqRef.set({
+    var requestId = (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function')
+        ? globalThis.crypto.randomUUID() : String(startedAt) + '-' + Math.random().toString(36).slice(2);
+    var request = {
+        request_id: requestId,
         raw_text: text,
         status: "pending",
         time: startedAt,
         needs_processing: true,
         usd_rate: usdRate,
         markup_pct: markup
-    }).then(function () {
+    };
+    reqRef.transaction(function (cur) {
+        if (!_aiBulkCanSubmit(cur)) return;
+        return request;
+    }, undefined, false).then(function (result) {
+        if (!result || !result.committed) {
+            var existing = result && result.snapshot && result.snapshot.val();
+            // A timeout/reload is not a new import. Reattach to the same in-flight input.
+            if (existing && ['pending','processing'].includes(existing.status) && _aiBulkSameInput(existing, request)) {
+                startedAt = existing.time;
+                requestId = existing.request_id || null;
+            } else {
+                throw new Error("Oldingi import tugamagan yoki tekshiruv kerak. Qayta yubormang.");
+            }
+        }
         window._aiBulkShowStage('working', { lines: lineCount });
-        // 4) NATIJANI KUTAMIZ (jonli listener) — soxta setTimeout emas
-        window._aiBulkWatch(reqRef, startedAt, btn);
+        window._aiBulkWatch(reqRef, startedAt, btn, requestId, uid);
     }).catch(function (err) {
         // 5) Endi xato JIMGINA yo'qolmaydi
         window._aiBulkBusy = false;
@@ -98,7 +127,7 @@ window.sendAiBulk = (btn) => {
  * So'rov natijasini kuzatadi: bot `status`ni 'done' yoki 'error' qiladi.
  * Bot javob bermasa — 90 soniyadan keyin ogohlantiradi (ilgari abadiy kutardi).
  */
-window._aiBulkWatch = function (reqRef, startedAt, btn) {
+window._aiBulkWatch = function (reqRef, startedAt, btn, requestId, uid) {
     var done = false;
     var TIMEOUT_MS = 90000;
 
@@ -114,8 +143,8 @@ window._aiBulkWatch = function (reqRef, startedAt, btn) {
     var onVal = function (snap) {
         var v = snap.val();
         if (!v || done) return;
-        // Eski (oldingi) natijani o'qib yubormaslik uchun vaqtni tekshiramiz
-        if (v.time && v.time < startedAt) return;
+        if (uid != null && String(window.currentUser) !== String(uid)) { finish(); return; }
+        if (requestId ? v.request_id !== requestId : v.time !== startedAt) return;
         if (v.status === 'done') {
             finish();
             var added = parseInt(v.added, 10) || 0;
@@ -128,20 +157,24 @@ window._aiBulkWatch = function (reqRef, startedAt, btn) {
             } else {
                 showToast("Hech narsa qo'shilmadi", "warning");
             }
-        } else if (v.status === 'error') {
+        } else if (v.status === 'error' || v.status === 'review_required') {
             finish();
             window._aiBulkShowStage('error', { error: v.error || "Noma'lum xato" });
             showToast("❌ " + (v.error || "Xatolik"), "warning");
         }
     };
 
-    reqRef.on('value', onVal);
-
     var timer = setTimeout(function () {
         if (done) return;
         finish();
         window._aiBulkShowStage('timeout', {});
+        showToast("Import natijasi noma'lum. Qoralamalarni tekshiring; qayta yubormang.", "warning");
     }, TIMEOUT_MS);
+    reqRef.on('value', onVal, function () {
+        if (done) return;
+        finish();
+        window._aiBulkShowStage('error', {error:"Natija o'qilmadi. Qayta yuborishdan oldin qoralamalarni tekshiring."});
+    });
 };
 
 /** Qoralamalar darhol ko'rinishi uchun `products`ni qayta o'qiydi. */
