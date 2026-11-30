@@ -2387,6 +2387,8 @@ function openProduct(id) {
     }
 
 window.searchProducts = () => {
+    // Release any previous result snapshot before recalculating query or filters.
+    window._a1SearchMore = null;
     let qRaw = document.getElementById('searchInput').value.toLowerCase().trim();
     
     const synonyms = {
@@ -2483,6 +2485,7 @@ window.searchProducts = () => {
         }
         // 🔎 5/9: foydalanuvchi tanlagan FILTR + SARALASH'ni qidiruv natijasiga qo'llaymiz
         let filt = (typeof window._sfsApply === 'function') ? window._sfsApply(filtMatched) : filtMatched;
+        filt = filt.filter(x => x && !x.is_draft && catalogRenderId(x.id) !== null);
         // Saralash/filtr panelini natija holatiga moslab ko'rsatamiz (mashina kartasi alohida — sanamaymiz)
         if (typeof window._sfsSyncToolbar === 'function') {
             window._sfsSyncToolbar(true, filtMatched.length, filt.length);
@@ -2496,7 +2499,7 @@ window.searchProducts = () => {
                 r.innerHTML = window._emptyState({ title: "Hech narsa topilmadi", desc: "'" + escHtml(qRaw) + "' bo'yicha tovar yo'q. Boshqa nomdan qidirib ko'ring.", btnText: "Katalogga o'tish", btnAction: "exitSearch();showCatalog()" });
             }
         } else {
-            htmlResult += filt.map(x => {
+            const renderSearchRow = x => {
                 const safeId = catalogRenderId(x && x.id);
                 if (safeId === null || x.is_draft) return '';
                 let np = String(x.name || '').split('·');
@@ -2520,7 +2523,33 @@ window.searchProducts = () => {
                         ${_metaHTML}
                     </div>
                 </div>`;
-            }).join('');
+            };
+            // Keep the first paint bounded, while preserving the complete sorted list.
+            const pageSize = 36;
+            let rendered = Math.min(pageSize, filt.length);
+            const pageLabel = () => "Ko'proq ko'rsatish (" + (filt.length - rendered) + ")";
+            htmlResult += filt.slice(0, rendered).map(renderSearchRow).join('');
+            if (rendered < filt.length) {
+                const catalogAtSearch = productsDB;
+                const more = button => {
+                    if (window._a1SearchMore !== more || !searchActive ||
+                        !button || button.parentNode !== r || r.lastElementChild !== button ||
+                        document.getElementById('searchInput').value.toLowerCase().trim() !== qRaw) return;
+                    if (productsDB !== catalogAtSearch) {
+                        window.searchProducts();
+                        return;
+                    }
+                    const end = Math.min(rendered + pageSize, filt.length);
+                    button.insertAdjacentHTML('beforebegin', filt.slice(rendered, end).map(renderSearchRow).join(''));
+                    rendered = end;
+                    if (rendered >= filt.length) {
+                        window._a1SearchMore = null;
+                        button.remove();
+                    } else button.textContent = pageLabel();
+                };
+                window._a1SearchMore = more;
+                htmlResult += '<button type="button" class="sfs-chip" onclick="if(window._a1SearchMore)window._a1SearchMore(this)">' + pageLabel() + '</button>';
+            }
             r.innerHTML = htmlResult;
         }
     } else { 
@@ -2547,7 +2576,7 @@ window.clearAppCache = () => {
 };
     function clearSearch() { document.getElementById('searchInput').value = ''; searchProducts(); document.getElementById('searchInput').focus(); }
     function applyQuickSearch(t) { document.getElementById('searchInput').value = t; searchProducts(); }
-    function exitSearch() { searchActive = false; document.getElementById('searchInput').value = ''; if (typeof window._sfsSyncToolbar === 'function') window._sfsSyncToolbar(false, 0, 0); document.getElementById('search-results').classList.add('hidden'); document.getElementById('quick-chips').classList.add('hidden'); document.getElementById('clearSearchBtn').classList.remove('show'); document.getElementById('content-area').classList.remove('hidden'); let sC = document.querySelector('.slider-container'); if(sC) sC.style.display = (historyStack[historyStack.length - 1] === 'main-menu') ? 'block' : 'none'; let bn = document.querySelector('.bottom-nav');if(bn) { bn.style.display = ''; } updateBtns(); }
+    function exitSearch() { window._a1SearchMore = null; searchActive = false; document.getElementById('searchInput').value = ''; if (typeof window._sfsSyncToolbar === 'function') window._sfsSyncToolbar(false, 0, 0); document.getElementById('search-results').classList.add('hidden'); document.getElementById('search-results').innerHTML = ''; document.getElementById('quick-chips').classList.add('hidden'); document.getElementById('clearSearchBtn').classList.remove('show'); document.getElementById('content-area').classList.remove('hidden'); let sC = document.querySelector('.slider-container'); if(sC) sC.style.display = (historyStack[historyStack.length - 1] === 'main-menu') ? 'block' : 'none'; let bn = document.querySelector('.bottom-nav');if(bn) { bn.style.display = ''; } updateBtns(); }
 
     function updateCartBadge() { let tot = Object.values(cart).reduce((a,b)=>a+b,0); let b = document.getElementById('nav-badge'); b.innerText = tot; if(tot > 0) { b.classList.add('show'); b.classList.add('idle'); b.classList.remove('pulse'); void b.offsetWidth; b.classList.add('pulse'); } else { b.classList.remove('show'); b.classList.remove('idle'); } }
     function addToCart(id) { cart[id] = (cart[id] || 0) + 1; saveLocalCart(); updateCartBadge(); tg.HapticFeedback.impactOccurred('medium'); showToast('Savatda!'); }
