@@ -3414,6 +3414,7 @@ async def handle_photo_redirect(message: types.Message):
         return
 
     try:
+        baseline, turn = _ensure_ai_session(user_id, lang, _tg_display_name(message.from_user))
         await bot.send_chat_action(chat_id=message.chat.id, action="typing")
         notice = await message.reply(t(lang, "photo_analyzing"))
 
@@ -3487,19 +3488,12 @@ async def handle_photo_redirect(message: types.Message):
             except Exception as e:
                 logging.error(f"Rasm bo'yicha tovar qidirish xatosi: {e}")
 
-        # Rasm natijasini AI suhbat XOTIRASIGA yozamiz. Shu tuzatish tufayli mijoz keyin
-        # "Gazel 2004" desa, AI JORIY mavzuni (rasmda topilgan detal) eslab qoladi va
-        # eski mavzuga (mas. porshen) qaytib, razmer to'qib chiqarmaydi.
-        try:
-            sess = _ensure_ai_session(user_id, lang, _tg_display_name(message.from_user))
-            sess.append({"role": "user", "content": "[Men zapchast rasmini yubordim — buni aniqlab ber]"})
-            sess.append({"role": "assistant", "content": reply})
-            if len(sess) > 17:
-                ai_sessions[user_id] = [sess[0]] + sess[-16:]
-        except Exception as e:
-            logging.error(f"Rasm kontekstini xotiraga yozish xatosi: {e}")
-
+        # Keep the image context only after delivery and only if the original
+        # session has not been reset, evicted or replaced by another turn.
+        turn.append({"role": "user", "content": "[Men zapchast rasmini yubordim — buni aniqlab ber]"})
+        turn.append({"role": "assistant", "content": reply})
         await message.reply(esc(reply) + matches_text, reply_markup=shop_kb, parse_mode="HTML")
+        _commit_ai_turn(user_id, baseline, turn)
     except Exception as e:
         logging.error(f"Rasm tahlili xatosi: {e}")
         await message.reply(t(lang, "photo_vision_failed"), reply_markup=shop_kb)
@@ -3858,30 +3852,27 @@ def _ai_system_prompt(lang, user_id=None, display_name="", owner_greet=False):
 
 
 def _ensure_ai_session(user_id, lang, display_name="", extra="", owner_greet=False):
-    """ai_sessions[user_id] mavjudligini va system promptning YANGI ekanini ta'minlaydi.
-
-    Mavjud suhbat tarixi saqlanadi — faqat birinchi (system) xabar yangilanadi.
-    Shu yordamchi handle_ai_chat va handle_photo_redirect da BIRGA ishlatiladi:
-    shunda rasm tahlili ham, matnli suhbat ham AYNI suhbat xotirasini boyitadi.
-
-    user_id va display_name promptga uzatiladi — shunda AI kim bilan
-    gaplashayotganini biladi (xo'jayin yoki oddiy mijoz).
-    """
-    # `extra` — faqat SHU navbat uchun qo'shimcha kontekst (masalan xo'jayin
-    # uchun jonli biznes ma'lumoti). Suhbat TARIXIGA yozilmaydi: system xabar
-    # har navbatda qaytadan qurilgani uchun keyingi savolda eski (eskirgan)
-    # raqamlar qolib ketmaydi.
+    """Return an isolated turn and its identity fence; never cache a live prompt."""
+    baseline = ai_sessions.get(user_id)
+    if baseline is None:
+        baseline = []
+        ai_sessions[user_id] = baseline
     prompt = _ai_system_prompt(lang, user_id, display_name,
                                owner_greet=owner_greet) + (extra or "")
-    if user_id not in ai_sessions:
-        ai_sessions[user_id] = [{"role": "system", "content": prompt}]
-    else:
-        sess = ai_sessions[user_id]
-        if sess and sess[0].get("role") == "system":
-            sess[0]["content"] = prompt
-        else:
-            sess.insert(0, {"role": "system", "content": prompt})
-    return ai_sessions[user_id]
+    history = [dict(entry) for entry in baseline
+               if isinstance(entry, dict) and entry.get("role") in ("user", "assistant")]
+    return baseline, [{"role": "system", "content": prompt}] + history[-16:]
+
+
+def _commit_ai_turn(user_id, baseline, turn):
+    """Publish only a complete turn against its original, still-current session."""
+    if ai_sessions.get(user_id) is not baseline:
+        return False
+    # Keep only completed conversation messages, not live business prompts.
+    history = [dict(entry) for entry in turn
+               if isinstance(entry, dict) and entry.get("role") in ("user", "assistant")]
+    ai_sessions[user_id] = history[-16:]
+    return True
 
 
 @dp.message(Command("panel", "menu"))
@@ -3979,9 +3970,9 @@ async def handle_ai_chat(message: types.Message, state: FSMContext, text_overrid
 
         # System promptni HAR safar yangilaymiz — shunda til doim to'g'ri bo'ladi
         # (mijoz tilni almashtirsa ham), suhbat tarixi esa saqlanib qoladi.
-        _ensure_ai_session(user_id, lang, _tg_display_name(message.from_user), extra,
-                           owner_greet=owner_greet)
-        ai_sessions[user_id].append({"role": "user", "content": user_text})
+        baseline, turn = _ensure_ai_session(user_id, lang, _tg_display_name(message.from_user), extra,
+                                            owner_greet=owner_greet)
+        turn.append({"role": "user", "content": user_text})
 
         bot_reply = None
         agent_res = None   # agent ishlamasa ham pastda xavfsiz tekshiriladi
@@ -3994,7 +3985,7 @@ async def handle_ai_chat(message: types.Message, state: FSMContext, text_overrid
             # 🎯 Raqam/tovar/buyurtma haqidagi savolda vosita chaqirish MAJBURIY —
             #    model «xotiradan» raqam to'qimasin.
             agent_res = await ai_agent.run_owner_agent(
-                ai_sessions[user_id], user_id,
+                [dict(entry) for entry in turn], user_id,
                 force_tool=_looks_like_business_question(user_text))
             bot_reply = agent_res.text if (agent_res.text or "").strip() else None
             if bot_reply is None:
@@ -4009,12 +4000,12 @@ async def handle_ai_chat(message: types.Message, state: FSMContext, text_overrid
                         fb_extra = _owner_snapshot_block(snap)
                 # `_ensure_ai_session` faqat system xabarni yangilaydi —
                 # suhbat tarixi va hozirgi savol joyida qoladi.
-                _ensure_ai_session(user_id, lang,
-                                   _tg_display_name(message.from_user), fb_extra,
-                                   owner_greet=owner_greet)
+                turn[0]["content"] = _ai_system_prompt(
+                    lang, user_id, _tg_display_name(message.from_user),
+                    owner_greet=owner_greet) + fb_extra
 
         if bot_reply is None:
-            bot_reply = await groq_chat(ai_sessions[user_id], temperature=0.5)
+            bot_reply = await groq_chat(turn, temperature=0.5)
         # Bo'sh matnni ham xato deb hisoblaymiz: Telegram bo'sh xabarni
         # qabul qilmaydi va `message.reply("")` istisno tashlaydi.
         if not (bot_reply or "").strip():
@@ -4025,10 +4016,7 @@ async def handle_ai_chat(message: types.Message, state: FSMContext, text_overrid
         if owner:
             bot_reply = _enforce_owner_address(bot_reply)
 
-        ai_sessions[user_id].append({"role": "assistant", "content": bot_reply})
-        # Suhbatni ko'proq eslab qolsin: system + oxirgi 16 xabar (8 ta almashinuv).
-        if len(ai_sessions[user_id]) > 17:
-            ai_sessions[user_id] = [ai_sessions[user_id][0]] + ai_sessions[user_id][-16:]
+        turn.append({"role": "assistant", "content": bot_reply})
 
         # 🔕 XO'JAYINGA DO'KON TUGMASI YO'Q.
         #    Ilgari shu yerda har AI javobiga «Do'konga marhamat» WebApp
@@ -4041,6 +4029,7 @@ async def handle_ai_chat(message: types.Message, state: FSMContext, text_overrid
         else:
             markup = shop_inline_kb(lang)
         await message.reply(bot_reply, reply_markup=markup)
+        _commit_ai_turn(user_id, baseline, turn)
 
         # ✅ Javob yetib bordi — bugun salomlashildi deb belgilaymiz.
         if owner and owner_greet:
