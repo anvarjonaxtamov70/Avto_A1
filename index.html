@@ -10250,17 +10250,31 @@ window.addEditSizeField = () => {
     container.appendChild(div);
 };
 
+    // Render data is untrusted even when it originates from the admin catalog.
+    function catalogRenderId(value) {
+        if (value == null || String(value).trim() === '') return null;
+        const id = Number(value);
+        return Number.isSafeInteger(id) ? id : null;
+    }
+    function catalogRenderStock(value) {
+        const stock = Number(value);
+        return Number.isSafeInteger(stock) && stock >= 0 ? stock : 0;
+    }
+
     function renderAdminInventory() {
         let c = document.getElementById('admin-inventory-list');
+        if (!c) return;
         c.innerHTML = productsDB.map(p => {
+            const safeId = catalogRenderId(p && p.id);
+            if (safeId === null) return '';
             if (p.product_type === 'razmerli' && p.sizes) {
                 // RAZMERLI TOVARLAR UCHUN OMBOR
                 let sizesHtml = p.sizes.map((s, idx) => `
                     <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.3); padding:8px; border-radius:8px; margin-top:5px;">
-                        <span style="font-size:12px; color:var(--luxury-gold); font-weight:bold;">Razmer: ${s.size}</span>
+                        <span style="font-size:12px; color:var(--luxury-gold); font-weight:bold;">Razmer: ${escHtml(s.size)}</span>
                         <div class="inv-controls">
-                            <input type="number" id="inv-input-${p.id}-${idx}" class="inv-input" value="${s.stock}" style="width:40px; padding:4px; font-size:12px;">
-                            <button class="inv-btn" style="padding:4px 8px; font-size:11px;" onclick="fastSaveSizeStock(${p.id}, ${idx})">Saqlash</button>
+                            <input type="number" id="inv-input-${safeId}-${idx}" class="inv-input" value="${catalogRenderStock(s.stock)}" style="width:40px; padding:4px; font-size:12px;">
+                            <button class="inv-btn" style="padding:4px 8px; font-size:11px;" onclick="fastSaveSizeStock(${safeId}, ${idx})">Saqlash</button>
                         </div>
                     </div>
                 `).join('');
@@ -10268,23 +10282,23 @@ window.addEditSizeField = () => {
                 return `
                 <div class="inventory-item" style="flex-direction:column; align-items:stretch;">
                     <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-                        <div class="inv-info"><h4>${p.name}</h4><p>${p.price.toLocaleString()} so'm</p></div>
+                        <div class="inv-info"><h4>${escHtml(p.name)}</h4><p>${escHtml((p.price ?? 0).toLocaleString())} so'm</p></div>
                         <span style="font-size:10px; background:var(--primary-blue); padding:3px 6px; border-radius:4px; color:white; font-weight:bold;">Razmerli</span>
                     </div>
                     <div style="margin-top:10px; border-top:1px dashed var(--glass-border); padding-top:5px;">${sizesHtml}</div>
                 </div>`;
             } else {
                 // ODDIY TOVARLAR UCHUN OMBOR (Eski holat)
-                let st = p.stock !== undefined ? p.stock : 10;
-                let nameParts = p.name.split('·'); // Nuqta bo'yicha ajratish
-                let mainName = nameParts[0] ? nameParts[0].trim() : p.name;
-                  let carHint = nameParts[1] ? `<span class="car-hint">· ${nameParts[1].trim()}</span>` : '';
+                let st = p.stock !== undefined ? catalogRenderStock(p.stock) : 10;
+                let nameParts = String(p.name || '').split('·'); // Nuqta bo'yicha ajratish
+                let mainName = escHtml(nameParts[0] ? nameParts[0].trim() : p.name);
+                  let carHint = nameParts[1] ? `<span class="car-hint">· ${escHtml(nameParts[1].trim())}</span>` : '';
                 return `
                 <div class="inventory-item">
-                    <div class="inv-info"><h4>${mainName}${carHint}</h4><p>${p.price.toLocaleString()} so'm</p></div>
+                    <div class="inv-info"><h4>${mainName}${carHint}</h4><p>${escHtml((p.price ?? 0).toLocaleString())} so'm</p></div>
                     <div class="inv-controls">
-                        <input type="number" id="inv-input-${p.id}" class="inv-input" value="${st}">
-                        <button class="inv-btn" onclick="fastSaveStock(${p.id})">Saqlash</button>
+                        <input type="number" id="inv-input-${safeId}" class="inv-input" value="${st}">
+                        <button class="inv-btn" onclick="fastSaveStock(${safeId})">Saqlash</button>
                     </div>
                 </div>`;
             }
@@ -10694,11 +10708,21 @@ function cardHTML(p) {
     </div>`; 
 }
 
+let _productModalGeneration = 0;
 function openProduct(id) {
-    let p = productsDB.find(x => x.id == id); if(!p) return;
+    const safeId = catalogRenderId(id);
+    if (safeId === null) return;
+    let p = productsDB.find(x => x && catalogRenderId(x.id) === safeId); if(!p) return;
+    const generation = ++_productModalGeneration;
+    const closeAfterFlight = () => setTimeout(() => {
+        if (generation === _productModalGeneration && activeModal === 'productModal') {
+            ++_productModalGeneration;
+            closeModal();
+        }
+    }, 600);
 
     let imgs = [];
-    if (p.images && p.images.length > 0) { imgs = p.images; } else if (p.img) { imgs = [p.img]; }
+    if (Array.isArray(p.images) && p.images.length > 0) { imgs = p.images; } else if (p.img) { imgs = [p.img]; }
 
     let sliderWrapper = document.getElementById('pm-slider-wrapper');
     let dotsWrapper = document.getElementById('pm-slider-dots');
@@ -10706,7 +10730,7 @@ function openProduct(id) {
     if (imgs.length > 0) {
         // ⚪ ASLIY ORIGINAL OQ FON (XATOSIZ YUKLASH) — optimallashtirilgan thumbnail (w=820)
         sliderWrapper.innerHTML = imgs.map(src => `
-            <img src="${_thumb(src, 820)}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:contain; padding:25px; box-sizing:border-box; display:block;" data-full="${(src||'').replace(/"/g,'&quot;')}" onerror="window._imgFallback(this)">
+            <img src="${escHtml(_thumb(src, 820))}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:contain; padding:25px; box-sizing:border-box; display:block;" data-full="${escHtml(src)}" onerror="window._imgFallback(this)">
          `).join('');
          dotsWrapper.innerHTML = imgs.length > 1 ? imgs.map((_, i) => `<div class="pm-dot ${i===0?'active':''}"></div>`).join('') : '';
     } else {
@@ -10751,7 +10775,7 @@ function openProduct(id) {
             var box = document.createElement('div');
             box.id = 'pm-flash-cd';
             box.className = 'pm-flash-cd';
-            box.innerHTML = '🔥 Flash chegirma tugashiga: <span class="flash-cd" data-until="' + p.flashUntil + '"></span>';
+            box.innerHTML = '🔥 Flash chegirma tugashiga: <span class="flash-cd" data-until="'  + escHtml(p.flashUntil) + '"></span>';
             var stickyBar = host.closest('.pm-sticky-bar');
             if (stickyBar) stickyBar.appendChild(box);
             else if (host.parentNode) host.parentNode.insertBefore(box, host.nextSibling);
@@ -10764,14 +10788,14 @@ function openProduct(id) {
     // RAZMERLI TOVAR
     if (p.product_type === 'razmerli' && p.sizes && p.sizes.length > 0) {
         window.currentSelectedCar = p.sizes[0].size; 
-        window.currentSelectedStock = p.sizes[0].stock;
+        window.currentSelectedStock = catalogRenderStock(p.sizes[0].stock);
         
         let sizesHtml = `
         <div style="margin-top: 15px;">
             <p style="font-size: 12px; font-weight: bold; color: var(--text-muted); margin-bottom: 8px;">Razmerni tanlang:</p>
             <div style="display:flex; gap:8px; flex-wrap:wrap;" id="pm-size-options">
                 ${p.sizes.map((s, i) => `
-                    <button onclick="selectSizeModel(this, ${s.stock})" data-size="${s.size}" style="background: ${i===0 ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255,255,255,0.05)'}; color: ${i===0 ? 'var(--luxury-gold)' : 'white'}; border: 1px solid ${i===0 ? 'var(--luxury-gold)' : 'var(--glass-border)'}; padding: 8px 15px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.2s;" class="pm-size-btn ${i===0 ? 'selected' : ''}">${s.size}</button>
+                    <button onclick="selectSizeModel(this, ${catalogRenderStock(s.stock)})" data-size="${escHtml(s.size)}" style="background: ${i===0 ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255,255,255,0.05)'}; color: ${i===0 ? 'var(--luxury-gold)' : 'white'}; border: 1px solid ${i===0 ? 'var(--luxury-gold)' : 'var(--glass-border)'}; padding: 8px 15px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.2s;" class="pm-size-btn ${i===0 ? 'selected' : ''}">${escHtml(s.size)}</button>
                 `).join('')}
             </div>
         </div>`;
@@ -10792,12 +10816,12 @@ function openProduct(id) {
                 addToCartWithOptions(finalCartId);
                 // 🚀 TOVAR OYNASIDAN SAVATGA UCHISH
                 if(e) flyToCartAnimation(e, imgs[0]);
-                setTimeout(() => closeModal(), 600); // Parvoz tugaguncha oynani kutib turish
+                closeAfterFlight(); // Parvoz tugaguncha oynani kutib turish
             }
         };
     } else {
         // ODDIY TOVAR
-        let st = p.stock !== undefined ? p.stock : 10;
+        let st = p.stock !== undefined ? catalogRenderStock(p.stock) : 10;
         let stockText = (currentUser === ADMIN_ID) ? `✅ Sotuvda bor: ${st} ta` : `✅ Sotuvda bor`;
         let stockHtml = st <= 0 
             ? `<span style="color:#ff453a; font-weight:bold;">❌ Sotuvda qolmagan</span>`
@@ -10823,7 +10847,7 @@ function openProduct(id) {
                 <p style="font-size: 12px; font-weight: bold; color: var(--text-muted); margin-bottom: 8px;">Qaysi mashina uchun?</p>
                 <div style="display:flex; gap:8px; flex-wrap:wrap;" id="pm-car-options">
                     ${carsArr.map((m, i) => `
-                        <button onclick="selectCarModel(this)" data-car="${m}" style="background: ${i===0 ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255,255,255,0.05)'}; color: ${i===0 ? 'var(--luxury-gold)' : 'white'}; border: 1px solid ${i===0 ? 'var(--luxury-gold)' : 'var(--glass-border)'}; padding: 8px 15px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.2s;" class="pm-car-btn ${i===0 ? 'selected' : ''}">${m}</button>
+                        <button onclick="selectCarModel(this)" data-car="${escHtml(m)}" style="background: ${i===0 ? 'rgba(212, 175, 55, 0.2)' : 'rgba(255,255,255,0.05)'}; color: ${i===0 ? 'var(--luxury-gold)' : 'white'}; border: 1px solid ${i===0 ? 'var(--luxury-gold)' : 'var(--glass-border)'}; padding: 8px 15px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.2s;" class="pm-car-btn ${i===0 ? 'selected' : ''}">${escHtml(m)}</button>
                     `).join('')}
                 </div>
             </div>`;
@@ -10844,7 +10868,7 @@ function openProduct(id) {
                     addToCartWithOptions(finalCartId); 
                     // 🚀 TOVAR OYNASIDAN SAVATGA UCHISH
                     if(e) flyToCartAnimation(e, imgs[0]);
-                    setTimeout(() => closeModal(), 600); // Parvoz tugaguncha oynani kutib turish
+                    closeAfterFlight(); // Parvoz tugaguncha oynani kutib turish
                 }
             };
         }
@@ -10853,15 +10877,15 @@ function openProduct(id) {
     buyB.setAttribute('data-id', id);
     loadProductReviews(id);
     let edB = document.getElementById('pm-edit-btn'); if (typeof window.isAdmin === 'function' ? window.isAdmin() : ADMIN_IDS.includes(currentUser)) { edB.style.display = 'flex'; edB.onclick = (e) => openEditModal(e); } else { edB.style.display = 'none'; }
-    let sC = document.getElementById('pm-similar-items'); let pC = p.categories ? p.categories[0] : p.category; let sP = productsDB.filter(x => x.id !== p.id && (x.category === pC || (x.categories && x.categories.includes(pC))) ).slice(0, 6);
-    if(sP.length > 0) { document.getElementById('similar-title').style.display = 'block'; sC.innerHTML = sP.map(x => `<div class="similar-card" onclick="openProduct(${x.id})"><div class="img-wrap"><img src="${_thumb(x.img, 200)}" loading="lazy" decoding="async" data-full="${(x.img||'').replace(/"/g,'&quot;')}" onload="this.style.opacity=1" onerror="window._imgFallback(this)"></div><h4>${escHtml(x.name)}</h4><div class="price">${x.price.toLocaleString()} so'm</div></div>`).join(''); } else { document.getElementById('similar-title').style.display = 'none'; sC.innerHTML = ''; }
+    let sC = document.getElementById('pm-similar-items'); let pC = p.categories ? p.categories[0] : p.category; let sP = productsDB.filter(x => x && !x.is_draft && catalogRenderId(x.id) !== null && catalogRenderId(x.id) !== safeId && (x.category === pC || (x.categories && x.categories.includes(pC))) ).slice(0, 6);
+    if(sP.length > 0) { document.getElementById('similar-title').style.display = 'block'; sC.innerHTML = sP.map(x => `<div class="similar-card" onclick="openProduct(${catalogRenderId(x.id)})"><div class="img-wrap"><img src="${escHtml(_thumb(x.img, 200))}" loading="lazy" decoding="async" data-full="${escHtml(x.img)}" onload="this.style.opacity=1" onerror="window._imgFallback(this)"></div><h4>${escHtml(x.name)}</h4><div class="price">${escHtml((x.price ?? 0).toLocaleString())} so'm</div></div>`).join(''); } else { document.getElementById('similar-title').style.display = 'none'; sC.innerHTML = ''; }
     // 🆕 Compare tugmasi + Notify me (tugaganda)
     let extra = document.getElementById('pm-extra-actions');
     if (extra) {
         let extraStockTotal = (p.stock !== undefined ? p.stock : ((p.sizes||[]).reduce((s,x)=>s+(x.stock||0),0)));
-        let notifyHtml = (extraStockTotal <= 0) ? `<button class="btn-notify" onclick="notifyMeForProduct(${p.id})">🔔 Sotuvga kirsa xabar bering</button>` : '';
+        let notifyHtml = (extraStockTotal <= 0) ? `<button class="btn-notify" onclick="notifyMeForProduct(${safeId})">🔔 Sotuvga kirsa xabar bering</button>` : '';
         let inCmp = (window.compareList||[]).includes(String(p.id));
-        let cmpHtml = `<button class="btn-compare ${inCmp?'active':''}" data-id="${p.id}" onclick="toggleCompare(${p.id}, event)" style="width:100%; margin-bottom:8px;">⚖️ ${inCmp?'Taqqoslashdan chiqarish':'Taqqoslashga qoʻshish (2 ta belgilang)'}</button>`;
+        let cmpHtml = `<button class="btn-compare ${inCmp?'active':''}" data-id="${safeId}" onclick="toggleCompare(${safeId}, event)" style="width:100%; margin-bottom:8px;">⚖️ ${inCmp?'Taqqoslashdan chiqarish':'Taqqoslashga qoʻshish (2 ta belgilang)'}</button>`;
         extra.innerHTML = cmpHtml + notifyHtml;
     }
     let mod = document.getElementById('productModal'); mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
@@ -10921,7 +10945,7 @@ window.searchProducts = () => {
         "sobol": { name: "GAZ Sobol", id: "sobol-parts", img: "https://i.postimg.cc/VLj18zjV/orig-(4).png" }
     };
     
-    let q = synonyms[qRaw] || qRaw; 
+    let q = Object.prototype.hasOwnProperty.call(synonyms, qRaw) ? synonyms[qRaw] : qRaw; 
     let r = document.getElementById('search-results'); 
     let c = document.getElementById('content-area'); 
     let cb = document.getElementById('clearSearchBtn'); 
@@ -10989,30 +11013,32 @@ window.searchProducts = () => {
         if (filt.length === 0 && htmlResult === '') {
             // Sabab: umuman moslik yo'qmi yoki faqat filtr hammasini kesib tashladimi?
             if (filtMatched.length > 0 && typeof window._sfsHasActiveFilters === 'function' && window._sfsHasActiveFilters()) {
-                r.innerHTML = window._emptyState({ title: "Filtrga mos tovar yo'q", desc: "'" + qRaw + "' bo'yicha " + filtMatched.length + " ta tovar bor, lekin tanlangan filtrlarga mos kelmadi.", btnText: "Filtrlarni tozalash", btnAction: "window._sfsReset()" });
+                r.innerHTML = window._emptyState({ title: "Filtrga mos tovar yo'q", desc: "'" + escHtml(qRaw) + "' bo'yicha " + filtMatched.length + " ta tovar bor, lekin tanlangan filtrlarga mos kelmadi.", btnText: "Filtrlarni tozalash", btnAction: "window._sfsReset()" });
             } else {
-                r.innerHTML = window._emptyState({ title: "Hech narsa topilmadi", desc: "'" + qRaw + "' bo'yicha tovar yo'q. Boshqa nomdan qidirib ko'ring.", btnText: "Katalogga o'tish", btnAction: "exitSearch();showCatalog()" });
+                r.innerHTML = window._emptyState({ title: "Hech narsa topilmadi", desc: "'" + escHtml(qRaw) + "' bo'yicha tovar yo'q. Boshqa nomdan qidirib ko'ring.", btnText: "Katalogga o'tish", btnAction: "exitSearch();showCatalog()" });
             }
         } else {
             htmlResult += filt.map(x => {
-                let np = x.name.split('·');
+                const safeId = catalogRenderId(x && x.id);
+                if (safeId === null || x.is_draft) return '';
+                let np = String(x.name || '').split('·');
                 let mn = np[0] ? np[0].trim() : x.name;
                 // Reyting / chegirma meta (mavjud bo'lsa) — natija qatorini boyitadi (regressiyasiz)
                 let _ri = (window.productRatings && window.productRatings[x.id]) ? window.productRatings[x.id] : null;
                 let _rv = _ri ? _ri.avg : parseFloat(x.rating);
                 let _rc = _ri ? _ri.count : x.ratingCount;
                 let _metaBits = '';
-                if (_rv && _rv > 0) _metaBits += `<span class="sr-rating">${(typeof icon==='function'?icon('star'):'★')} ${Math.round(_rv*10)/10}${_rc?` <i>(${_rc})</i>`:''}</span>`;
+                if (_rv && _rv > 0) _metaBits += `<span class="sr-rating">${(typeof icon==='function'?icon('star'):'★')} ${Math.round(_rv*10)/10}${_rc?` <i>(${escHtml(_rc)})</i>`:''}</span>`;
                 if (x.oldPrice && Number(x.oldPrice) > Number(x.price)) {
                     let _pct = Math.round((1 - Number(x.price)/Number(x.oldPrice)) * 100);
                     if (_pct > 0) _metaBits += `<span class="sr-disc">-${_pct}%</span>`;
                 }
                 let _metaHTML = _metaBits ? `<div class="sr-meta">${_metaBits}</div>` : '';
-                return `<div class="search-item" onclick="openProduct(${x.id})">
-                    <img src="${_thumb(x.img, 120)}" loading="lazy" decoding="async" data-full="${(x.img||'').replace(/"/g,'&quot;')}" onload="this.style.opacity=1" onerror="window._imgFallback(this)">
+                return `<div class="search-item" onclick="openProduct(${safeId})">
+                    <img src="${escHtml(_thumb(x.img, 120))}" loading="lazy" decoding="async" data-full="${escHtml(x.img)}" onload="this.style.opacity=1" onerror="window._imgFallback(this)">
                     <div class="search-info">
-                        <h4>${mn}</h4>
-                        <p class="price">${x.price.toLocaleString()} so'm</p>
+                        <h4>${escHtml(mn)}</h4>
+                        <p class="price">${escHtml((x.price ?? 0).toLocaleString())} so'm</p>
                         ${_metaHTML}
                     </div>
                 </div>`;
