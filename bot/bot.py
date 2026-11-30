@@ -1631,6 +1631,8 @@ def parse_excel_file(file_path, usd_rate, markup_pct, next_id, partiya_nomi, cur
         car_col = _pick_col(cols, _COL_CAR, exclude=(name_col, price_col, stock_col, code_col))
 
         factor = (usd_rate if currency == "usd" else 1.0) * (1 + markup_pct / 100)
+        if not math.isfinite(factor) or factor <= 0:
+            return {"success": False, "error": "Invalid price factor"}
         new_products, skipped = [], 0
         for _, row in df.iterrows():
             name = str(row[name_col]).strip()
@@ -1640,11 +1642,18 @@ def parse_excel_file(file_path, usd_rate, markup_pct, next_id, partiya_nomi, cur
             if not price_in or price_in <= 0:
                 skipped += 1
                 continue
-            final_price = int(math.ceil((price_in * factor) / 1000) * 1000)
+            raw_price = price_in * factor
+            if not math.isfinite(raw_price) or not 0 < raw_price <= 500000000:
+                skipped += 1
+                continue
+            final_price = int(math.ceil(raw_price / 1000) * 1000)
             stock = 10
             if stock_col is not None:
                 sv = _parse_num(row[stock_col])
-                if sv is not None and sv >= 0:
+                if sv is not None:
+                    if not math.isfinite(sv) or not 0 <= sv <= 1000000 or sv != int(sv):
+                        skipped += 1
+                        continue
                     stock = int(sv)
             car_model = str(row[car_col]).strip() if car_col is not None else ""
             if not car_model or car_model.lower() == "nan":
@@ -1976,13 +1985,8 @@ async def _run_import(message, state, markup_pct):
         # Aks holda AI bulk import bilan ayni vaqtda ishlaganda bir xil ID
         # berilishi yoki yozuvlar bir-birini o'chirib yuborishi mumkin (#15).
         async with products_lock:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(fb_url("products")) as resp:
-                    raw_products = await resp.json()
-                    next_id, next_index = product_offsets(raw_products)
-
             result = await asyncio.to_thread(
-                parse_excel_file, file_path, usd_rate, markup_pct, next_id, partiya_nomi, currency
+                parse_excel_file, file_path, usd_rate, markup_pct, 1, partiya_nomi, currency
             )
 
             if not result["success"]:
@@ -1994,10 +1998,9 @@ async def _run_import(message, state, markup_pct):
 
             new_products = result["new_products"]
             if new_products:
-                # Butun massivni qayta yozmaymiz — har bir yangi mahsulot bo'sh
-                # slotga ETag (if-match) bilan ATOMIK qo'shiladi (#3).
+                # Bitta catalog ETag bilan butun partiya atomik qo'shiladi.
                 async with aiohttp.ClientSession() as session:
-                    ok = await firebase_append_products(session, new_products, next_index)
+                    ok = await firebase_append_products(session, new_products)
                 if not ok:
                     await msg.edit_text("Mahsulotlar bazaga yozilmadi (Firebase xatosi). Qayta urinib ko'ring.")
                     return
@@ -2293,84 +2296,12 @@ async def firebase_query_status(path, params):
 
 
 # =====================================================================
-# PRODUCTS GA QO'SHISH (xavfsiz APPEND — butun massivni qayta yozmaydi)
-#   - Eski kod butun `products` massivini PUT qilardi. Agar admin ayni
-#     paytda Mini App'dan biror mahsulotni tahrirlasa/o'chirsa, bot eski
-#     nusxani yozib, admin o'zgarishini O'CHIRIB yuborardi (#race).
-#   - Endi faqat YANGI indekslar PATCH qilinadi — mavjud mahsulotlarga
-#     (boshqa indekslarga) tegilmaydi, shu sababli admin o'zgarishlari
-#     ustidan yozilmaydi.
+# PRODUCTS GA QO'SHISH — catalog ETag bilan atomik partiya
 # =====================================================================
-def product_offsets(raw):
-    """RTDB'dan o'qilgan `products` (dict/list/None) dan (keyingi_id, keyingi_indeks)."""
-    if isinstance(raw, list):
-        items = [p for p in raw if isinstance(p, dict)]
-        next_index = len(raw)
-    elif isinstance(raw, dict):
-        items = [v for v in raw.values() if isinstance(v, dict)]
-        nums = [int(k) for k in raw.keys() if str(k).isdigit()]
-        next_index = (max(nums) + 1) if nums else len(raw)
-    else:
-        items, next_index = [], 0
-    next_id = max([p.get("id", 0) for p in items], default=0) + 1
-    return next_id, next_index
-
-
-async def _slot_etag_and_value(session, idx):
-    """products/<idx> slotining ETag va joriy qiymatini qaytaradi."""
-    async with session.get(fb_url(f"products/{idx}"),
-                           headers={"X-Firebase-ETag": "true"}) as r:
-        etag = r.headers.get("ETag")
-        value = await r.json()
-    return etag, value
-
-
-async def firebase_append_products(session, new_products, start_index, max_probe=64):
-    """Yangi mahsulotlarni massivga XAVFSIZ (atomik) append qiladi.
-
-    Har bir mahsulot uchun bo'sh slot topiladi va u ETag (if-match) bilan
-    ATOMIK egallanadi. Agar admin/boshqa manba ayni paytda o'sha slotni egallasa
-    (slot bo'sh emas yoki 412 Precondition Failed), keyingi slotga o'tiladi.
-    Shu sababli mavjud mahsulotlar HECH QACHON ustidan yozilmaydi (#3).
-
-    Hammasi yozilsa True, qattiq xatoda False.
-    """
-    if not new_products:
-        return True
-    idx = start_index
-    for p in new_products:
-        placed = False
-        probes = 0
-        while probes < max_probe:
-            probes += 1
-            try:
-                etag, value = await _slot_etag_and_value(session, idx)
-            except Exception as e:
-                logging.error(f"products[{idx}] ETag o'qish xatosi: {e}")
-                return False
-            if value is not None:
-                idx += 1  # slot band — ustidan YOZMAYMIZ, keyingisiga o'tamiz
-                continue
-            headers = {"if-match": etag} if etag else {}
-            try:
-                async with session.put(fb_url(f"products/{idx}"), json=p,
-                                       headers=headers, timeout=30) as pr:
-                    if pr.status == 200:
-                        placed = True
-                        idx += 1
-                        break
-                    if pr.status == 412:  # poyga: slotni boshqasi egalladi
-                        idx += 1
-                        continue
-                    logging.error(f"products[{idx}] yozilmadi (status={pr.status})")
-                    return False
-            except Exception as e:
-                logging.error(f"products[{idx}] PUT xatosi: {e}")
-                return False
-        if not placed:
-            logging.error("products append: bo'sh slot topilmadi (max_probe tugadi)")
-            return False
-    return True
+async def firebase_append_products(session, new_products, start_index=None, max_probe=8):
+    """Assign IDs against the latest catalog and commit the entire batch conditionally."""
+    from product_import_atomic import append_products_atomic
+    return await append_products_atomic(session, fb_url, new_products, max_attempts=max_probe)
 
 
 # =====================================================================
