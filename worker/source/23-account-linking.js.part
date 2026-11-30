@@ -155,18 +155,30 @@ async function readRedirect(uid, env) {
   const key = String(uid || "");
   const now = Date.now();
   const hit = redirectCache.get(key);
-  if (hit && hit.exp > now) return hit.v;
-  let to = "";
+  if (hit && hit.v && hit.exp > now) return hit.v;
+  let rec, merge;
   try {
     const ctx = getDbContext(env);
     const token = await getAccessToken(env);
-    const rec = await rtdbGet(ctx.dbUrl, "uid_redirect/" + key, token);
-    to = rec && typeof rec === "object" && isTgUid(rec.to) ? String(rec.to) : "";
+    [rec, merge] = await Promise.all([
+      rtdbGet(ctx.dbUrl, "uid_redirect/" + key, token),
+      rtdbGet(ctx.dbUrl, "account_merges/" + key, token),
+    ]);
   } catch (_) {
-    return "";   // fail-open: baza vaqtincha javob bermasa hammani to'xtatmaymiz
+    throw httpError(503, "hisob holatini tekshirib bo'lmadi", { retryable: true });
   }
-  if (redirectCache.size > 5000) redirectCache.clear();
-  redirectCache.set(key, { v: to, exp: now + 30 * 1000 });
+  if (rec && (!rec.to || !isTgUid(rec.to))) {
+    throw httpError(503, "hisob yo'naltirishi noto'g'ri", { retryable: true });
+  }
+  const to = rec ? String(rec.to) : "";
+  if (!to && merge && merge.state === "processing") {
+    throw httpError(409, "hisob birlashtirilmoqda", { retryable: true });
+  }
+  // Never cache a negative lookup: another isolate can start a merge at any time.
+  if (to) {
+    if (redirectCache.size > 5000) redirectCache.clear();
+    redirectCache.set(key, { v: to, exp: now + 30 * 1000 });
+  }
   return to;
 }
 
@@ -217,11 +229,11 @@ async function handleSession(request, env) {
     const email = String(claims.email || "").toLowerCase();
     const m = email.match(/^(\d{9,15})@tel\.avtoa1\.app$/);
     const digits = m ? phoneDigits(m[1]) : "";
-    const [redirect, pw] = await Promise.all([
-      rtdbGet(ctx.dbUrl, "uid_redirect/" + uid, token),
+    const [to, pw] = await Promise.all([
+      readRedirect(uid, env),
       digits ? rtdbGet(ctx.dbUrl, "phone_pw/" + digits, token) : Promise.resolve(null),
     ]);
-    const to = redirect && typeof redirect === "object" && isTgUid(redirect.to) ? String(redirect.to) : "";
+    if (!to) await assertNotBlocked(uid, env);
     // Parolli hisob indeksi: Telegram'dagi mijoz raqamini tasdiqlaganda
     // «ilovada ham hisobingiz bor — birlashtiraymi?» deyish uchun.
     if (digits && !to && !(pw && pw.uid === uid)) {

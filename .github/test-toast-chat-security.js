@@ -48,4 +48,7 @@ assert.match(msg.sender['.validate'], /newData\.val\(\) === 'mijoz'/);
 assert.match(msg['.write'], /!data\.exists\(\)/);
 assert.match(msg.text['.validate'], /isString\(\)/);
 assert.match(msg.time['.validate'], /isNumber\(\)/);
+assert.equal(msg.$other['.validate'],false,'unknown chat message fields must be rejected');
+assert.match(msg['.write'], /root\.child\('account_merges'\)/);
+assert.match(msg['.write'], /root\.child\('uid_redirect'\)/);
 console.log('Toast text rendering and required chat fields: OK');

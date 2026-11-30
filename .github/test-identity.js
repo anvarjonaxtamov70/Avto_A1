@@ -130,9 +130,9 @@ function decodeCustomToken(t) {
 //  SOXTA fetch
 // ---------------------------------------------------------------------
 const DB_URL = 'https://test-rtdb.example';
-let db, tgCalls, tgFail, msgSeq, fetchCount = 0;
+let db, tgCalls, tgFail, dbFail, msgSeq, fetchCount = 0;
 const authDeletes = [];
-function resetWorld(data) { db = new FakeDB(data); tgCalls = []; tgFail = null; msgSeq = 1000; }
+function resetWorld(data) { db = new FakeDB(data); tgCalls = []; tgFail = null; dbFail = null; msgSeq = 1000; }
 function jsonResponse(obj, status, headers) {
   return new Response(JSON.stringify(obj), { status: status || 200, headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}) });
 }
@@ -164,6 +164,8 @@ globalThis.fetch = async (input, init) => {
     const p = decodeURIComponent(u.pathname.replace(/\.json$/, ''));
     const h = new Headers(opts.headers || {});
     if (h.get('Authorization') !== 'Bearer test-access-token') return jsonResponse({ error: 'auth' }, 401);
+    const injected = dbFail && dbFail(method,p);
+    if (injected) return jsonResponse({error:'injected'},injected);
     if (method === 'GET') {
       const headers = {};
       if (h.get('X-Firebase-ETag') === 'true') headers.ETag = db.etag(p);
@@ -678,6 +680,48 @@ async function main() {
   r = await call('/account-delete', { initData: initDataFor('777000666', 'Blok'), confirm: 'DELETE' });
   ok(r.status === 200 && db.read('blocked_users/777000666') === true, 'bloklangan mijoz ham ma\'lumotini o\'chira oladi (blok qoladi)');
 
+  // ===== Account security and deletion recovery regressions =====
+  resetWorld(baseData());
+  const secureUid='SecureLegacyUid0000000000000001';
+  db.set('users/'+secureUid+'/profile',{name:'Legacy'});
+  db.set('blocked_users/'+secureUid,true);
+  r=await call('/session',{idToken:idTokenFor(secureUid)});
+  eq(r.status,403,'blocked nonnumeric UID cannot obtain legacy session');
+  r=await call('/story-reply',{idToken:idTokenFor(secureUid),sid:'reklama__k1',x:'Blocked'});
+  eq(r.status,403,'blocked nonnumeric UID cannot use protected API');
+
+  const migrationUid='MigrationLegacy0000000000000001';
+  db.set('users/'+migrationUid+'/profile',{name:'Legacy'});
+  r=await call('/session',{idToken:idTokenFor(migrationUid)});
+  eq(r.status,200,'ordinary legacy session still works');
+  dbFail=(method,key)=>method==='GET' && key==='/uid_redirect/'+migrationUid?503:null;
+  r=await call('/story-reply',{idToken:idTokenFor(migrationUid),sid:'reklama__k1',x:'Fail'});
+  eq(r.status,503,'redirect lookup failure rejects protected operation');
+  dbFail=null;
+  db.set('account_merges/'+migrationUid,{to:TG,state:'processing',leaseUntil:Date.now()+60000});
+  r=await call('/session',{idToken:idTokenFor(migrationUid)});
+  eq(r.status,409,'negative redirect lookup not cached during merge');
+  r=await call('/story-reply',{idToken:idTokenFor(migrationUid),sid:'reklama__k1',x:'During merge'});
+  eq(r.status,409,'source account cannot write through protected API while migrating');
+  r=await call('/account-delete',{idToken:idTokenFor(migrationUid),confirm:'DELETE'});
+  eq(r.status,409,'source account cannot delete ledger during migration');
+  ok(db.read('users/'+migrationUid),'rejected deletion preserves source profile');
+
+  const deleteUid='777000999';
+  db.set('users/'+deleteUid+'/profile',{name:'Pending'});
+  db.set('loyalty_accounts/'+deleteUid,{earned:1000,spent:0});
+  db.set('order_attempts/'+deleteUid+'/partial',{state:'processing',leaseUntil:0});
+  r=await call('/account-delete',{initData:initDataFor(deleteUid),confirm:'DELETE'});
+  eq(r.status,409,'expired partial order prevents ledger deletion');
+  eq(db.read('loyalty_accounts/'+deleteUid+'/earned'),1000,'partial order ledger preserved');
+  db.set('order_attempts/'+deleteUid+'/partial',null);
+  db.set('order_state/'+deleteUid+'_terminal',{current:'yetkazildi',pending:{target:'bekor_qilingan'}});
+  r=await call('/account-delete',{initData:initDataFor(deleteUid),confirm:'DELETE'});
+  eq(r.status,409,'pending terminal transition prevents ledger deletion');
+  db.set('order_state/'+deleteUid+'_terminal',null);
+  r=await call('/account-delete',{initData:initDataFor(deleteUid),confirm:'DELETE'});
+  eq(r.status,200,'account deletion resumes after pending operations finish');
+
   // ===== 9) Firebase qoidalari (statik; emulator sinovi PR tavsifida) =====
   console.log('▶ 9) database.rules.json');
   const rules = JSON.parse(fs.readFileSync(path.join(ROOT, 'database.rules.json'), 'utf8').replace(/^\s*\/\/.*$/gm, '')).rules;
@@ -687,6 +731,10 @@ async function main() {
   const uidRules = rules.users.$uid;
   ok(!uidRules.verify && !uidRules['.write'], 'users/$uid/verify ga mijoz yoza olmaydi (grant yo\'q)');
   ok(/data\.val\(\)/.test(uidRules.profile.vip.manual['.validate']), 'profile/vip/manual: mijoz o\'zini VIP qila olmaydi');
+  ok(uidRules.profile['.write'].includes("newData.child('vip').child('manual').val() === data.child('vip').child('manual').val()"),'profile write preserves manual VIP even on deletion');
+  for(const node of ['profile','cart','wishlist','addresses','my_car','story_seen']) {
+    ok(uidRules[node]['.write'].includes("root.child('uid_redirect')") && uidRules[node]['.write'].includes("root.child('account_merges')"),node+': migrated account writes gated');
+  }
 
   try { fs.unlinkSync(tmp); } catch (_) {}
   console.log('\n' + passed + ' ta tekshiruv o\'tdi, ' + failed + ' ta xato');

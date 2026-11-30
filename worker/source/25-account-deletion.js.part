@@ -75,7 +75,7 @@ async function optionalQuery(ctx, token, path, params) {
 
 async function deleteAccountData(ctx, token, env, uid, emailDigits) {
   const now = Date.now();
-  const [userRaw, ordersRaw, viewsShallow, repliesShallow, reviewsShallow, notifyShallow, redirectsRaw, replyIdxRaw] =
+  const [userRaw, ordersRaw, viewsShallow, repliesShallow, reviewsShallow, notifyShallow, redirectsRaw, replyIdxRaw, attemptsRaw, statesRaw, merge] =
     await Promise.all([
       rtdbGet(ctx.dbUrl, "users/" + uid, token),
       rtdbQuery(ctx.dbUrl, "orders", { orderBy: '"uid"', equalTo: JSON.stringify(uid) }, token),
@@ -85,7 +85,17 @@ async function deleteAccountData(ctx, token, env, uid, emailDigits) {
       rtdbQuery(ctx.dbUrl, "notify_requests", { shallow: "true" }, token),
       optionalQuery(ctx, token, "uid_redirect", { orderBy: '"to"', equalTo: JSON.stringify(uid) }),
       optionalQuery(ctx, token, "story_reply_index", { orderBy: '"uid"', equalTo: JSON.stringify(uid) }),
+      rtdbGet(ctx.dbUrl, "order_attempts/" + uid, token),
+      rtdbQuery(ctx.dbUrl, "order_state", keyRange(uid + "_"), token),
+      rtdbGet(ctx.dbUrl, "account_merges/" + uid, token),
     ]);
+  // A terminal canonical status can precede completion of financial side effects.
+  // Do not delete a ledger while a partial order or migration still needs it.
+  if ((merge && merge.state === "processing") ||
+      toEntries(attemptsRaw).some(e => e.val.state === "processing") ||
+      toEntries(statesRaw).some(e => e.key.startsWith(uid + "_") && e.val.pending)) {
+    throw httpError(409, "yakunlanmagan operatsiya bor — qayta urinib ko'ring", { retryable: true });
+  }
   const orders = toEntries(ordersRaw).filter((e) => String(e.val.uid) === uid && e.key === uid + "_" + String(e.val.id));
   const active = orders.filter((e) => ACTIVE_ORDER_STATUSES.includes(String(e.val.status || "kutilmoqda")));
   if (active.length) {

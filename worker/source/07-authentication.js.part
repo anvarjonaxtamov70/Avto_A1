@@ -149,12 +149,12 @@ async function authenticateBody(body, env) {
 // ===================== ⛔ Bloklangan foydalanuvchilar =====================
 // Admin mini app'da mijozni bloklasa `blocked_users/{uid}` yoziladi. Shu yerda
 // har bir himoyalangan so'rov (buyurtma, xabar, ro'yxatdan o'tish...) rad etiladi.
-// 30 soniyalik kesh — har so'rovda bazaga bormaslik uchun. Baza vaqtincha
-// javob bermasa "fail-open": hamma mijozni to'xtatib qo'ymaymiz.
+// 30 soniyalik kesh — har so'rovda bazaga bormaslik uchun.
+// Database errors fail closed; legacy Firebase UIDs are checked too.
 const blockedCache = new Map();
 async function assertNotBlocked(uid, env) {
   const key = String(uid || "");
-  if (!/^\d+$/.test(key) || getAdminIds(env).includes(key)) return;
+  if (getAdminIds(env).includes(key)) return;
   const now = Date.now();
   const hit = blockedCache.get(key);
   let blocked;

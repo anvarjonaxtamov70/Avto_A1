@@ -906,12 +906,12 @@ async function authenticateBody(body, env) {
 // ===================== ⛔ Bloklangan foydalanuvchilar =====================
 // Admin mini app'da mijozni bloklasa `blocked_users/{uid}` yoziladi. Shu yerda
 // har bir himoyalangan so'rov (buyurtma, xabar, ro'yxatdan o'tish...) rad etiladi.
-// 30 soniyalik kesh — har so'rovda bazaga bormaslik uchun. Baza vaqtincha
-// javob bermasa "fail-open": hamma mijozni to'xtatib qo'ymaymiz.
+// 30 soniyalik kesh — har so'rovda bazaga bormaslik uchun.
+// Database errors fail closed; legacy Firebase UIDs are checked too.
 const blockedCache = new Map();
 async function assertNotBlocked(uid, env) {
   const key = String(uid || "");
-  if (!/^\d+$/.test(key) || getAdminIds(env).includes(key)) return;
+  if (getAdminIds(env).includes(key)) return;
   const now = Date.now();
   const hit = blockedCache.get(key);
   let blocked;
@@ -3987,18 +3987,30 @@ async function readRedirect(uid, env) {
   const key = String(uid || "");
   const now = Date.now();
   const hit = redirectCache.get(key);
-  if (hit && hit.exp > now) return hit.v;
-  let to = "";
+  if (hit && hit.v && hit.exp > now) return hit.v;
+  let rec, merge;
   try {
     const ctx = getDbContext(env);
     const token = await getAccessToken(env);
-    const rec = await rtdbGet(ctx.dbUrl, "uid_redirect/" + key, token);
-    to = rec && typeof rec === "object" && isTgUid(rec.to) ? String(rec.to) : "";
+    [rec, merge] = await Promise.all([
+      rtdbGet(ctx.dbUrl, "uid_redirect/" + key, token),
+      rtdbGet(ctx.dbUrl, "account_merges/" + key, token),
+    ]);
   } catch (_) {
-    return "";   // fail-open: baza vaqtincha javob bermasa hammani to'xtatmaymiz
+    throw httpError(503, "hisob holatini tekshirib bo'lmadi", { retryable: true });
   }
-  if (redirectCache.size > 5000) redirectCache.clear();
-  redirectCache.set(key, { v: to, exp: now + 30 * 1000 });
+  if (rec && (!rec.to || !isTgUid(rec.to))) {
+    throw httpError(503, "hisob yo'naltirishi noto'g'ri", { retryable: true });
+  }
+  const to = rec ? String(rec.to) : "";
+  if (!to && merge && merge.state === "processing") {
+    throw httpError(409, "hisob birlashtirilmoqda", { retryable: true });
+  }
+  // Never cache a negative lookup: another isolate can start a merge at any time.
+  if (to) {
+    if (redirectCache.size > 5000) redirectCache.clear();
+    redirectCache.set(key, { v: to, exp: now + 30 * 1000 });
+  }
   return to;
 }
 
@@ -4049,11 +4061,11 @@ async function handleSession(request, env) {
     const email = String(claims.email || "").toLowerCase();
     const m = email.match(/^(\d{9,15})@tel\.avtoa1\.app$/);
     const digits = m ? phoneDigits(m[1]) : "";
-    const [redirect, pw] = await Promise.all([
-      rtdbGet(ctx.dbUrl, "uid_redirect/" + uid, token),
+    const [to, pw] = await Promise.all([
+      readRedirect(uid, env),
       digits ? rtdbGet(ctx.dbUrl, "phone_pw/" + digits, token) : Promise.resolve(null),
     ]);
-    const to = redirect && typeof redirect === "object" && isTgUid(redirect.to) ? String(redirect.to) : "";
+    if (!to) await assertNotBlocked(uid, env);
     // Parolli hisob indeksi: Telegram'dagi mijoz raqamini tasdiqlaganda
     // «ilovada ham hisobingiz bor — birlashtiraymi?» deyish uchun.
     if (digits && !to && !(pw && pw.uid === uid)) {
@@ -4753,7 +4765,7 @@ async function optionalQuery(ctx, token, path, params) {
 
 async function deleteAccountData(ctx, token, env, uid, emailDigits) {
   const now = Date.now();
-  const [userRaw, ordersRaw, viewsShallow, repliesShallow, reviewsShallow, notifyShallow, redirectsRaw, replyIdxRaw] =
+  const [userRaw, ordersRaw, viewsShallow, repliesShallow, reviewsShallow, notifyShallow, redirectsRaw, replyIdxRaw, attemptsRaw, statesRaw, merge] =
     await Promise.all([
       rtdbGet(ctx.dbUrl, "users/" + uid, token),
       rtdbQuery(ctx.dbUrl, "orders", { orderBy: '"uid"', equalTo: JSON.stringify(uid) }, token),
@@ -4763,7 +4775,17 @@ async function deleteAccountData(ctx, token, env, uid, emailDigits) {
       rtdbQuery(ctx.dbUrl, "notify_requests", { shallow: "true" }, token),
       optionalQuery(ctx, token, "uid_redirect", { orderBy: '"to"', equalTo: JSON.stringify(uid) }),
       optionalQuery(ctx, token, "story_reply_index", { orderBy: '"uid"', equalTo: JSON.stringify(uid) }),
+      rtdbGet(ctx.dbUrl, "order_attempts/" + uid, token),
+      rtdbQuery(ctx.dbUrl, "order_state", keyRange(uid + "_"), token),
+      rtdbGet(ctx.dbUrl, "account_merges/" + uid, token),
     ]);
+  // A terminal canonical status can precede completion of financial side effects.
+  // Do not delete a ledger while a partial order or migration still needs it.
+  if ((merge && merge.state === "processing") ||
+      toEntries(attemptsRaw).some(e => e.val.state === "processing") ||
+      toEntries(statesRaw).some(e => e.key.startsWith(uid + "_") && e.val.pending)) {
+    throw httpError(409, "yakunlanmagan operatsiya bor — qayta urinib ko'ring", { retryable: true });
+  }
   const orders = toEntries(ordersRaw).filter((e) => String(e.val.uid) === uid && e.key === uid + "_" + String(e.val.id));
   const active = orders.filter((e) => ACTIVE_ORDER_STATUSES.includes(String(e.val.status || "kutilmoqda")));
   if (active.length) {

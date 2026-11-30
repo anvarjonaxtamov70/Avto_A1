@@ -203,7 +203,7 @@ async function main() {
   ok(R.story_replies && R.story_replies.$sid.$uid.$rid['.write'] === owner + ' && !data.exists()', 'story_replies: egasi faqat YANGI yozuv qo\'shadi');
   ok(R.story_replies && R.story_replies.$sid.$uid['.read'] === owner, 'story_replies: mijoz o\'z javoblarini o\'qiydi');
   ok(R.story_replies && R.story_replies.$sid.$uid.$rid.$other['.validate'] === false, 'story_replies: ortiqcha maydon rad');
-  ok(R.users.$uid.story_seen && R.users.$uid.story_seen['.write'] === owner, 'users/$uid/story_seen: faqat egasi');
+  ok(R.users.$uid.story_seen && R.users.$uid.story_seen['.write'] === owner + " && !root.child('uid_redirect').child($uid).exists() && root.child('account_merges').child($uid).child('state').val() !== 'processing'", 'users/$uid/story_seen: faqat faol egasi');
   ok(!R.users.$uid['.write'], 'users/$uid darajasida umumiy .write YO\'Q (pul maydonlari himoyada)');
 
   console.log('\n' + passed + ' ta tekshiruv o\'tdi, ' + failed + ' ta xato');
