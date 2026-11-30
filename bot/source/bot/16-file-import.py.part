@@ -188,6 +188,8 @@ def parse_excel_file(file_path, usd_rate, markup_pct, next_id, partiya_nomi, cur
         car_col = _pick_col(cols, _COL_CAR, exclude=(name_col, price_col, stock_col, code_col))
 
         factor = (usd_rate if currency == "usd" else 1.0) * (1 + markup_pct / 100)
+        if not math.isfinite(factor) or factor <= 0:
+            return {"success": False, "error": "Invalid price factor"}
         new_products, skipped = [], 0
         for _, row in df.iterrows():
             name = str(row[name_col]).strip()
@@ -197,11 +199,18 @@ def parse_excel_file(file_path, usd_rate, markup_pct, next_id, partiya_nomi, cur
             if not price_in or price_in <= 0:
                 skipped += 1
                 continue
-            final_price = int(math.ceil((price_in * factor) / 1000) * 1000)
+            raw_price = price_in * factor
+            if not math.isfinite(raw_price) or not 0 < raw_price <= 500000000:
+                skipped += 1
+                continue
+            final_price = int(math.ceil(raw_price / 1000) * 1000)
             stock = 10
             if stock_col is not None:
                 sv = _parse_num(row[stock_col])
-                if sv is not None and sv >= 0:
+                if sv is not None:
+                    if not math.isfinite(sv) or not 0 <= sv <= 1000000 or sv != int(sv):
+                        skipped += 1
+                        continue
                     stock = int(sv)
             car_model = str(row[car_col]).strip() if car_col is not None else ""
             if not car_model or car_model.lower() == "nan":
@@ -533,13 +542,8 @@ async def _run_import(message, state, markup_pct):
         # Aks holda AI bulk import bilan ayni vaqtda ishlaganda bir xil ID
         # berilishi yoki yozuvlar bir-birini o'chirib yuborishi mumkin (#15).
         async with products_lock:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(fb_url("products")) as resp:
-                    raw_products = await resp.json()
-                    next_id, next_index = product_offsets(raw_products)
-
             result = await asyncio.to_thread(
-                parse_excel_file, file_path, usd_rate, markup_pct, next_id, partiya_nomi, currency
+                parse_excel_file, file_path, usd_rate, markup_pct, 1, partiya_nomi, currency
             )
 
             if not result["success"]:
@@ -551,10 +555,9 @@ async def _run_import(message, state, markup_pct):
 
             new_products = result["new_products"]
             if new_products:
-                # Butun massivni qayta yozmaymiz — har bir yangi mahsulot bo'sh
-                # slotga ETag (if-match) bilan ATOMIK qo'shiladi (#3).
+                # Bitta catalog ETag bilan butun partiya atomik qo'shiladi.
                 async with aiohttp.ClientSession() as session:
-                    ok = await firebase_append_products(session, new_products, next_index)
+                    ok = await firebase_append_products(session, new_products)
                 if not ok:
                     await msg.edit_text("Mahsulotlar bazaga yozilmadi (Firebase xatosi). Qayta urinib ko'ring.")
                     return
