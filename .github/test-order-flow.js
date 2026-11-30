@@ -546,6 +546,15 @@ async function main() {
   eq(custSends().length, 1, 'yakuniy yozuv yo\'qolsa ham watchdog mijozga QAYTA yubormadi');
   ok(db.read('notification_outbox/' + key9d).delivered === true, 'keyingi urinish yozuvni yakunladi');
   eq(tgBy('sendMessage').filter((c) => ADMINS.includes(String(c.payload.chat_id))).length, 3, 'adminlarga ham dublikat ketmadi');
+  // Reject the entire admin claim wave: no card may be sent without a marker.
+  resetWorld(baseData());
+  dbFail = (m,p,b) => (m === 'PUT' && p.startsWith('/notification_outbox/') && String(b || '').includes('"admin_' + ADMINS[0] + '":"sending"') ? 503 : null);
+  const waveRejected = await placeOrder(CUSTOMER, [{id:'1',size:'',qty:1}], 'attempt_wave_rejected_123');
+  const waveKey = CUSTOMER + '_' + waveRejected.data.order.id;
+  eq(tgBy('sendMessage').filter(c=>ADMINS.includes(String(c.payload.chat_id))).length,0,'failed wave claim sends no cards');
+  dbFail = null;
+  await notifyAgain(waveKey);
+  eq(tgBy('sendMessage').filter(c=>ADMINS.includes(String(c.payload.chat_id))).length,3,'retry sends three cards after successful claim');
   // Admin card accepted by Telegram but message ID projection fails.
   resetWorld(baseData());
   dbFail = (m, p, b) => (m === 'PATCH' && p.startsWith('/order_tg/') && p.endsWith('/msgs') && String(b || '').includes(ADMINS[0]) ? 503 : null);
