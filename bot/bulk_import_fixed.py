@@ -134,76 +134,7 @@ async def _ai_parse_lines(groq_client, raw_text: str):
         return None
 
 
-async def _read_products_raw(session, fb_url):
-    """`products` tugunini RAW (dict/list/None) ko'rinishida o'qiydi."""
-    async with session.get(fb_url("products")) as r:
-        if r.status != 200:
-            raise RuntimeError(f"products o'qib bo'lmadi (status={r.status})")
-        return await r.json()
-
-
-def _product_offsets(raw):
-    """RAW products dan (keyingi_id, keyingi_indeks) ni hisoblaydi.
-    Butun massivni qayta yozmaslik (append-only) uchun keyingi_indeks kerak."""
-    if isinstance(raw, list):
-        items = [p for p in raw if isinstance(p, dict)]
-        next_index = len(raw)
-    elif isinstance(raw, dict):
-        items = [v for v in raw.values() if isinstance(v, dict)]
-        nums = [int(k) for k in raw.keys() if str(k).isdigit()]
-        next_index = (max(nums) + 1) if nums else len(raw)
-    else:
-        items, next_index = [], 0
-    next_id = max([p.get("id", 0) for p in items], default=0) + 1
-    return next_id, next_index
-
-
-async def _append_products_safe(session, fb_url, new_products, start_index, max_probe=64):
-    """Yangi mahsulotlarni massivga XAVFSIZ (atomik) append qiladi.
-
-    Har bir mahsulot uchun bo'sh slot topiladi va u ETag (if-match) bilan ATOMIK
-    egallanadi. Slot band bo'lsa yoki 412 (poyga) qaytsa — keyingi slotga o'tiladi,
-    shu sababli mavjud mahsulotlar ustidan HECH QACHON yozilmaydi (#3).
-    Hammasi yozilsa True, qattiq xatoda False.
-    """
-    if not new_products:
-        return True
-    idx = start_index
-    for p in new_products:
-        placed = False
-        probes = 0
-        while probes < max_probe:
-            probes += 1
-            try:
-                async with session.get(fb_url(f"products/{idx}"),
-                                       headers={"X-Firebase-ETag": "true"}) as gr:
-                    etag = gr.headers.get("ETag")
-                    value = await gr.json()
-            except Exception as e:
-                log.error(f"AI bulk: products[{idx}] ETag o'qish xatosi: {e}")
-                return False
-            if value is not None:
-                idx += 1  # slot band — ustidan yozmaymiz
-                continue
-            headers = {"if-match": etag} if etag else {}
-            try:
-                async with session.put(fb_url(f"products/{idx}"), json=p, headers=headers) as pr:
-                    if pr.status == 200:
-                        placed = True
-                        idx += 1
-                        break
-                    if pr.status == 412:  # poyga: slotni boshqasi egalladi
-                        idx += 1
-                        continue
-                    log.error(f"AI bulk: products[{idx}] yozilmadi (status={pr.status})")
-                    return False
-            except Exception as e:
-                log.error(f"AI bulk: products[{idx}] PUT xatosi: {e}")
-                return False
-        if not placed:
-            log.error("AI bulk: bo'sh slot topilmadi (max_probe tugadi)")
-            return False
-    return True
+from product_import_atomic import append_products_atomic
 
 
 async def process_ai_bulk_requests_v2(bot, fb_url, groq_client, fetch_image=None,
@@ -310,7 +241,7 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
         return
 
     # Juda uzun ro'yxatni cheklaymiz
-    lines = [ln for ln in raw_text.splitlines() if ln.strip()][:MAX_LINES]
+    lines = [ln[:1000] for ln in raw_text[:200000].splitlines() if ln.strip()][:MAX_LINES]
     raw_text = "\n".join(lines)
 
     # 1) AI bilan tahlil, bo'lmasa regex fallback
@@ -327,17 +258,11 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
 
     # 2) products'ni o'qib-yozishni LOCK ostida bajaramiz (ID poyga holatini oldini olish)
     async with lock:
-        try:
-            raw = await _read_products_raw(session, fb_url)
-        except Exception as e:
-            log.error(f"AI bulk: products o'qishda xato ({uid}): {e}")
-            await _finish(session, fb_url, uid, status="error", error=str(e), added=0)
-            return
-
-        next_id, next_index = _product_offsets(raw)
-
         new_products = []
-        for it in parsed:
+        for it in parsed[:MAX_LINES]:
+            raw_price = it["price_usd"] * usd_rate * (1 + markup_pct / 100)
+            if not math.isfinite(raw_price) or not 0 < raw_price <= 500000000:
+                continue
             img = ""
             if fetch_image is not None:
                 try:
@@ -345,7 +270,6 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
                 except Exception:
                     img = ""
             new_products.append({
-                "id": next_id,
                 "name": it["name"],
                 "price": _round_price(it["price_usd"], usd_rate, markup_pct),
                 "unit": "dona",
@@ -362,12 +286,11 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
                 "batch_id": partiya_nomi,
                 "has_conflict": False,
             })
-            next_id += 1
 
-        # Har bir mahsulotni bo'sh slotga ETag (if-match) bilan ATOMIK qo'shamiz.
-        # Shunda admin Mini App'da boshqa mahsulotlarga kiritgan o'zgarishlar
-        # (tahrir/o'chirish/qo'shish) ustidan HECH QACHON yozib yuborilmaydi.
-        ok = await _append_products_safe(session, fb_url, new_products, next_index)
+        if not new_products:
+            await _finish(session, fb_url, uid, status="error", error="Narxlar noto'g'ri", added=0)
+            return
+        ok = await append_products_atomic(session, fb_url, new_products)
         if not ok:
             await _finish(session, fb_url, uid, status="error",
                           error="products yozilmadi (Firebase xatosi)", added=0)
