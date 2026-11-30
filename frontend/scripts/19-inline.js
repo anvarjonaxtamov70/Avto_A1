@@ -7,8 +7,12 @@
     // — Tovardan narx/stok/reytingni xavfsiz olish (oddiy + razmerli) —
     function priceOf(p){
       if (p.product_type === 'razmerli' && Array.isArray(p.sizes) && p.sizes.length){
-        var nums = p.sizes.map(function(s){ return Number(s.price); }).filter(function(n){ return n > 0; });
-        if (nums.length) return Math.min.apply(null, nums);
+        var lowest = Infinity, found = false;
+        for (var i = 0; i < p.sizes.length; i++) {
+          var value = Number(p.sizes[i] && p.sizes[i].price);
+          if (value > 0) { lowest = Math.min(lowest, value); found = true; }
+        }
+        if (found) return lowest;
       }
       return Number(p.price) || 0;
     }
@@ -50,14 +54,12 @@
       });
       if (s.sort !== 'relevance'){
         // Stabil saralash: asl tartibni indeks bilan saqlaymiz (teng qiymatда sakramaydi)
-        out = out.map(function(p, i){ return { p: p, i: i }; });
+        var keyOf = s.sort === 'price-asc' || s.sort === 'price-desc' ? priceOf :
+          s.sort === 'rating' ? ratingOf : s.sort === 'new' ? createdOf : function(){ return 0; };
+        var direction = s.sort === 'price-asc' ? 1 : -1;
+        out = out.map(function(p, i){ return { p: p, i: i, key: keyOf(p) }; });
         out.sort(function(a, b){
-          var d = 0;
-          if (s.sort === 'price-asc')  d = priceOf(a.p) - priceOf(b.p);
-          else if (s.sort === 'price-desc') d = priceOf(b.p) - priceOf(a.p);
-          else if (s.sort === 'rating') d = ratingOf(b.p) - ratingOf(a.p);
-          else if (s.sort === 'new')    d = createdOf(b.p) - createdOf(a.p);
-          return d !== 0 ? d : (a.i - b.i);
+          return ((a.key - b.key) * direction) || (a.i - b.i);
         });
         out = out.map(function(o){ return o.p; });
       }
