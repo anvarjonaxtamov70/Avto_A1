@@ -60,7 +60,6 @@ function retryableInventoryConflict(message, extra) {
 }
 
 async function resolveOrderStockItems(ctx, token, order) {
-  const products = toEntries(await rtdbGet(ctx.dbUrl, "products", token));
   let sourceItems;
   if (Array.isArray(order.itemDetails) && order.itemDetails.length) {
     sourceItems = order.itemDetails;
@@ -85,6 +84,19 @@ async function resolveOrderStockItems(ctx, token, order) {
     });
   }
   if (!sourceItems.length) retryableInventoryConflict("buyurtmada tiklanadigan mahsulot yo'q");
+
+  // Only index identities needed by this order, keeping duplicate detection
+  // and the original stored-key preference without rescanning per line.
+  const wantedIds = new Set(sourceItems.filter(item => item && typeof item === "object").map(item => String(item.id || "")));
+  const wantedKeys = new Set(sourceItems.filter(item => item && item.productKey != null).map(item => String(item.productKey)));
+  const byId = new Map();
+  const byKey = new Map();
+  for (const entry of toEntries(await rtdbGet(ctx.dbUrl, "products", token))) {
+    const id = String(entry.val.id);
+    if (wantedIds.has(id)) byId.set(id, byId.has(id) ? null : entry);
+    if (wantedKeys.has(entry.key)) byKey.set(entry.key, entry);
+  }
+  const sizesByKey = new Map();
 
   // ⚠️ Tiklab bo'lmaydigan qator (mahsulot o'chirilgan, razmer olib tashlangan)
   //    ilgari BEKOR QILISHNI butunlay bloklardi: har urinishda 409 qaytardi va
@@ -111,17 +123,16 @@ async function resolveOrderStockItems(ctx, token, order) {
     lineKeys.add(lineKey);
 
     const skip = (reason) => out.skipped.push({ id, size, qty, name: String(item.name || id), reason });
-    const idMatches = products.filter((entry) => String(entry.val.id) === id);
-    const storedProduct = item.productKey != null
-      ? products.find((entry) => entry.key === String(item.productKey))
-      : null;
+    const idMatch = byId.get(id);
+    const storedProduct = item.productKey != null ? byKey.get(String(item.productKey)) : null;
     const storedOk = !!storedProduct && String(storedProduct.val.id) === id;
-    if (!storedOk && idMatches.length !== 1) {
-      skip(idMatches.length ? "noaniq mahsulot" : "mahsulot o'chirilgan");
+    if (!storedOk && !idMatch) {
+      skip(idMatch === null ? "noaniq mahsulot" : "mahsulot o'chirilgan");
       continue;
     }
-    const productHit = storedOk ? storedProduct : idMatches[0];
-    const sizeEntries = toEntries(productHit.val.sizes);
+    const productHit = storedOk ? storedProduct : idMatch;
+    if (!sizesByKey.has(productHit.key)) sizesByKey.set(productHit.key, toEntries(productHit.val.sizes));
+    const sizeEntries = sizesByKey.get(productHit.key);
     const isSized = productHit.val.product_type === "razmerli" || sizeEntries.length > 0;
     let sizeKey = null;
     let effectiveSize = size;

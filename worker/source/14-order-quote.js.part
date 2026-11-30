@@ -12,10 +12,12 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
   if (!products.length) throw httpError(503, "mahsulotlar mavjud emas");
   // Index once; never silently select the first of duplicate product IDs.
   const productIndex = new Map();
+  const requestedIds = new Set(intent.items.map(item => item.id));
   for (const entry of products) {
     const id = String(entry.val.id);
-    productIndex.set(id, productIndex.has(id) ? null : entry);
+    if (requestedIds.has(id)) productIndex.set(id, productIndex.has(id) ? null : entry);
   }
+  const sizesByKey = new Map();
   const quotedItems = [];
   let total = 0;
 
@@ -33,7 +35,8 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
     if (!Number.isSafeInteger(price) || price < 0 || price > 1000000000) {
       throw httpError(409, "mahsulot narxi noto'g'ri", { productId: requested.id });
     }
-    const sizeEntries = toEntries(product.sizes);
+    if (!sizesByKey.has(hit.key)) sizesByKey.set(hit.key, toEntries(product.sizes));
+    const sizeEntries = sizesByKey.get(hit.key);
     const isSized = product.product_type === "razmerli" || sizeEntries.length > 0;
     let size = "Universal";
     let sizeKey = null;
@@ -80,10 +83,9 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
     });
   }
 
-  const deliveredSpend = toEntries(ordersRaw)
-    .map((entry) => entry.val)
-    .filter((order) => order && order.status === "yetkazildi")
-    .reduce((sum, order) => sum + Math.max(0, Number(order.total) || 0), 0);
+  const deliveredSpend = toEntries(ordersRaw).reduce((sum, entry) =>
+    entry.val && entry.val.status === "yetkazildi"
+      ? sum + Math.max(0, Number(entry.val.total) || 0) : sum, 0);
   const cbRate = deliveredSpend >= 3000000 || manualVip === "vip" ? 0.01 : 0.008;
   const now = Date.now();
   const profile = profileRaw && typeof profileRaw === "object" ? profileRaw : {};

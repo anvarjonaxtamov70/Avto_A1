@@ -733,6 +733,26 @@ async function main() {
   await clean({dbUrl:'mock'},'token',{items:[{productKey:0},{productKey:'0'},{productKey:'4'},{productKey:null}]});
   eq(cleanedKeys,['products/0','products/4'],'duplicate reservation cleanup keys coalesced');
   }
+  {
+    // Large catalog regression: count ID inspections, not flaky wall-clock timing.
+    const stockSrc = workerSource.slice(workerSource.indexOf('async function resolveOrderStockItems('), workerSource.indexOf('async function restockOperationKey('));
+    let reads = 0;
+    const catalog = Array.from({length:10000}, (_, key) => ({
+      key:String(key), val:{get id(){reads++;return key+1},name:'Part '+key,stock:5}
+    }));
+    const resolve = new Function('rtdbGet','toEntries','retryableInventoryConflict', stockSrc + ';return resolveOrderStockItems;')(
+      async()=>catalog, raw=>raw || [], message=>{throw Error(message)});
+    const details = Array.from({length:40},(_,i)=>({id:String(i+1),qty:1,size:'Universal',lineKey:'line'+i,productKey:String(i)}));
+    const resolved = await resolve({dbUrl:'mock'},'token',{itemDetails:details});
+    eq(resolved.length,40,'large catalog resolves all 40 items');
+    ok(reads<=10100,'catalog identity inspections are linear: '+reads);
+    catalog.push({key:'duplicate',val:{id:1,name:'Duplicate',stock:3}});
+    const dup = await resolve({dbUrl:'mock'},'token',{itemDetails:[{id:'1',qty:1,size:'Universal',lineKey:'dup'}]});
+    eq(dup.length,0,'ambiguous legacy ID not restored');
+    eq(dup.skipped[0].reason,'noaniq mahsulot','duplicate reason preserved');
+    const stored = await resolve({dbUrl:'mock'},'token',{itemDetails:[details[0]]});
+    eq(stored[0].productKey,'0','matching persisted key retains original behavior');
+  }
   const reservationSource = workerSource.slice(workerSource.indexOf('async function reserveQuoteItems('), workerSource.indexOf('async function releaseQuoteItems('));
   const item = {id:'1', name:'Test', size:'Universal', sizeKey:null, productKey:'0', lineKey:'i0', qty:2};
   const quote = {items:[item]};
