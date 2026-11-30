@@ -421,10 +421,11 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
       rtdbGet(ctx.dbUrl, "account_merges/" + from, token),
     ]);
   if (prior && typeof prior === "object") {
-    if (String(prior.to) === to) {
+    if (String(prior.to) !== to) throw httpError(409, "bu hisob allaqachon boshqa hisobga birlashtirilgan");
+    if (prior.state !== "processing") {
       return { duplicate: true, uid: to, orders: numOf(prior.orders), cashback: numOf(prior.cashback) };
     }
-    throw httpError(409, "bu hisob allaqachon boshqa hisobga birlashtirilgan");
+    if (Number(prior.leaseUntil) > now) throw httpError(409, "hisob birlashtirilmoqda", { retryable: true });
   }
 
   // 1) Markaziy buyurtmalar (indeks so'rovi; natija kodda ham filtrlanadi)
@@ -457,7 +458,9 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
   }
   for (const entry of toEntries(attemptsRaw)) {
     const a = entry.val;
-    if (a.state === "processing" && Number(a.leaseUntil) > now - 10 * 60 * 1000) {
+    // Expiry is not evidence that stock or cashback was rolled back.
+    // An old partial attempt must be reconciled before deleting its ledger.
+    if (a.state === "processing") {
       throw httpError(409, "buyurtma hali yozilmoqda — bir daqiqadan keyin qayta urinib ko'ring", { retryable: true });
     }
   }
@@ -485,6 +488,24 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
     earned: numOf(fromAcc.earned), spent: numOf(fromAcc.spent),
     refunded: numOf(fromAcc.refunded), reversed: numOf(fromAcc.reversed),
   };
+  // Persist the chosen destination before the first financial side effect.
+  // A lost response or expired lease may resume ONLY to that destination.
+  const mergePath = "account_merges/" + from;
+  const mergeOwner = randomOwnerToken();
+  const mergeClaim = await rtdbEtagMutate(ctx.dbUrl, mergePath, token, (current) => {
+    const at = Date.now();
+    if (current) {
+      if (String(current.to) !== to) throw httpError(409, "bu hisob boshqa hisobga birlashtirilmoqda");
+      if (current.state !== "processing") return { abort: true, result: { completed: current } };
+      if (Number(current.leaseUntil) > at) throw httpError(409, "hisob birlashtirilmoqda", { retryable: true });
+    }
+    const value = { to, state: "processing", owner: mergeOwner, leaseUntil: at + 120000, at: current && current.at || at };
+    return { value, result: { claimed: true } };
+  });
+  if (mergeClaim.result.completed) {
+    const done = mergeClaim.result.completed;
+    return { duplicate: true, uid: to, orders: numOf(done.orders), cashback: numOf(done.cashback) };
+  }
   const mergeOp = "merge_" + from;
   const loyalty = await rtdbEtagMutate(ctx.dbUrl, "loyalty_accounts/" + to, token, (current) => {
     const account = current && typeof current === "object" ? cloneJson(current) : {
@@ -626,6 +647,11 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
   u["uid_redirect/" + from] = { to, at: now };
   u["users/" + from] = null;
   u["loyalty_accounts/" + from] = null;
+  const activeMerge = await rtdbGet(ctx.dbUrl, mergePath, token);
+  if (!activeMerge || activeMerge.state !== "processing" || activeMerge.owner !== mergeOwner ||
+      String(activeMerge.to) !== to || Number(activeMerge.leaseUntil) <= Date.now()) {
+    throw httpError(409, "birlashtirish lease egasi o'zgargan", { retryable: true });
+  }
   await rtdbPatch(ctx.dbUrl, "", u, token);
   redirectCache.set(from, { v: to, exp: now + 30 * 1000 });
 

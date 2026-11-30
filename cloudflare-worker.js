@@ -1581,12 +1581,19 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
     : null;
   const products = toEntries(productsRaw);
   if (!products.length) throw httpError(503, "mahsulotlar mavjud emas");
+  // Index once; never silently select the first of duplicate product IDs.
+  const productIndex = new Map();
+  for (const entry of products) {
+    const id = String(entry.val.id);
+    productIndex.set(id, productIndex.has(id) ? null : entry);
+  }
   const quotedItems = [];
   let total = 0;
 
   for (let index = 0; index < intent.items.length; index++) {
     const requested = intent.items[index];
-    const hit = products.find((entry) => String(entry.val.id) === requested.id);
+    const hit = productIndex.get(requested.id);
+    if (hit === null) throw httpError(409, "mahsulot ID takrorlangan", { productId: requested.id });
     if (!hit || hit.val.is_draft === true) {
       throw httpError(409, "mahsulot mavjud emas", {
         shortages: [{ id: requested.id, name: requested.id, size: requested.size || undefined, available: 0, requested: requested.qty }],
@@ -1607,7 +1614,9 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
       if (!requested.size || requested.size === "Universal") {
         throw httpError(400, "razmer tanlanmagan", { productId: requested.id });
       }
-      const sizeHit = sizeEntries.find((entry) => String(entry.val.size) === requested.size);
+      const sizeMatches = sizeEntries.filter((entry) => String(entry.val.size) === requested.size);
+      if (sizeMatches.length > 1) throw httpError(409, "mahsulot razmeri takrorlangan", { productId: requested.id, size: requested.size });
+      const sizeHit = sizeMatches[0];
       if (!sizeHit) throw httpError(400, "razmer topilmadi", { productId: requested.id, size: requested.size });
       size = requested.size;
       sizeKey = sizeHit.key;
@@ -1743,7 +1752,9 @@ async function reserveQuoteItems(ctx, token, uid, attemptId, quote, attemptPath,
       }
 
       let available;
-      if (item.sizeKey !== null) {
+      // RTDB deletes null children. A persisted universal quote therefore has
+      // an omitted sizeKey; both null and undefined denote universal stock.
+      if (item.sizeKey != null) {
         if (!product.sizes || !product.sizes[item.sizeKey] || String(product.sizes[item.sizeKey].size) !== item.size) {
           return { abort: true, result: { shortage: { id: item.id, name: item.name, size: item.size, available: 0, requested: item.qty } } };
         }
@@ -1793,7 +1804,7 @@ async function releaseQuoteItems(ctx, token, uid, attemptId, quote, attemptPath,
           !Number.isSafeInteger(marker.qty) || marker.qty <= 0 || marker.qty !== item.qty) {
         throw httpError(409, "rezervatsiya mahsuloti yoki miqdori o'zgargan", { retryable: true, productId: item.id });
       }
-      if (item.sizeKey !== null) {
+      if (item.sizeKey != null) {
         if (!product.sizes || !product.sizes[item.sizeKey] ||
             String(product.sizes[item.sizeKey].size) !== item.size) {
           throw httpError(409, "rezervatsiya razmeri o'zgargan", { retryable: true, productId: item.id, size: item.size });
@@ -2322,9 +2333,12 @@ async function restockOrderOnce(ctx, token, orderKey, items, owner, pending, clo
         : { items: {} };
       marker.items = marker.items && typeof marker.items === "object" ? marker.items : {};
       if (marker.items[item.lineKey] && marker.items[item.lineKey].done === true) {
+        if (marker.items[item.lineKey].qty !== item.qty) {
+          retryableInventoryConflict("tiklash miqdori mos emas", { productId: item.id, lineKey: item.lineKey });
+        }
         return { abort: true, result: { duplicate: true, productKey: item.productKey, lineKey: item.lineKey } };
       }
-      if (item.sizeKey !== null) {
+      if (item.sizeKey != null) {
         if (!product.sizes || !product.sizes[item.sizeKey] ||
             String(product.sizes[item.sizeKey].size) !== item.size) {
           retryableInventoryConflict("mahsulot razmeri o'zgargan", { productId: item.id, size: item.size });
@@ -2377,6 +2391,11 @@ async function applyStatusLoyalty(ctx, token, uid, order, targetStatus) {
   if (targetStatus === "yetkazildi") {
     const amount = Math.max(0, Math.round((Number(order.payable) || 0) * (Number(order.cbRate) || 0)));
     return await mutateLoyalty(ctx, token, uid, "earn_" + orderKeyHash, (account) => {
+      // Cancellation is terminal. If a delayed delivery operation arrives
+      // after its cancel claim, do not credit cashback to a cancelled order.
+      if (account.ops && account.ops["cancel_" + orderKeyHash]) {
+        return { type: "earn", amount: 0, cancelled: true, orderId: String(order.id) };
+      }
       account.earned = Math.max(0, Number(account.earned) || 0) + amount;
       return { type: "earn", amount, orderId: String(order.id) };
     });
@@ -4234,10 +4253,11 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
       rtdbGet(ctx.dbUrl, "account_merges/" + from, token),
     ]);
   if (prior && typeof prior === "object") {
-    if (String(prior.to) === to) {
+    if (String(prior.to) !== to) throw httpError(409, "bu hisob allaqachon boshqa hisobga birlashtirilgan");
+    if (prior.state !== "processing") {
       return { duplicate: true, uid: to, orders: numOf(prior.orders), cashback: numOf(prior.cashback) };
     }
-    throw httpError(409, "bu hisob allaqachon boshqa hisobga birlashtirilgan");
+    if (Number(prior.leaseUntil) > now) throw httpError(409, "hisob birlashtirilmoqda", { retryable: true });
   }
 
   // 1) Markaziy buyurtmalar (indeks so'rovi; natija kodda ham filtrlanadi)
@@ -4270,7 +4290,9 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
   }
   for (const entry of toEntries(attemptsRaw)) {
     const a = entry.val;
-    if (a.state === "processing" && Number(a.leaseUntil) > now - 10 * 60 * 1000) {
+    // Expiry is not evidence that stock or cashback was rolled back.
+    // An old partial attempt must be reconciled before deleting its ledger.
+    if (a.state === "processing") {
       throw httpError(409, "buyurtma hali yozilmoqda — bir daqiqadan keyin qayta urinib ko'ring", { retryable: true });
     }
   }
@@ -4298,6 +4320,24 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
     earned: numOf(fromAcc.earned), spent: numOf(fromAcc.spent),
     refunded: numOf(fromAcc.refunded), reversed: numOf(fromAcc.reversed),
   };
+  // Persist the chosen destination before the first financial side effect.
+  // A lost response or expired lease may resume ONLY to that destination.
+  const mergePath = "account_merges/" + from;
+  const mergeOwner = randomOwnerToken();
+  const mergeClaim = await rtdbEtagMutate(ctx.dbUrl, mergePath, token, (current) => {
+    const at = Date.now();
+    if (current) {
+      if (String(current.to) !== to) throw httpError(409, "bu hisob boshqa hisobga birlashtirilmoqda");
+      if (current.state !== "processing") return { abort: true, result: { completed: current } };
+      if (Number(current.leaseUntil) > at) throw httpError(409, "hisob birlashtirilmoqda", { retryable: true });
+    }
+    const value = { to, state: "processing", owner: mergeOwner, leaseUntil: at + 120000, at: current && current.at || at };
+    return { value, result: { claimed: true } };
+  });
+  if (mergeClaim.result.completed) {
+    const done = mergeClaim.result.completed;
+    return { duplicate: true, uid: to, orders: numOf(done.orders), cashback: numOf(done.cashback) };
+  }
   const mergeOp = "merge_" + from;
   const loyalty = await rtdbEtagMutate(ctx.dbUrl, "loyalty_accounts/" + to, token, (current) => {
     const account = current && typeof current === "object" ? cloneJson(current) : {
@@ -4439,6 +4479,11 @@ async function mergeAccounts(ctx, token, env, from, to, by) {
   u["uid_redirect/" + from] = { to, at: now };
   u["users/" + from] = null;
   u["loyalty_accounts/" + from] = null;
+  const activeMerge = await rtdbGet(ctx.dbUrl, mergePath, token);
+  if (!activeMerge || activeMerge.state !== "processing" || activeMerge.owner !== mergeOwner ||
+      String(activeMerge.to) !== to || Number(activeMerge.leaseUntil) <= Date.now()) {
+    throw httpError(409, "birlashtirish lease egasi o'zgargan", { retryable: true });
+  }
   await rtdbPatch(ctx.dbUrl, "", u, token);
   redirectCache.set(from, { v: to, exp: now + 30 * 1000 });
 

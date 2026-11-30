@@ -849,6 +849,67 @@ async function main() {
     eq(claimedStatus.state.pending.leaseUntil,now+45000,'status lease recalculated after ETag retry');
   }
 
+  // ===== Persisted quotes and ambiguous catalog recovery =====
+  {
+    resetWorld(baseData());
+    db.set('products/3',{id:1,name:'Duplicate',price:100000,stock:5});
+    const duplicate = await placeOrder(CUSTOMER,[{id:'1',size:'',qty:1}],'ambiguous_product');
+    eq(duplicate.status,409,'duplicate product ID fails closed');
+    eq(stockOf(0),5,'duplicate ID leaves original stock untouched');
+    eq(stockOf(3),5,'duplicate ID leaves other stock untouched');
+    resetWorld(baseData());
+    db.set('products/1/sizes/2',{size:'92.5',stock:4});
+    const variant = await placeOrder(CUSTOMER,[{id:'2',size:'92.5',qty:1}],'ambiguous_variant');
+    eq(variant.status,409,'duplicate size fails closed');
+    eq(db.read('products/1/sizes/0/stock'),4,'duplicate size leaves original stock untouched');
+    eq(db.read('products/1/sizes/2/stock'),4,'duplicate size leaves second stock untouched');
+
+    resetWorld(baseData());
+    const items = [{id:'1',size:'',qty:1},{id:'3',size:'',qty:1}];
+    dbFail = (method,key)=>method==='PUT' && key==='/products/2' ? 503 : null;
+    const partial = await placeOrder(CUSTOMER,items,'persisted_quote_retry');
+    eq(partial.status,503,'partial reservation returns retryable error');
+    eq(stockOf(0),4,'first universal item reserved once');
+    eq(stockOf(2),7,'second universal item not reserved yet');
+    const ap = 'order_attempts/'+CUSTOMER+'/persisted_quote_retry';
+    ok(db.read(ap+'/quote/items/1/sizeKey')==null,'RTDB omits null sizeKey on persisted quote');
+    db.set(ap+'/leaseUntil',0);
+    dbFail = null;
+    const recovered = await placeOrder(CUSTOMER,items,'persisted_quote_retry');
+    eq(recovered.status,201,'persisted universal quote resumes successfully');
+    eq(stockOf(0),4,'recovery does not decrement first stock twice');
+    eq(stockOf(2),6,'recovery reserves remaining universal stock');
+
+    resetWorld(baseData());
+    dbFail = (method,key)=>method==='PUT' && key==='/products/2' ? 503 : null;
+    const rollback = await placeOrder(CUSTOMER,items,'persisted_quote_rollback');
+    eq(rollback.status,503,'partial rollback fixture starts with interrupted reservation');
+    db.set('products/2/stock',0);
+    db.set('order_attempts/'+CUSTOMER+'/persisted_quote_rollback/leaseUntil',0);
+    dbFail = null;
+    const rejected = await placeOrder(CUSTOMER,items,'persisted_quote_rollback');
+    eq(rejected.status,409,'resumed shortage rejects order');
+    eq(stockOf(0),5,'persisted universal quote releases original reservation');
+    eq(stockOf(2),0,'shortage stock remains unchanged');
+    eq(db.read('order_attempts/'+CUSTOMER+'/persisted_quote_rollback/state'),'rejected','rollback durably rejects attempt');
+
+    const source=workerSource.slice(workerSource.indexOf('async function applyStatusLoyalty('),workerSource.indexOf('async function renewStatusLease('));
+    const acct={earned:500,spent:0,refunded:0,reversed:0,ops:{}};
+    const apply=new Function('sha256Hex','mutateLoyalty',source+';return applyStatusLoyalty;')(
+      async ()=>'hash',async (ctx,token,uid,key,fn)=>{
+        if(acct.ops[key])return {operation:acct.ops[key],account:acct};
+        acct.ops[key]=fn(acct);return {operation:acct.ops[key],account:acct};
+      }
+    );
+    const order={uid:CUSTOMER,id:'old',payable:100000,cbRate:0.008,cashbackUsed:0};
+    await apply({},'token',CUSTOMER,order,'bekor_qilingan');
+    const late=await apply({},'token',CUSTOMER,order,'yetkazildi');
+    eq(late.operation.amount,0,'late delivery cannot credit cancelled order');
+    eq(acct.earned,500,'cancelled order does not inflate balance');
+    const repeat=await apply({},'token',CUSTOMER,order,'yetkazildi');
+    eq(repeat.operation.amount,0,'late delivery retry stays zero');
+  }
+
   // ===== 10) Eskirgan initData =====
   console.log('▶ 10) eskirgan initData');
   const oldInit = await call('/order-status', { initData: initDataFor(ADMINS[0], 2 * 3600), uid: CUSTOMER, orderId: '1', status: 'qabul' });

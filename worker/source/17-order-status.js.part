@@ -178,9 +178,12 @@ async function restockOrderOnce(ctx, token, orderKey, items, owner, pending, clo
         : { items: {} };
       marker.items = marker.items && typeof marker.items === "object" ? marker.items : {};
       if (marker.items[item.lineKey] && marker.items[item.lineKey].done === true) {
+        if (marker.items[item.lineKey].qty !== item.qty) {
+          retryableInventoryConflict("tiklash miqdori mos emas", { productId: item.id, lineKey: item.lineKey });
+        }
         return { abort: true, result: { duplicate: true, productKey: item.productKey, lineKey: item.lineKey } };
       }
-      if (item.sizeKey !== null) {
+      if (item.sizeKey != null) {
         if (!product.sizes || !product.sizes[item.sizeKey] ||
             String(product.sizes[item.sizeKey].size) !== item.size) {
           retryableInventoryConflict("mahsulot razmeri o'zgargan", { productId: item.id, size: item.size });
@@ -233,6 +236,11 @@ async function applyStatusLoyalty(ctx, token, uid, order, targetStatus) {
   if (targetStatus === "yetkazildi") {
     const amount = Math.max(0, Math.round((Number(order.payable) || 0) * (Number(order.cbRate) || 0)));
     return await mutateLoyalty(ctx, token, uid, "earn_" + orderKeyHash, (account) => {
+      // Cancellation is terminal. If a delayed delivery operation arrives
+      // after its cancel claim, do not credit cashback to a cancelled order.
+      if (account.ops && account.ops["cancel_" + orderKeyHash]) {
+        return { type: "earn", amount: 0, cancelled: true, orderId: String(order.id) };
+      }
       account.earned = Math.max(0, Number(account.earned) || 0) + amount;
       return { type: "earn", amount, orderId: String(order.id) };
     });

@@ -489,6 +489,39 @@ async function main() {
   ok(r.status === 200 && r.data.merged, 'admin (bot imzosi) birlashtira oladi');
   eq(db.read('orders/' + TG + '_X1/uid'), TG, 'admin birlashtirishida ham buyurtma ko\'chdi');
 
+  // ===== Merge financial claim and abandoned order regression =====
+  resetWorld(baseData());
+  db.set('users/'+leg2+'/profile',{name:'Legacy'});
+  db.set('users/'+leg2+'/phase2',{cashbackTotal:5000,cashbackSpent:0});
+  db.set('order_attempts/'+leg2+'/abandoned',{state:'processing',leaseUntil:Date.now()-3600000});
+  r=await call('/merge-legacy',{initData:initDataFor(TG,'Ali'),legacyIdToken:idTokenFor(leg2)});
+  eq(r.status,409,'even expired unfinished order prevents ledger migration');
+  eq(db.read('loyalty_accounts/'+TG),null,'blocked migration does not credit destination');
+  ok(db.read('users/'+leg2),'blocked migration preserves source');
+  db.set('order_attempts/'+leg2+'/abandoned',null);
+  const [m1,m2]=await Promise.all([
+    call('/merge-legacy',{initData:initDataFor(TG,'Ali'),legacyIdToken:idTokenFor(leg2)}),
+    call('/merge-legacy',{initData:initDataFor(TG2,'Vali'),legacyIdToken:idTokenFor(leg2)})
+  ]);
+  const winner=m1.status===200?TG:TG2;
+  const loser=winner===TG?TG2:TG;
+  eq([m1.status,m2.status].sort(),[200,409],'parallel destinations cannot both merge source');
+  eq(db.read('account_merges/'+leg2+'/to'),winner,'durable merge destination is winner');
+  eq(db.read('loyalty_accounts/'+winner+'/earned'),5000,'winning destination gets cashback once');
+  eq(db.read('loyalty_accounts/'+loser),null,'losing destination gets no cashback');
+
+  resetWorld(baseData());
+  db.set('users/'+leg2+'/profile',{name:'Legacy'});
+  db.set('users/'+leg2+'/phase2',{cashbackTotal:5000,cashbackSpent:0});
+  db.set('account_merges/'+leg2,{to:TG,state:'processing',owner:'old',leaseUntil:Date.now()-1000});
+  db.set('loyalty_accounts/'+TG,{earned:5000,spent:0,refunded:0,reversed:0,version:1,ops:{['merge_'+leg2]:{type:'merge',earned:5000}}});
+  r=await call('/merge-legacy',{initData:initDataFor(TG2,'Vali'),legacyIdToken:idTokenFor(leg2)});
+  eq(r.status,409,'expired financial claim cannot change destination');
+  r=await call('/merge-legacy',{initData:initDataFor(TG,'Ali'),legacyIdToken:idTokenFor(leg2)});
+  eq(r.status,200,'same destination resumes expired financial claim');
+  eq(db.read('loyalty_accounts/'+TG+'/earned'),5000,'resumed migration cannot double credit');
+  eq(db.read('users/'+leg2),null,'resumed migration completes source cleanup');
+
   // ===== 7) /story-reply + /story-answer =====
   console.log('▶ 7) storis javoblari');
   resetWorld(baseData());
