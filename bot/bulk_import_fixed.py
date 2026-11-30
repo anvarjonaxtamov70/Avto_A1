@@ -27,6 +27,7 @@ import math
 import os
 import re
 import time
+import uuid
 
 import aiohttp
 
@@ -80,7 +81,7 @@ def _regex_parse_lines(raw_text: str):
             price = float(m.group(1).replace(",", "."))
         except ValueError:
             continue
-        if price <= 0:
+        if not math.isfinite(price) or price <= 0:
             continue
         # Narxdan oldingi qism — nom (ajratuvchilarni tozalaymiz)
         name = line[: m.start()].strip(" -—:•\t")
@@ -118,7 +119,7 @@ async def _ai_parse_lines(groq_client, raw_text: str):
         if not isinstance(items, list):
             return None
         clean = []
-        for it in items:
+        for it in items[:MAX_LINES]:
             if not isinstance(it, dict):
                 continue
             name = str(it.get("name", "")).strip()
@@ -126,7 +127,7 @@ async def _ai_parse_lines(groq_client, raw_text: str):
                 price = float(it.get("price_usd"))
             except (TypeError, ValueError):
                 continue
-            if name and price > 0:
+            if name and math.isfinite(price) and price > 0:
                 clean.append({"name": name[:120], "price_usd": price})
         return clean or None
     except Exception as e:
@@ -172,7 +173,7 @@ async def _append_products_safe(session, fb_url, new_products, start_index, max_
         try:
             async with session.get(fb_url("products"),
                                    headers={"X-Firebase-ETag": "true"}, timeout=30) as gr:
-                if gr.status != 200 or not gr.headers.get("ETag"):
+                if gr.status != 200 or not gr.headers.get("ETag") or gr.headers["ETag"].strip() == "*":
                     return False
                 etag = gr.headers["ETag"]
                 raw = await gr.json()
@@ -267,15 +268,6 @@ async def process_ai_bulk_requests_v2(bot, fb_url, groq_client, fetch_image=None
                         # (aks holda tsikl har 3 soniyada shu tugunni qayta ko'rardi).
                         if str(uid) not in allowed:
                             log.warning(f"AI bulk: RUXSAT YO'Q — so'rov rad etildi (uid={uid})")
-                            try:
-                                await session.patch(fb_url(f"ai_bulk_requests/{uid}"), json={
-                                    "needs_processing": False,
-                                    "status": "error",
-                                    "error": "Ruxsat yo'q — bu amal faqat admin uchun",
-                                    "processed_at": int(time.time() * 1000),
-                                })
-                            except Exception:
-                                pass
                             continue
                         await _process_single(session, fb_url, groq_client, fetch_image, lock, bot, uid, data)
             except aiohttp.ClientError as e:
@@ -286,14 +278,34 @@ async def process_ai_bulk_requests_v2(bot, fb_url, groq_client, fetch_image=None
             await asyncio.sleep(POLL_INTERVAL)
 
 
+async def _claim_request(session, fb_url, uid, observed):
+    """Claim exactly the polled version; only one bot instance can win."""
+    path = fb_url(f"ai_bulk_requests/{uid}")
+    try:
+        async with session.get(path, headers={"X-Firebase-ETag": "true"}, timeout=15) as resp:
+            etag = resp.headers.get("ETag")
+            if resp.status != 200 or not etag or etag.strip() == "*":
+                return None
+            current = await resp.json()
+        if (not isinstance(current, dict) or current != observed
+                or current.get("needs_processing") is not True
+                or current.get("status") not in (None, "pending")):
+            return None
+        claimed = dict(current, needs_processing=False, status="processing",
+                       claim_id=uuid.uuid4().hex, claimed_at=int(time.time()*1000))
+        async with session.put(path, json=claimed, headers={"if-match": etag}, timeout=15) as resp:
+            return claimed if resp.status == 200 else None
+    except Exception as exc:
+        log.warning("AI bulk claim failed: %s", type(exc).__name__)
+        return None
+
+
 async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, uid, data):
     """Bitta ai_bulk_requests/{uid} so'rovini qayta ishlaydi."""
-    # Avval bayroqni o'chiramiz — ikki marta qayta ishlanmasligi uchun
-    try:
-        await session.patch(fb_url(f"ai_bulk_requests/{uid}"), json={"needs_processing": False})
-    except Exception as e:
-        log.error(f"AI bulk: needs_processing yangilanmadi ({uid}): {e}")
+    data = await _claim_request(session, fb_url, uid, data)
+    if data is None:
         return
+    claim_id = data["claim_id"]
 
     raw_text = str(data.get("raw_text", "")).strip()
     try:
@@ -315,11 +327,14 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
         markup_pct = 25.0
 
     if not raw_text:
-        await _finish(session, fb_url, uid, status="error", error="Matn bo'sh", added=0)
+        await _finish(session, fb_url, uid, claim_id, status="error", error="Matn bo'sh", added=0)
         return
 
     # Juda uzun ro'yxatni cheklaymiz
-    lines = [ln for ln in raw_text.splitlines() if ln.strip()][:MAX_LINES]
+    lines = [ln for ln in raw_text.splitlines() if ln.strip()]
+    if len(lines) > MAX_LINES or len(raw_text) > 200000 or any(len(ln) > 1000 for ln in lines):
+        await _finish(session, fb_url, uid, claim_id, status="error", error="Ro'yxat juda uzun", added=0)
+        return
     raw_text = "\n".join(lines)
 
     # 1) AI bilan tahlil, bo'lmasa regex fallback
@@ -328,7 +343,7 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
         parsed = _regex_parse_lines(raw_text)
 
     if not parsed:
-        await _finish(session, fb_url, uid, status="error",
+        await _finish(session, fb_url, uid, claim_id, status="error",
                       error="Hech qanday mahsulot ajratib bo'lmadi", added=0)
         return
 
@@ -340,13 +355,16 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
             raw = await _read_products_raw(session, fb_url)
         except Exception as e:
             log.error(f"AI bulk: products o'qishda xato ({uid}): {e}")
-            await _finish(session, fb_url, uid, status="error", error=str(e), added=0)
+            await _finish(session, fb_url, uid, claim_id, status="error", error=str(e), added=0)
             return
 
         next_id, next_index = _product_offsets(raw)
 
         new_products = []
-        for it in parsed:
+        for it in parsed[:MAX_LINES]:
+            raw_price = it["price_usd"] * usd_rate * (1 + markup_pct / 100)
+            if not math.isfinite(raw_price) or not 0 < raw_price <= 500000000:
+                continue
             img = ""
             if fetch_image is not None:
                 try:
@@ -376,14 +394,21 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
         # Har bir mahsulotni bo'sh slotga ETag (if-match) bilan ATOMIK qo'shamiz.
         # Shunda admin Mini App'da boshqa mahsulotlarga kiritgan o'zgarishlar
         # (tahrir/o'chirish/qo'shish) ustidan HECH QACHON yozib yuborilmaydi.
+        if not new_products:
+            await _finish(session, fb_url, uid, claim_id, status="error",
+                          error="Yaroqli narx topilmadi", added=0)
+            return
         ok = await _append_products_safe(session, fb_url, new_products, next_index)
         if not ok:
-            await _finish(session, fb_url, uid, status="error",
-                          error="products yozilmadi (Firebase xatosi)", added=0)
+            await _finish(session, fb_url, uid, claim_id, status="error",
+                          error="Yozuv natijasi noaniq. Qoralamalarni tekshiring; qayta yubormang.", added=0)
             return
 
     added = len(new_products)
-    await _finish(session, fb_url, uid, status="done", error="", added=added)
+    finished = await _finish(session, fb_url, uid, claim_id, status="done", error="", added=added)
+    if not finished:
+        log.warning("AI bulk: committed batch but final status not confirmed")
+        return
     log.info(f"AI bulk: {added} ta qoralama qo'shildi (uid={uid}, partiya={partiya_nomi})")
 
     # Adminni xabardor qilamiz (ixtiyoriy)
@@ -399,15 +424,22 @@ async def _process_single(session, fb_url, groq_client, fetch_image, lock, bot, 
             log.warning(f"AI bulk: adminga xabar yuborilmadi ({uid}): {e}")
 
 
-async def _finish(session, fb_url, uid, status, error, added):
-    """So'rov holatini yakuniy qiymatga yangilaydi."""
+async def _finish(session, fb_url, uid, claim_id, status, error, added):
+    """Never finish a newer request or overwrite another worker's claim."""
+    path = fb_url(f"ai_bulk_requests/{uid}")
     try:
-        await session.patch(fb_url(f"ai_bulk_requests/{uid}"), json={
-            "needs_processing": False,
-            "status": status,
-            "error": error,
-            "added": added,
-            "processed_at": int(time.time() * 1000),
-        })
-    except Exception as e:
-        log.error(f"AI bulk: yakuniy holat yozilmadi ({uid}): {e}")
+        async with session.get(path, headers={"X-Firebase-ETag": "true"}, timeout=15) as resp:
+            etag = resp.headers.get("ETag")
+            if resp.status != 200 or not etag or etag.strip() == "*":
+                return False
+            current = await resp.json()
+        if (not isinstance(current, dict) or current.get("claim_id") != claim_id
+                or current.get("status") != "processing"):
+            return False
+        finished = dict(current, needs_processing=False, status=status,
+                        error=error, added=added, processed_at=int(time.time()*1000))
+        async with session.put(path, json=finished, headers={"if-match": etag}, timeout=15) as resp:
+            return resp.status == 200
+    except Exception as exc:
+        log.warning("AI bulk finalization failed: %s", type(exc).__name__)
+        return False
