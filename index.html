@@ -10273,7 +10273,7 @@ window.addEditSizeField = () => {
                     <div style="display:flex; justify-content:space-between; align-items:center; background:rgba(0,0,0,0.3); padding:8px; border-radius:8px; margin-top:5px;">
                         <span style="font-size:12px; color:var(--luxury-gold); font-weight:bold;">Razmer: ${escHtml(s.size)}</span>
                         <div class="inv-controls">
-                            <input type="number" id="inv-input-${safeId}-${idx}" class="inv-input" value="${catalogRenderStock(s.stock)}" style="width:40px; padding:4px; font-size:12px;">
+                            <input type="number" id="inv-input-${safeId}-${idx}" class="inv-input" value="${catalogRenderStock(s.stock)}" data-expected-stock="${catalogRenderStock(s.stock)}" data-size="${escHtml(s.size)}" min="0" step="1" style="width:40px; padding:4px; font-size:12px;">
                             <button class="inv-btn" style="padding:4px 8px; font-size:11px;" onclick="fastSaveSizeStock(${safeId}, ${idx})">Saqlash</button>
                         </div>
                     </div>
@@ -10297,7 +10297,7 @@ window.addEditSizeField = () => {
                 <div class="inventory-item">
                     <div class="inv-info"><h4>${mainName}${carHint}</h4><p>${escHtml((p.price ?? 0).toLocaleString())} so'm</p></div>
                     <div class="inv-controls">
-                        <input type="number" id="inv-input-${safeId}" class="inv-input" value="${st}">
+                        <input type="number" id="inv-input-${safeId}" class="inv-input" value="${st}" data-expected-stock="${st}" min="0" step="1">
                         <button class="inv-btn" onclick="fastSaveStock(${safeId})">Saqlash</button>
                     </div>
                 </div>`;
@@ -10305,25 +10305,59 @@ window.addEditSizeField = () => {
         }).join('');
     }
     
-    function fastSaveStock(id) {
-        let val = parseInt(document.getElementById(`inv-input-${id}`).value) || 0;
-        let idx = productsDB.findIndex(x => x.id === id);
-        if(idx !== -1) { productsDB[idx].stock = val; saveProductAt(idx).then(() => { showToast("Qoldiq saqlandi!"); }); }
+    function _inventoryStockValue(value) {
+        if (value == null || String(value).trim() === '') return null;
+        const n = Number(value);
+        return Number.isSafeInteger(n) && n >= 0 ? n : null;
     }
-
-    // YANGI: Razmerning aniq qoldig'ini tezkor saqlash
-    window.fastSaveSizeStock = (id, sizeIdx) => {
-        let val = parseInt(document.getElementById(`inv-input-${id}-${sizeIdx}`).value) || 0;
-        let idx = productsDB.findIndex(x => x.id === id);
-        if(idx !== -1) { 
-            productsDB[idx].sizes[sizeIdx].stock = val;
-            // Umumiy tovar qoldig'ini barcha razmerlar yig'indisi qilib qo'yamiz
-            productsDB[idx].stock = productsDB[idx].sizes.reduce((sum, s) => sum + s.stock, 0);
-            saveProductAt(idx).then(() => { showToast("Razmer qoldig'i saqlandi!"); }); 
+    const _inventoryPending = new Set();
+    async function _saveInventoryInput(id, sizeIdx) {
+        const input = document.getElementById('inv-input-' + id + (sizeIdx == null ? '' : '-' + sizeIdx));
+        if (!input || !input.dataset) return false;
+        const value = _inventoryStockValue(input.value);
+        const expected = _inventoryStockValue(input.dataset.expectedStock);
+        const size = sizeIdx == null ? null : input.dataset.size;
+        if (value === null || expected === null || (sizeIdx != null && !size)) {
+            showToast("Qoldiq uchun manfiy bo'lmagan butun son kiriting", "warning");
+            return false;
         }
-    };
-   
-    
+        const key = String(id);
+        if (_inventoryPending.has(key)) return false;
+        _inventoryPending.add(key);
+        input.disabled = true;
+        try {
+            await window._mutateExistingProduct(id, cur => {
+                if (size === null) {
+                    if (cur.product_type === 'razmerli') return;
+                    const stock = cur.stock === undefined ? 10 : _inventoryStockValue(cur.stock);
+                    if (stock !== expected) return;
+                    return {...cur, stock:value};
+                }
+                if (cur.product_type !== 'razmerli' || !Array.isArray(cur.sizes)) return;
+                const matches = cur.sizes.map((s,i)=>s && String(s.size) === size ? i : -1).filter(i=>i >= 0);
+                if (matches.length !== 1) return;
+                const index = matches[0];
+                if (_inventoryStockValue(cur.sizes[index].stock) !== expected) return;
+                const sizes = cur.sizes.map((s,i)=>i === index ? {...s,stock:value} : s);
+                if (sizes.some(s=>!s || _inventoryStockValue(s.stock) === null)) return;
+                const stock = sizes.reduce((sum,s)=>sum + Number(s.stock),0);
+                if (!Number.isSafeInteger(stock)) return;
+                return {...cur,sizes,stock};
+            });
+            input.dataset.expectedStock = String(value);
+            showToast(size === null ? "Qoldiq saqlandi!" : "Razmer qoldig'i saqlandi!");
+            return true;
+        } catch(e) {
+            showToast("Qoldiq o'zgargan yoki saqlanmadi. Omborni yangilang va qayta urinib ko'ring.", "warning");
+            return false;
+        } finally {
+            input.disabled = false;
+            _inventoryPending.delete(key);
+        }
+    }
+    function fastSaveStock(id) { return _saveInventoryInput(id, null); }
+    window.fastSaveSizeStock = (id, sizeIdx) => _saveInventoryInput(id, sizeIdx);
+
     window.history.replaceState({ section: 'main-menu' }, "");
     // Foydalanuvchi boshqa ilovaga o'tganda barcha animatsiyalarni to'xtatamiz
 // Telefon ekrani o'chganda ham ishlaydi — batareyani tejaydi
@@ -17413,6 +17447,44 @@ window.updateLivePreview = (prefix) => {
 //    tahrirlangan tovarni BOSHQA tovar ustiga yozib yuborardi.
 //    Endi yozishdan oldin o'sha indeksdagi tovar AYNAN shu `id` ga tegishli
 //    ekani tekshiriladi; mos kelmasa — `id` bo'yicha to'g'ri joy topiladi.
+// Resolve the actual RTDB child key, then recheck identity inside the transaction.
+// Never use a compacted array index or a blind set after a concurrent move.
+let _productMutationLookup = null;
+function _lookupProductMutationKeys() {
+    if (!_productMutationLookup) {
+        _productMutationLookup = db.ref('products').once('value').then(snap => {
+            const keys = new Map();
+            snap.forEach(child => {
+                const p = child.val();
+                if (!p || p.id == null) return;
+                const id = String(p.id);
+                keys.set(id, keys.has(id) ? null : child.key);
+            });
+            return keys;
+        }).finally(() => { _productMutationLookup = null; });
+    }
+    return _productMutationLookup;
+}
+window._mutateExistingProduct = async (id, mutate) => {
+    if (id == null || typeof mutate !== 'function') throw new Error('Invalid product mutation');
+    const pid = String(id);
+    const local = productsDB.find(p => p && String(p.id) === pid);
+    const before = local && JSON.stringify(local);
+    const keys = await _lookupProductMutationKeys();
+    const key = keys.get(pid);
+    if (key == null) throw new Error('Product missing or ambiguous');
+    const result = await db.ref('products/' + key).transaction(cur => {
+        if (!cur || cur.id == null || String(cur.id) !== pid) return;
+        return mutate(cur);
+    }, undefined, false);
+    if (!result || !result.committed) throw new Error('Product changed');
+    // No optimistic mutation. Reconcile the confirmed snapshot only if no
+    // other local update has replaced or changed this object in the meantime.
+    const saved = result.snapshot && result.snapshot.val();
+    if (saved && local && productsDB.includes(local) && JSON.stringify(local) === before) Object.assign(local, saved);
+    return result;
+};
+
 window.saveProductAt = (idx) => {
     if (idx < 0 || idx >= productsDB.length) return Promise.reject(new Error("Noto'g'ri indeks"));
     var prod = productsDB[idx];
@@ -17948,7 +18020,7 @@ window.invBulkSetPrice = () => {
     let newP = parsePrice(document.getElementById('inv-bulk-price').value);
     if (!newP) { showToast("Yangi narx kiriting!", "warning"); return; }
     let proms = [];
-    ids.forEach(id => { let idx = productsDB.findIndex(x => x.id === id); if (idx !== -1) { productsDB[idx].price = newP; proms.push(saveProductAt(idx)); } });
+    ids.forEach(id => { proms.push(window._mutateExistingProduct(id, cur => ({...cur, price:newP}))); });
     Promise.all(proms).then(() => { showToast(ids.length + " ta narx yangilandi!", "success"); _afterBulk(); }).catch(() => showToast("Saqlashda xato!", "warning"));
 };
 window.invBulkPercent = (sign) => {
@@ -17969,8 +18041,11 @@ window.invBulkPercent = (sign) => {
         // 💰 Natija MINGGA yaxlitlanadi: 312 000 + 3% = 321 360 -> 321 000
         let np = window._roundSom(Number(p.price) * (1 + sign * pct / 100));
         if (np <= 0) { skipped++; return; }
-        p.price = np;
-        proms.push(saveProductAt(idx));
+        const expectedPrice = Number(p.price);
+        proms.push(window._mutateExistingProduct(id, cur => {
+            if (Number(cur.price) !== expectedPrice || (cur.oldPrice && Number(cur.oldPrice) > Number(cur.price))) return;
+            return {...cur, price:np};
+        }));
     });
     if (!proms.length) { showToast("O'zgartirish uchun mos tovar yo'q", "warning"); return; }
     Promise.all(proms).then(() => {
@@ -17998,8 +18073,8 @@ window.renderAdminInventory = () => {
 
     // — Qoldiq hisoblagich (razmerli bo'lsa razmerlar yig'indisi) —
     const _stockOf = (p) => (p.product_type === 'razmerli' && p.sizes)
-        ? p.sizes.reduce((a, x) => a + (x.stock || 0), 0)
-        : (p.stock !== undefined ? p.stock : 0);
+        ? p.sizes.reduce((a, x) => a + catalogRenderStock(x.stock), 0)
+        : (p.stock !== undefined ? catalogRenderStock(p.stock) : 10);
     const _rank = (s) => s <= 0 ? 0 : (s <= 3 ? 1 : 2); // tugagan -> kam -> yetarli
 
     // #30: ombor xulosasi (qoralama bo'lmaganlar bo'yicha)
@@ -18011,7 +18086,7 @@ window.renderAdminInventory = () => {
     // AYNI ro'yxatdan foydalanadi (ikki joyda ikki xil natija bo'lmasin).
     let items = window._invVisibleItems();
 
-    items = items.slice().sort((a, b) => _rank(_stockOf(a)) - _rank(_stockOf(b)));
+    items = items.filter(p => p && catalogRenderId(p.id) !== null).sort((a, b) => _rank(_stockOf(a)) - _rank(_stockOf(b)));
 
     // Ko'rinayotgan tovar soni — «Hammasini belgilash» nimani qamrashini
     // xo'jayin OLDINDAN bilishi uchun.
@@ -18041,41 +18116,42 @@ window.renderAdminInventory = () => {
     }
 
     c.innerHTML = summaryHtml + items.map(p => {
+        const safeId = catalogRenderId(p.id);
         let checked = window._invSelected[p.id] ? 'checked' : '';
         let selCls = window._invSelected[p.id] ? ' inv-selected' : '';
-        let checkbox = `<input type="checkbox" class="inv-check" ${checked} onchange="invToggleSelect(this, ${p.id})">`;
-        let codeHint = p.code ? `<span class="inv-code">${p.code}</span>` : '';
+        let checkbox = `<input type="checkbox" class="inv-check" ${checked} onchange="invToggleSelect(this, ${safeId})">`;
+        let codeHint = p.code ? `<span class="inv-code">${escHtml(p.code)}</span>` : '';
         let tot = _stockOf(p);
         let flag = tot <= 0 ? '<span class="inv-flag inv-flag-out">Tugagan</span>' : (tot <= 3 ? '<span class="inv-flag inv-flag-low">Kam qoldi</span>' : '');
         let urg = tot <= 0 ? ' inv-urg-out' : (tot <= 3 ? ' inv-urg-low' : '');
         if (p.product_type === 'razmerli' && p.sizes) {
             let sizesHtml = p.sizes.map((s, idx) => `
                 <div class="inv-size-row">
-                    <span class="inv-size-name">${s.size}</span>
+                    <span class="inv-size-name">${escHtml(s.size)}</span>
                     <div class="inv-controls">
-                        <input type="number" id="inv-input-${p.id}-${idx}" class="inv-input" value="${s.stock}">
-                        <button class="inv-btn" onclick="fastSaveSizeStock(${p.id}, ${idx})">Saqlash</button>
+                        <input type="number" id="inv-input-${safeId}-${idx}" class="inv-input" value="${catalogRenderStock(s.stock)}" data-expected-stock="${catalogRenderStock(s.stock)}" data-size="${escHtml(s.size)}" min="0" step="1">
+                        <button class="inv-btn" onclick="fastSaveSizeStock(${safeId}, ${idx})">Saqlash</button>
                     </div>
                 </div>`).join('');
             return `
             <div class="inventory-item${urg}${selCls}" style="flex-direction:column; align-items:stretch;">
                 <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-                    <div style="display:flex; align-items:center; flex:1; min-width:0;">${checkbox}<div class="inv-info"><h4>${p.name}${codeHint}</h4><p>${p.price.toLocaleString()} so'm ${flag}</p></div></div>
+                    <div style="display:flex; align-items:center; flex:1; min-width:0;">${checkbox}<div class="inv-info"><h4>${escHtml(p.name)}${codeHint}</h4><p>${escHtml((p.price ?? 0).toLocaleString())} so'm ${flag}</p></div></div>
                     <span class="inv-type-tag">Razmerli</span>
                 </div>
                 <div style="margin-top:10px; border-top:1px dashed var(--glass-border); padding-top:5px;">${sizesHtml}</div>
             </div>`;
         } else {
-            let st = p.stock !== undefined ? p.stock : 10;
-            let nameParts = (p.name || '').split('·');
-            let mainName = nameParts[0] ? nameParts[0].trim() : p.name;
-            let carHint = nameParts[1] ? `<span class="car-hint">· ${nameParts[1].trim()}</span>` : '';
+            let st = p.stock !== undefined ? catalogRenderStock(p.stock) : 10;
+            let nameParts = String(p.name || '').split('·');
+            let mainName = escHtml(nameParts[0] ? nameParts[0].trim() : p.name);
+            let carHint = nameParts[1] ? `<span class="car-hint">· ${escHtml(nameParts[1].trim())}</span>` : '';
             return `
             <div class="inventory-item${urg}${selCls}">
-                <div style="display:flex; align-items:center; flex:1; min-width:0;">${checkbox}<div class="inv-info"><h4>${mainName}${carHint}${codeHint}</h4><p>${p.price.toLocaleString()} so'm ${flag}</p></div></div>
+                <div style="display:flex; align-items:center; flex:1; min-width:0;">${checkbox}<div class="inv-info"><h4>${mainName}${carHint}${codeHint}</h4><p>${escHtml((p.price ?? 0).toLocaleString())} so'm ${flag}</p></div></div>
                 <div class="inv-controls">
-                    <input type="number" id="inv-input-${p.id}" class="inv-input" value="${st}">
-                    <button class="inv-btn" onclick="fastSaveStock(${p.id})">Saqlash</button>
+                    <input type="number" id="inv-input-${safeId}" class="inv-input" value="${st}" data-expected-stock="${st}" min="0" step="1">
+                    <button class="inv-btn" onclick="fastSaveStock(${safeId})">Saqlash</button>
                 </div>
             </div>`;
         }

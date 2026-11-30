@@ -185,6 +185,44 @@ window.updateLivePreview = (prefix) => {
 //    tahrirlangan tovarni BOSHQA tovar ustiga yozib yuborardi.
 //    Endi yozishdan oldin o'sha indeksdagi tovar AYNAN shu `id` ga tegishli
 //    ekani tekshiriladi; mos kelmasa — `id` bo'yicha to'g'ri joy topiladi.
+// Resolve the actual RTDB child key, then recheck identity inside the transaction.
+// Never use a compacted array index or a blind set after a concurrent move.
+let _productMutationLookup = null;
+function _lookupProductMutationKeys() {
+    if (!_productMutationLookup) {
+        _productMutationLookup = db.ref('products').once('value').then(snap => {
+            const keys = new Map();
+            snap.forEach(child => {
+                const p = child.val();
+                if (!p || p.id == null) return;
+                const id = String(p.id);
+                keys.set(id, keys.has(id) ? null : child.key);
+            });
+            return keys;
+        }).finally(() => { _productMutationLookup = null; });
+    }
+    return _productMutationLookup;
+}
+window._mutateExistingProduct = async (id, mutate) => {
+    if (id == null || typeof mutate !== 'function') throw new Error('Invalid product mutation');
+    const pid = String(id);
+    const local = productsDB.find(p => p && String(p.id) === pid);
+    const before = local && JSON.stringify(local);
+    const keys = await _lookupProductMutationKeys();
+    const key = keys.get(pid);
+    if (key == null) throw new Error('Product missing or ambiguous');
+    const result = await db.ref('products/' + key).transaction(cur => {
+        if (!cur || cur.id == null || String(cur.id) !== pid) return;
+        return mutate(cur);
+    }, undefined, false);
+    if (!result || !result.committed) throw new Error('Product changed');
+    // No optimistic mutation. Reconcile the confirmed snapshot only if no
+    // other local update has replaced or changed this object in the meantime.
+    const saved = result.snapshot && result.snapshot.val();
+    if (saved && local && productsDB.includes(local) && JSON.stringify(local) === before) Object.assign(local, saved);
+    return result;
+};
+
 window.saveProductAt = (idx) => {
     if (idx < 0 || idx >= productsDB.length) return Promise.reject(new Error("Noto'g'ri indeks"));
     var prod = productsDB[idx];
