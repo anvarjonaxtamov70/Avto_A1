@@ -100,7 +100,7 @@
     var out = [];
     for (var i = 0; i < raw.length; i++) {
       var t = raw[i];
-      out.push(SYN[t] || t);
+      out.push(Object.prototype.hasOwnProperty.call(SYN, t) ? SYN[t] : t);
     }
     return out;
   }
@@ -148,25 +148,23 @@
   // ⚠️ Indeks tovar OBYEKTIGA yozilmaydi! `saveProductAt` butun obyektni
   //    Firebase'ga yozadi — indeks ham bazaga tushib ketardi. Shuning
   //    uchun alohida Map ishlatiladi.
-  var IDX = new Map();
+  // Weak keys release removed/replaced product objects and avoid ID collisions.
+  var IDX = new WeakMap();
 
-  /** Tovar matni o'zgarganini arzon aniqlash uchun «barmoq izi». */
   function fp(p) {
-    return String(p.name || '') + '|' + String(p.code || '') + '|' +
-      String(p.aliases || '') + '|' + String(p.brand || '') + '|' +
-      String(p.model || '') + '|' + (p.categories || []).join(',') + '|' +
-      String(p.desc || '').length;
+    return [String(p.name ?? ''), String(p.code ?? ''), String(p.aliases ?? ''),
+      String(p.brand ?? ''), String(p.model ?? ''), String(p.category ?? ''),
+      Array.isArray(p.categories) ? p.categories.join(' ') : '', String(p.desc ?? '')];
   }
 
   function indexOf(p) {
-    var key = p.id;
-    var hit = IDX.get(key);
+    var hit = IDX.get(p);
     var stamp = fp(p);
-    if (hit && hit.stamp === stamp) return hit;
+    if (hit && stamp.every(function (v, i) { return v === hit.stamp[i]; })) return hit;
 
     var name = sNorm(p.name);
     var code = sNorm(p.code);
-    var cats = sNorm((p.categories || []).join(' ') + ' ' + (p.category || ''));
+    var cats = sNorm(stamp[6] + ' ' + stamp[5]);
     var brand = sNorm(p.brand);
     var model = sNorm(p.model);
     var alias = sNorm(p.aliases);      // qo'lda kiritilgan sinonimlar
@@ -177,7 +175,7 @@
     // «shovqinli» maydon, unga fuzzy qo'llash noto'g'ri natija beradi.
     var fuzzySrc = (name + ' ' + code + ' ' + alias + ' ' + brand + ' ' + model)
       .split(' ').filter(function (t) { return t.length >= 3; });
-    var seen = {}, ftok = [];
+    var seen = Object.create(null), ftok = [];
     for (var i = 0; i < fuzzySrc.length; i++) {
       var f = sFold(fuzzySrc[i]);
       if (f && !seen[f]) { seen[f] = 1; ftok.push(f); }
@@ -190,7 +188,7 @@
       nameFold: sFold(name),
       ftok: ftok
     };
-    IDX.set(key, idx);
+    IDX.set(p, idx);
     return idx;
   }
 
@@ -229,10 +227,10 @@
   }
 
   /** Fonetik + xato masofasi bo'yicha qo'shimcha bal. */
-  function fuzzyScore(idx, tokens) {
+  function fuzzyScore(idx, foldedTokens) {
     var s = 0;
-    for (var i = 0; i < tokens.length; i++) {
-      var qf = sFold(tokens[i]);
+    for (var i = 0; i < foldedTokens.length; i++) {
+      var qf = foldedTokens[i];
       if (qf.length < 3) continue;
       var best = 99;
       for (var j = 0; j < idx.ftok.length; j++) {
@@ -260,7 +258,7 @@
     var src = window.productsDB || [];
     var out = [];
     for (var i = 0; i < src.length; i++) {
-      if (src[i] && !src[i].is_draft) out.push(src[i]);
+      if (src[i] && typeof src[i] === 'object' && !Array.isArray(src[i]) && !src[i].is_draft) out.push(src[i]);
     }
     return out;
   }
@@ -296,13 +294,13 @@
     // 2-bosqich: aniq moslik kam bo'lsa xato masofasini qo'shamiz
     var MIN_RESULTS = 3;
     if (exact.length < MIN_RESULTS && whole.length >= 3) {
-      var have = {};
-      for (i = 0; i < exact.length; i++) have[exact[i].p.id] = 1;
+      var have = new Set(exact.map(function (x) { return x.p.id; }));
+      var foldedTokens = tokens.map(sFold);
       for (i = 0; i < list.length; i++) {
         p = list[i];
-        if (have[p.id]) continue;
+        if (have.has(p.id)) continue;
         idx = indexOf(p);
-        var fs = fuzzyScore(idx, tokens);
+        var fs = fuzzyScore(idx, foldedTokens);
         if (fs > 0) exact.push({ p: p, s: fs });
       }
     }
@@ -315,5 +313,5 @@
   };
 
   // Katalog yangilanganda keshni tozalash uchun (ixtiyoriy chaqiriladi)
-  window._smartSearchReset = function () { IDX.clear(); };
+  window._smartSearchReset = function () { IDX = new WeakMap(); };
 })();
