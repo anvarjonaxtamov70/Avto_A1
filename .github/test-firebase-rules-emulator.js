@@ -11,7 +11,7 @@ async function main(){
   const other=env.authenticatedContext('other').database();
   const admin=env.authenticatedContext('5105291033').database();
   const guest=env.unauthenticatedContext().database();
-  const at=(db,p)=>ref(db,p);
+  const at=(db,p)=>p ? ref(db,p) : ref(db);
   try{
     await env.withSecurityRulesDisabled(async c=>{
       await set(at(c.database(),''),{users:{customer:{profile:{name:'Ali',vip:{manual:'vip'}},orders:{o1:{status:'kutilmoqda',total:100}},phase2:{cashbackTotal:1000}},other:{profile:{name:'Vali'}}},products:{p1:{price:100,stock:5,name:'Part'}}});
