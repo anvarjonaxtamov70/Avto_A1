@@ -21904,8 +21904,12 @@ html[data-theme="light"] .card-stock-low{ color:#9A6A0A; background:rgba(154,122
     // — Tovardan narx/stok/reytingni xavfsiz olish (oddiy + razmerli) —
     function priceOf(p){
       if (p.product_type === 'razmerli' && Array.isArray(p.sizes) && p.sizes.length){
-        var nums = p.sizes.map(function(s){ return Number(s.price); }).filter(function(n){ return n > 0; });
-        if (nums.length) return Math.min.apply(null, nums);
+        var lowest = Infinity, found = false;
+        for (var i = 0; i < p.sizes.length; i++) {
+          var value = Number(p.sizes[i] && p.sizes[i].price);
+          if (value > 0) { lowest = Math.min(lowest, value); found = true; }
+        }
+        if (found) return lowest;
       }
       return Number(p.price) || 0;
     }
@@ -21947,14 +21951,12 @@ html[data-theme="light"] .card-stock-low{ color:#9A6A0A; background:rgba(154,122
       });
       if (s.sort !== 'relevance'){
         // Stabil saralash: asl tartibni indeks bilan saqlaymiz (teng qiymatда sakramaydi)
-        out = out.map(function(p, i){ return { p: p, i: i }; });
+        var keyOf = s.sort === 'price-asc' || s.sort === 'price-desc' ? priceOf :
+          s.sort === 'rating' ? ratingOf : s.sort === 'new' ? createdOf : function(){ return 0; };
+        var direction = s.sort === 'price-asc' ? 1 : -1;
+        out = out.map(function(p, i){ return { p: p, i: i, key: keyOf(p) }; });
         out.sort(function(a, b){
-          var d = 0;
-          if (s.sort === 'price-asc')  d = priceOf(a.p) - priceOf(b.p);
-          else if (s.sort === 'price-desc') d = priceOf(b.p) - priceOf(a.p);
-          else if (s.sort === 'rating') d = ratingOf(b.p) - ratingOf(a.p);
-          else if (s.sort === 'new')    d = createdOf(b.p) - createdOf(a.p);
-          return d !== 0 ? d : (a.i - b.i);
+          return ((a.key - b.key) * direction) || (a.i - b.i);
         });
         out = out.map(function(o){ return o.p; });
       }
@@ -31269,7 +31271,7 @@ html body .flying-img.mo-fly {
     var out = [];
     for (var i = 0; i < raw.length; i++) {
       var t = raw[i];
-      out.push(SYN[t] || t);
+      out.push(Object.prototype.hasOwnProperty.call(SYN, t) ? SYN[t] : t);
     }
     return out;
   }
@@ -31317,25 +31319,23 @@ html body .flying-img.mo-fly {
   // ⚠️ Indeks tovar OBYEKTIGA yozilmaydi! `saveProductAt` butun obyektni
   //    Firebase'ga yozadi — indeks ham bazaga tushib ketardi. Shuning
   //    uchun alohida Map ishlatiladi.
-  var IDX = new Map();
+  // Weak keys release removed/replaced product objects and avoid ID collisions.
+  var IDX = new WeakMap();
 
-  /** Tovar matni o'zgarganini arzon aniqlash uchun «barmoq izi». */
   function fp(p) {
-    return String(p.name || '') + '|' + String(p.code || '') + '|' +
-      String(p.aliases || '') + '|' + String(p.brand || '') + '|' +
-      String(p.model || '') + '|' + (p.categories || []).join(',') + '|' +
-      String(p.desc || '').length;
+    return [String(p.name ?? ''), String(p.code ?? ''), String(p.aliases ?? ''),
+      String(p.brand ?? ''), String(p.model ?? ''), String(p.category ?? ''),
+      Array.isArray(p.categories) ? p.categories.join(' ') : '', String(p.desc ?? '')];
   }
 
   function indexOf(p) {
-    var key = p.id;
-    var hit = IDX.get(key);
+    var hit = IDX.get(p);
     var stamp = fp(p);
-    if (hit && hit.stamp === stamp) return hit;
+    if (hit && stamp.every(function (v, i) { return v === hit.stamp[i]; })) return hit;
 
     var name = sNorm(p.name);
     var code = sNorm(p.code);
-    var cats = sNorm((p.categories || []).join(' ') + ' ' + (p.category || ''));
+    var cats = sNorm(stamp[6] + ' ' + stamp[5]);
     var brand = sNorm(p.brand);
     var model = sNorm(p.model);
     var alias = sNorm(p.aliases);      // qo'lda kiritilgan sinonimlar
@@ -31346,7 +31346,7 @@ html body .flying-img.mo-fly {
     // «shovqinli» maydon, unga fuzzy qo'llash noto'g'ri natija beradi.
     var fuzzySrc = (name + ' ' + code + ' ' + alias + ' ' + brand + ' ' + model)
       .split(' ').filter(function (t) { return t.length >= 3; });
-    var seen = {}, ftok = [];
+    var seen = Object.create(null), ftok = [];
     for (var i = 0; i < fuzzySrc.length; i++) {
       var f = sFold(fuzzySrc[i]);
       if (f && !seen[f]) { seen[f] = 1; ftok.push(f); }
@@ -31359,7 +31359,7 @@ html body .flying-img.mo-fly {
       nameFold: sFold(name),
       ftok: ftok
     };
-    IDX.set(key, idx);
+    IDX.set(p, idx);
     return idx;
   }
 
@@ -31398,10 +31398,10 @@ html body .flying-img.mo-fly {
   }
 
   /** Fonetik + xato masofasi bo'yicha qo'shimcha bal. */
-  function fuzzyScore(idx, tokens) {
+  function fuzzyScore(idx, foldedTokens) {
     var s = 0;
-    for (var i = 0; i < tokens.length; i++) {
-      var qf = sFold(tokens[i]);
+    for (var i = 0; i < foldedTokens.length; i++) {
+      var qf = foldedTokens[i];
       if (qf.length < 3) continue;
       var best = 99;
       for (var j = 0; j < idx.ftok.length; j++) {
@@ -31429,7 +31429,7 @@ html body .flying-img.mo-fly {
     var src = window.productsDB || [];
     var out = [];
     for (var i = 0; i < src.length; i++) {
-      if (src[i] && !src[i].is_draft) out.push(src[i]);
+      if (src[i] && typeof src[i] === 'object' && !Array.isArray(src[i]) && !src[i].is_draft) out.push(src[i]);
     }
     return out;
   }
@@ -31465,13 +31465,13 @@ html body .flying-img.mo-fly {
     // 2-bosqich: aniq moslik kam bo'lsa xato masofasini qo'shamiz
     var MIN_RESULTS = 3;
     if (exact.length < MIN_RESULTS && whole.length >= 3) {
-      var have = {};
-      for (i = 0; i < exact.length; i++) have[exact[i].p.id] = 1;
+      var have = new Set(exact.map(function (x) { return x.p.id; }));
+      var foldedTokens = tokens.map(sFold);
       for (i = 0; i < list.length; i++) {
         p = list[i];
-        if (have[p.id]) continue;
+        if (have.has(p.id)) continue;
         idx = indexOf(p);
-        var fs = fuzzyScore(idx, tokens);
+        var fs = fuzzyScore(idx, foldedTokens);
         if (fs > 0) exact.push({ p: p, s: fs });
       }
     }
@@ -31484,7 +31484,7 @@ html body .flying-img.mo-fly {
   };
 
   // Katalog yangilanganda keshni tozalash uchun (ixtiyoriy chaqiriladi)
-  window._smartSearchReset = function () { IDX.clear(); };
+  window._smartSearchReset = function () { IDX = new WeakMap(); };
 })();
 </script>
 
