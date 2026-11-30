@@ -5,18 +5,31 @@ const slice=(a,b)=>{let i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&j>
 function deferred(){let resolve,reject;const p=new Promise((a,b)=>{resolve=a;reject=b});return {p,resolve,reject};}
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function main(){
-  let reply=deferred(),uid='old',saved=0,notified=0,success=0,warnings=0,calls=0,added=[];
+  let reply=deferred(),uid='old',saved=0,notified=0,success=0,warnings=0,calls=0,added=[],ids=[];
   const it={sid:'s1'},input={value:'hello',blur(){}},S={item:it,input,form:{classList:{remove(){}}},mine:{}};
   let now=10000;
-  const c={W:{_workerPost:()=>{calls++;return reply.p}},Date:{now:()=>now},S,REACT:{},authUid:()=>uid,esc:String,capOf:()=>'',whoAmI:()=>({}),persistReply:async()=>{saved++},notifyAdmins:()=>{notified++},addMine:(s,r)=>added.push(r),renderMine(){},anim(){},hap(){},toast:(m,t)=>t==='success'?success++:warnings++,burst(){},paintLike(){},lsSet(){},trimMap:x=>x,lastSend:0};
-  vm.createContext(c);vm.runInContext(slice('    async function sendStoryReply(','    /* ═══════════════ 6)'),c);
+  const c={W:{_workerPost:(path,body)=>{calls++;ids.push(body.requestId);return reply.p}},Date:{now:()=>now},S,REACT:{},authUid:()=>uid,syncPrivateStoryCache:()=>uid,storePrivateStory(){},esc:String,capOf:()=>'',whoAmI:()=>({}),persistReply:async()=>{saved++},notifyAdmins:()=>{notified++},addMine:(s,r)=>added.push(r),renderMine(){},anim(){},hap(){},toast:(m,t)=>t==='success'?success++:warnings++,burst(){},paintLike(){},lsSet(){},trimMap:x=>x,lastSend:0};
+  vm.createContext(c);vm.runInContext(slice('    var pendingStoryRequests = new Map();','    /* ═══════════════ 6)'),c);
   let p=c.sendReply('hello');await c.sendReply('hello');assert.equal(calls,1);
   reply.reject(Error('lost response'));await p;assert.equal(saved,0);assert.equal(added.length,0);assert.equal(input.value,'hello');assert.equal(success,0);
-  now+=5000;reply=deferred();p=c.sendReply('hello');input.value='new draft';reply.resolve({resp:{status:200},data:{ok:true}});await p;assert.equal(input.value,'new draft');assert.equal(added.length,1);assert.equal(success,1);
+  now+=5000;reply=deferred();p=c.sendReply('hello');input.value='new draft';reply.resolve({resp:{status:200},data:{ok:true}});await p;assert.equal(input.value,'new draft');assert.equal(added.length,1);assert.equal(success,1);assert.equal(ids[0],ids[1]);assert.match(ids[0],/^[A-Za-z0-9_-]{16,80}$/);
   now+=5000;reply=deferred();p=c.sendReply('new draft');reply.resolve({resp:{status:503},data:{}});await p;assert.equal(saved,0);assert.equal(added.length,1);
   reply=deferred();p=c.sendReaction('❤️');reply.resolve({resp:{status:429},data:{}});await p;assert.equal(c.REACT.s1,undefined);
   reply=deferred();p=c.sendReaction('❤️');reply.resolve({resp:{status:200},data:{ok:true}});await p;assert.equal(c.REACT.s1,'❤️');
   delete c.W._workerPost;assert.equal(await c.sendStoryReply(it,{x:'legacy'},false,'legacy'),true);assert.equal(saved,1);assert.equal(notified,1);
+
+  // Real cache helpers: old unowned messages never render for a new account.
+  const storage={'a1sv_mine_v1':{s1:[{x:'private legacy'}]},'a1sv_mine_v2:A':{s1:[{x:'A private'}]}};
+  let owner='A';
+  const cache={authUid:()=>owner,lsGet:k=>JSON.parse(JSON.stringify(storage[k]||{})),lsSet:(k,v)=>{storage[k]=JSON.parse(JSON.stringify(v))},trimMap:x=>x};
+  vm.createContext(cache);vm.runInContext(slice('    var MINE = {}, REACT = {}','    function renderMine(it)'),cache);
+  cache.syncPrivateStoryCache();assert.equal(cache.MINE.s1[0].x,'A private');
+  owner='B';cache.syncPrivateStoryCache();assert.equal(cache.MINE.s1,undefined);
+  cache.addMine('s1',{rid:'r1',x:'B private',t:1,s:0});
+  cache.addMine('s1',{rid:'r1',x:'B private',t:2,s:0});assert.equal(cache.MINE.s1.length,1);
+  owner='';cache.syncPrivateStoryCache();assert.equal(cache.MINE.s1,undefined);
+  owner='A';cache.syncPrivateStoryCache();assert.equal(cache.MINE.s1[0].x,'A private');
+  owner='B';cache.syncPrivateStoryCache();assert.equal(cache.MINE.s1[0].x,'B private');
 
   let post=deferred(),current={uid:'legacy',getIdToken:async()=> 'token'},signs=0,reloads=0,requests=0;
   const A={get currentUser(){return current},async signInWithCustomToken(){signs++;current={uid:'777000111'}}};

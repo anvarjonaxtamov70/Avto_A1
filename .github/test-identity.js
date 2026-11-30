@@ -580,6 +580,31 @@ async function main() {
   r = await call('/story-answer', { short: appShort, text: 'Yangi hisobga', botAuth: botAuth('story-answer', ADMINS[0], [appShort, 'Yangi hisobga']) });
   eq(r.data.uid, TG2, 'birlashtirilgan mijozga javob Telegram hisobiga boradi');
 
+  // ===== Idempotent customer story replies =====
+  resetWorld(baseData());
+  const request = {initData:initDataFor(TG,'Ali'),sid:'reklama__k1',x:'Same reply',requestId:'story_request_123456789'};
+  const [first,second] = await Promise.all([call('/story-reply',request),call('/story-reply',request)]);
+  eq(first.status,200,'first parallel story reply succeeds');
+  eq(second.status,200,'second parallel story reply succeeds');
+  eq(first.data.rid,second.data.rid,'same request shares durable reply ID');
+  eq(first.data.at,second.data.at,'same request shares durable timestamp');
+  eq(Object.keys(db.read('story_replies/reklama__k1/'+TG)).length,1,'parallel retries save one message');
+  eq(tgBy('sendMessage').length,3,'parallel retries notify admins once');
+  r=await call('/story-reply',{...request,x:'Different'});
+  eq(r.status,409,'same request ID cannot change message');
+  eq(Object.keys(db.read('story_replies/reklama__k1/'+TG)).length,1,'conflict preserves original message');
+  const idx=Object.keys(db.read('story_reply_index'))[0];
+  db.set('story_reply_index/'+idx,null);
+  r=await call('/story-reply',request);
+  eq(r.status,200,'retry repairs lost reply index');
+  eq(db.read('story_reply_index/'+idx+'/rid'),first.data.rid,'repaired index links original message');
+  eq(tgBy('sendMessage').length,3,'index repair does not duplicate notification');
+  r=await call('/story-reply',{...request,requestId:'invalid'});
+  eq(r.status,400,'malformed request ID rejected');
+  r=await call('/story-reply',{...request,initData:initDataFor(TG2,'Vali')});
+  eq(r.status,200,'another account may use same client request ID');
+  ok(r.data.rid!==first.data.rid,'request ID scoped to account');
+
   // ===== 8) /upload — ilovadagi admin idToken bilan =====
   console.log('▶ 8) /upload (idToken)');
   const up = async (tok) => {
