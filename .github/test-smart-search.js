@@ -299,6 +299,39 @@ t('keshni tozalash funksiyasi ishlaydi', () => {
   ok(find('porshen').indexOf(1) !== -1, 'tozalangandan keyin ham ishlashi kerak');
 });
 
+t('same-length description and category edits invalidate cache', () => {
+  const saved = W.productsDB;
+  try {
+    const product = {id:901,name:'part',desc:'alpha',category:'gazel',stock:1};
+    W.productsDB = [product];
+    eq(top('alpha'),901);
+    product.desc='bravo';
+    eq(top('bravo'),901);eq(find('alpha').length,0);
+    product.category='cobalt';
+    eq(top('cobalt'),901);eq(find('gazel').length,0);
+  } finally { W.productsDB=saved;W._smartSearchReset(); }
+});
+t('prototype names and malformed catalog rows do not break search', () => {
+  const saved = W.productsDB;
+  try {
+    W.productsDB=[null,123,{id:902,name:'constructor',categories:{x:'gazel'},stock:1}];
+    eq(top('constructor'),902);
+    eq(find('zzzzzz').length,0);
+  } finally { W.productsDB=saved;W._smartSearchReset(); }
+});
+t('price sort computes each variant price once and keeps ties stable', () => {
+  const start=HTML.indexOf('(function searchFilterSort(){');
+  const end=HTML.indexOf('// — Toolbar',start);
+  ok(start>=0&&end>start);
+  const c={window:{}};vm.createContext(c);
+  vm.runInContext(HTML.slice(start,end)+'})();',c);
+  c.window._sfsState.sort='price-asc';
+  let reads=0;
+  const products=[30,10,10,20].map((price,i)=>({id:i,product_type:'razmerli',sizes:[{get price(){reads++;return price}}]}));
+  eq(JSON.stringify(c.window._sfsApply(products).map(p=>p.id)),'[1,2,3,0]');
+  eq(reads,4);
+});
+
 /* ================================================================ *
  * 11) TEZLIK
  * ================================================================ */
