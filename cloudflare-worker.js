@@ -3139,7 +3139,7 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
   //    marta kelardi. Endi yuborishdan OLDIN bazaga "sending" yoziladi va
   //    keyingi urinishlar uni ko'rib qayta yubormaydi. Belgi yozilmasa — bu
   //    safar yubormaymiz (keyingi urinish yuboradi).
-  const sendNoticeOnce = async (key, payload) => {
+  const sendNoticeOnce = async (key, send, onSent) => {
     try {
       // Fence the durable send marker with the current event lease. An expired
       // worker must not start another Telegram send after a new worker claims.
@@ -3167,8 +3167,21 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
       return;
     }
     done[key] = "sending";
-    const res = await telegramCall(env, "sendMessage", payload);
-    if (res.ok) done[key] = true;
+    const res = await send();
+    if (res.ok) {
+      if (onSent) {
+        try {
+          await onSent(res);
+        } catch (_) {
+          // Telegram already accepted the message. Never repeat a send just
+          // because storing its ID failed. Keep explicit reconciliation state.
+          done[key] = "uncertain: message ID projection failed";
+          errors.push(key + ": message ID projection failed");
+          return;
+        }
+      }
+      done[key] = true;
+    }
     else if (res.permanent) done[key] = "err: " + res.error;
     else if (res.uncertain) done[key] = "uncertain: " + res.error;
     else {
@@ -3179,7 +3192,7 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
       errors.push(key + ": " + res.error);
     }
   };
-  const sendCustomerOnce = (payload) => sendNoticeOnce("customer", payload);
+  const sendCustomerOnce = (payload) => sendNoticeOnce("customer", () => telegramCall(env, "sendMessage", payload));
   let cleanupOrder = null;
 
   try {
@@ -3206,14 +3219,15 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
       if (event.type === "order_created") {
         for (const adminId of admins) {
           const key = "admin_" + adminId;
-          if (done[key]) continue;
           if (msgs[adminId]) { done[key] = true; continue; }
-          const res = await adminCardSend(env, "sendMessage", { chat_id: adminId }, card, keyboard);
-          if (res.ok && res.result && res.result.message_id != null) {
-            msgs[adminId] = res.result.message_id;
-            await rtdbPatch(ctx.dbUrl, "order_tg/" + event.orderKey + "/msgs", { [adminId]: res.result.message_id }, token);
-          }
-          record(key, res);
+          if (done[key]) continue;
+          await sendNoticeOnce(key,
+            () => adminCardSend(env, "sendMessage", { chat_id: adminId }, card, keyboard),
+            async (res) => {
+              if (!res.result || res.result.message_id == null) throw new Error("missing message ID");
+              await rtdbPatch(ctx.dbUrl, "order_tg/" + event.orderKey + "/msgs", { [adminId]: res.result.message_id }, token);
+              msgs[adminId] = res.result.message_id;
+            });
         }
         if (!done.customer) {
           if (!isTelegramChatId(uid)) done.customer = "skip";
@@ -3253,7 +3267,7 @@ async function deliverOrderOutbox(ctx, token, env, outboxKey) {
             if (done[key]) continue;
             const payload = { chat_id: adminId, text: alert, parse_mode: "HTML" };
             if (msgs[adminId]) payload.reply_parameters = { message_id: msgs[adminId], allow_sending_without_reply: true };
-            await sendNoticeOnce(key, payload);
+            await sendNoticeOnce(key, () => telegramCall(env, "sendMessage", payload));
           }
         }
         if (!done.customer) {
