@@ -642,14 +642,17 @@ class BoundedTTLCache:
         self._ttl = ttl_seconds
 
     def _expired(self, ts):
-        return (time.time() - ts) > self._ttl
+        return (time.monotonic() - ts) > self._ttl
 
     def _prune(self):
-        now = time.time()
-        for k in [k for k, (_, ts) in list(self._store.items()) if (now - ts) > self._ttl]:
-            self._store.pop(k, None)
-        while len(self._store) > self._max:
-            self._store.popitem(last=False)  # eng eski (LRU)
+        # Every insertion/access moves the key to the end with a monotonic
+        # timestamp. Expired entries therefore form a prefix of the LRU.
+        now = time.monotonic()
+        while self._store:
+            _, (_, ts) = next(iter(self._store.items()))
+            if len(self._store) <= self._max and now - ts <= self._ttl:
+                break
+            self._store.popitem(last=False)
 
     def __contains__(self, key):
         item = self._store.get(key)
@@ -665,12 +668,12 @@ class BoundedTTLCache:
         if self._expired(item[1]):
             self._store.pop(key, None)
             raise KeyError(key)
-        item[1] = time.time()
+        item[1] = time.monotonic()
         self._store.move_to_end(key)
         return item[0]
 
     def __setitem__(self, key, value):
-        self._store[key] = [value, time.time()]
+        self._store[key] = [value, time.monotonic()]
         self._store.move_to_end(key)
         self._prune()
 
@@ -1116,9 +1119,9 @@ def _mini_active_chat(uid, data):
 # =====================================================================
 BLOCKED_TEXT = ("⛔ Hisobingiz administrator tomonidan bloklangan.\n"
                 "Bot va ilovadan foydalanib bo'lmaydi.")
-_BLOCKED_CACHE = {}
 _BLOCKED_TTL = 60
-_BLOCKED_NOTIFIED = {}
+_BLOCKED_CACHE = BoundedTTLCache(max_size=5000, ttl_seconds=_BLOCKED_TTL)
+_BLOCKED_NOTIFIED = BoundedTTLCache(max_size=5000, ttl_seconds=600)
 
 
 async def is_user_blocked(uid) -> bool:
@@ -1128,14 +1131,14 @@ async def is_user_blocked(uid) -> bool:
         return False
     if uid_i in ADMIN_IDS:
         return False
-    now = time.time()
+    now = time.monotonic()
     hit = _BLOCKED_CACHE.get(uid_i)
     if hit and hit[1] > now:
         return hit[0]
     val = await firebase_get(f"blocked_users/{uid_i}")
     blocked = bool(val)
-    if len(_BLOCKED_CACHE) > 5000:
-        _BLOCKED_CACHE.clear()
+    # Fixed deadline: a frequent request must not prolong a cached block
+    # decision. The TTL cache's access-based expiry only bounds memory.
     _BLOCKED_CACHE[uid_i] = (blocked, now + _BLOCKED_TTL)
     return blocked
 
@@ -1151,11 +1154,10 @@ class BlockedUserMiddleware(BaseMiddleware):
                 if cq is not None:
                     await cq.answer(BLOCKED_TEXT, show_alert=True)
                 elif getattr(event, "message", None) is not None:
-                    now = time.time()
-                    if now - _BLOCKED_NOTIFIED.get(user.id, 0) > 600:
+                    now = time.monotonic()
+                    last = _BLOCKED_NOTIFIED.get(user.id)
+                    if last is None or now - last > 600:
                         _BLOCKED_NOTIFIED[user.id] = now
-                        if len(_BLOCKED_NOTIFIED) > 5000:
-                            _BLOCKED_NOTIFIED.clear()
                         await bot.send_message(user.id, BLOCKED_TEXT)
             except Exception as e:
                 logging.warning(f"Bloklangan foydalanuvchiga javob yuborilmadi ({user.id}): {e}")

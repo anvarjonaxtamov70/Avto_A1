@@ -13,14 +13,17 @@ class BoundedTTLCache:
         self._ttl = ttl_seconds
 
     def _expired(self, ts):
-        return (time.time() - ts) > self._ttl
+        return (time.monotonic() - ts) > self._ttl
 
     def _prune(self):
-        now = time.time()
-        for k in [k for k, (_, ts) in list(self._store.items()) if (now - ts) > self._ttl]:
-            self._store.pop(k, None)
-        while len(self._store) > self._max:
-            self._store.popitem(last=False)  # eng eski (LRU)
+        # Every insertion/access moves the key to the end with a monotonic
+        # timestamp. Expired entries therefore form a prefix of the LRU.
+        now = time.monotonic()
+        while self._store:
+            _, (_, ts) = next(iter(self._store.items()))
+            if len(self._store) <= self._max and now - ts <= self._ttl:
+                break
+            self._store.popitem(last=False)
 
     def __contains__(self, key):
         item = self._store.get(key)
@@ -36,12 +39,12 @@ class BoundedTTLCache:
         if self._expired(item[1]):
             self._store.pop(key, None)
             raise KeyError(key)
-        item[1] = time.time()
+        item[1] = time.monotonic()
         self._store.move_to_end(key)
         return item[0]
 
     def __setitem__(self, key, value):
-        self._store[key] = [value, time.time()]
+        self._store[key] = [value, time.monotonic()]
         self._store.move_to_end(key)
         self._prune()
 
