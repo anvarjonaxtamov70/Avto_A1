@@ -61,8 +61,8 @@ Avto_A1/
 localStorage.avto_nosw = '1'
 ```
 
-so'ng sahifani qayta yuklang — Service Worker o'chadi va barcha keshlar
-tozalanadi. Qaytarish uchun `localStorage.removeItem('avto_nosw')`.
+so'ng sahifani qayta yuklang — Avto A1 Service Worker ro'yxatdan chiqariladi
+va faqat Avto A1 keshlar tozalanadi. Shu domendagi boshqa ilovalarga tegilmaydi. Qaytarish uchun `localStorage.removeItem('avto_nosw')`.
 
 Katalog ham telefon xotirasida saqlanadi (`avto_catalog_v1`, 1 kun) — ilova
 ochilishi bilan tovarlar **darhol** ko'rinadi, Firebase javobi kelgach

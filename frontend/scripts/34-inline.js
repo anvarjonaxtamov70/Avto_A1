@@ -122,12 +122,15 @@
 
             if (off) {
                 // 🛟 O'chirish kaliti: ro'yxatdan chiqaramiz va keshlarni tozalaymiz
+                var ownScope = new URL('./', new URL('sw.js', document.baseURI || location.href)).href;
                 navigator.serviceWorker.getRegistrations().then(function (rs) {
-                    rs.forEach(function (r) { r.unregister(); });
+                    return Promise.all(rs.filter(function (r) { return r.scope === ownScope; }).map(function (r) { return r.unregister(); }));
                 }).catch(function () {});
                 try {
                     if (window.caches && caches.keys) {
-                        caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); });
+                        caches.keys().then(function (ks) {
+                            return Promise.all(ks.filter(function (k) { return /^a1-v\d+-(?:shell|assets|build)$/.test(k); }).map(function (k) { return caches.delete(k); }));
+                        }).catch(function () {});
                     }
                 } catch (e) {}
                 if (window._dlog) window._dlog('[sw] o\'chirildi (avto_nosw=1)');
