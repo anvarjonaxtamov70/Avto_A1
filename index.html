@@ -15932,9 +15932,14 @@ window.exitSearch = () => {
     if(typeof originalExitSearch === 'function') originalExitSearch();
 };
 // 🔢 RAQAMLARNI SILLIQ HISOB-KITOB QILUVCHI MOTOR
+const priceAnimationFrames = new WeakMap();
 window.animatePrice = (id, end) => {
     let obj = document.getElementById(id);
-    if(!obj) return;
+    if(!obj || !Number.isFinite(end)) return;
+    const previous = priceAnimationFrames.get(obj);
+    if (previous) window.cancelAnimationFrame(previous.frame);
+    priceAnimationFrames.delete(obj);
+    const animation = { frame: null };
     
     // Hozirgi ekrandagi raqamni aniqlaymiz (so'm so'zini olib tashlab)
     let start = parseInt(obj.innerText.replace(/[^0-9]/g, '')) || 0;
@@ -15944,22 +15949,28 @@ window.animatePrice = (id, end) => {
     let startTime = null;
     
     function step(timestamp) {
-        if (!startTime) startTime = timestamp;
+        if (priceAnimationFrames.get(obj) !== animation) return;
+        if (!obj.isConnected) { priceAnimationFrames.delete(obj); return; }
+        if (startTime === null) startTime = timestamp;
         let progress = Math.min((timestamp - startTime) / duration, 1);
         
         // Matematik hisob: boshlang'ich va oxirgi raqam orasidagi yo'l
         let current = Math.floor(progress * (end - start) + start);
         
         // Ekranga chiroyli qilib chiqaramiz
-        obj.innerHTML = current.toLocaleString() + " so'm";
+        obj.textContent = current.toLocaleString() + " so'm";
         
         if (progress < 1) {
-            window.requestAnimationFrame(step);
+            animation.frame = window.requestAnimationFrame(step);
+        } else {
+            priceAnimationFrames.delete(obj);
         }
     }
-    window.requestAnimationFrame(step);
+    priceAnimationFrames.set(obj, animation);
+    animation.frame = window.requestAnimationFrame(step);
 };
-const revealObserver = new IntersectionObserver((entries, observer) => {
+const revealObserved = new Set();
+const revealObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver((entries, observer) => {
     // 🎬 STAGGERED ENTRY: ayni vaqtda ko'ringan kartalar KETMA-KET (45ms oraliq)
     //    paydo bo'ladi. Animatsiyani CSS transition (reveal-item) beradi; biz faqat
     //    '.active' ni staggered VAQTDA qo'shamiz -> transition-delay ishlatilmaydi,
@@ -15970,22 +15981,34 @@ const revealObserver = new IntersectionObserver((entries, observer) => {
     try { lite = document.documentElement.classList.contains('lite') || window.__perfLite; } catch(e){}
     var i = 0;
     entries.forEach(entry => {
-        if (entry.isIntersecting) {
-            var el = entry.target;
-            observer.unobserve(entry.target);
+        var el = entry.target;
+        if (!el.isConnected) {
+            observer.unobserve(el);
+            revealObserved.delete(el);
+            return;
+        }
+        if (entry.isIntersecting && revealObserved.has(el)) {
+            observer.unobserve(el);
+            revealObserved.delete(el);
             if (reduce || lite) { el.classList.add('active'); return; }
             var delay = Math.min(i, 8) * 45;   // eng ko'pi 8 ta karta staggerlanadi
             i++;
-            if (delay > 0) setTimeout(function(){ el.classList.add('active'); }, delay);
+            if (delay > 0) setTimeout(function(){ if (el.isConnected) el.classList.add('active'); }, delay);
             else el.classList.add('active');
         }
     });
 }, { 
     threshold: 0.05,
     rootMargin: '0px 0px -10px 0px'
-});
+}) : null;
 
 function initReveal() {
+    revealObserved.forEach(el => {
+        if (!el.isConnected || el.classList.contains('active')) {
+            if (revealObserver) revealObserver.unobserve(el);
+            revealObserved.delete(el);
+        }
+    });
     document.querySelectorAll('.luxury-card, .section-title, .neon-brand-card').forEach(el => {
         // Agar allaqachon ko'ringan bo'lsa — o'tkazib yuboramiz
         // Bu tepaga qaytganda rasmlar o'chib-yonishini to'xtatadi
@@ -15993,7 +16016,10 @@ function initReveal() {
         if (el.classList.contains('reveal-item')) return;
         
         el.classList.add('reveal-item');
-        revealObserver.observe(el);
+        if (revealObserver) {
+            revealObserved.add(el);
+            revealObserver.observe(el);
+        } else el.classList.add('active');
     });
     // 🌊 Yangi render bo'lgan kartalar rasmlarini parallax kuzatuviga ulaymiz
     try { if (typeof window._scanParallax === 'function') window._scanParallax(); } catch(e){}
@@ -16047,7 +16073,7 @@ function initReveal() {
 
     function apply(){
         ticking = false;
-        if (disabled()) return;
+        if (disabled() || document.hidden) return;
         var vh = window.innerHeight || document.documentElement.clientHeight || 1;
         var mid = vh / 2;
         visible.forEach(function(img){
@@ -16061,7 +16087,7 @@ function initReveal() {
         });
     }
     function schedule(){
-        if (ticking) return;
+        if (ticking || disabled() || document.hidden || !visible.size) return;
         ticking = true;
         window.requestAnimationFrame(apply);
     }
@@ -16080,7 +16106,7 @@ function initReveal() {
         observed.forEach(function(img){
             if (!img.isConnected) { if (io) io.unobserve(img); observed.delete(img); visible.delete(img); }
         });
-        if (disabled()) return;
+        if (disabled() || typeof IntersectionObserver !== 'function') return;
         var obs = ensureObserver();
         document.querySelectorAll('.luxury-card .img-wrap img:not(.ux-parallax)').forEach(function(img){
             img.classList.add('ux-parallax');
