@@ -58,7 +58,14 @@ async def last_undoable_mutation(deps, user_id, scan=25):
             continue
         if rec.get("reverted") or rec.get("is_undo"):
             continue
-        if not rec.get("plan"):
+        plan = [v for _, v in fb_items(rec.get("plan")) if isinstance(v, dict)]
+        if not plan:
+            continue
+        # Legacy partial audit records did not identify successful items.
+        # Never infer an undo plan from an ambiguous historical record.
+        if rec.get("done") != len(plan):
+            continue
+        if rec.get("undo_blocked"):
             continue
         return key, rec
     return None, None
