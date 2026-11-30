@@ -10,12 +10,19 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
     : null;
   const products = toEntries(productsRaw);
   if (!products.length) throw httpError(503, "mahsulotlar mavjud emas");
+  // Index once; never silently select the first of duplicate product IDs.
+  const productIndex = new Map();
+  for (const entry of products) {
+    const id = String(entry.val.id);
+    productIndex.set(id, productIndex.has(id) ? null : entry);
+  }
   const quotedItems = [];
   let total = 0;
 
   for (let index = 0; index < intent.items.length; index++) {
     const requested = intent.items[index];
-    const hit = products.find((entry) => String(entry.val.id) === requested.id);
+    const hit = productIndex.get(requested.id);
+    if (hit === null) throw httpError(409, "mahsulot ID takrorlangan", { productId: requested.id });
     if (!hit || hit.val.is_draft === true) {
       throw httpError(409, "mahsulot mavjud emas", {
         shortages: [{ id: requested.id, name: requested.id, size: requested.size || undefined, available: 0, requested: requested.qty }],
@@ -36,7 +43,9 @@ async function buildOrderQuote(ctx, token, uid, intent, payloadHash) {
       if (!requested.size || requested.size === "Universal") {
         throw httpError(400, "razmer tanlanmagan", { productId: requested.id });
       }
-      const sizeHit = sizeEntries.find((entry) => String(entry.val.size) === requested.size);
+      const sizeMatches = sizeEntries.filter((entry) => String(entry.val.size) === requested.size);
+      if (sizeMatches.length > 1) throw httpError(409, "mahsulot razmeri takrorlangan", { productId: requested.id, size: requested.size });
+      const sizeHit = sizeMatches[0];
       if (!sizeHit) throw httpError(400, "razmer topilmadi", { productId: requested.id, size: requested.size });
       size = requested.size;
       sizeKey = sizeHit.key;
