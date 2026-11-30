@@ -15,7 +15,8 @@ def confirm_callback_data(token, approve):
 def parse_callback_data(data):
     """`(token, tasdiqlandimi)` yoki (None, False)."""
     parts = str(data or "").split(":")
-    if len(parts) != 3 or parts[0] != CONFIRM_PREFIX:
+    if (len(parts) != 3 or parts[0] != CONFIRM_PREFIX or parts[2] not in ("0", "1")
+            or len(parts[1]) != 12 or any(c not in _TOKEN_CHARS for c in parts[1])):
         return None, False
     return parts[1], parts[2] == "1"
 
@@ -46,30 +47,43 @@ async def apply_confirmed(token, user_id, notifier=None):
     done, errors, _results = await apply_plan(deps, plan, notifier=notifier, verify=True,
                                               actor=user_id)
 
-    # 📝 Audit — oldingi qiymatlar bilan. `/orqaga` aynan shundan o'qiydi.
+    # Record exactly the successful items, not the intended batch.
+    successful = [item for item, result in zip(plan, _results) if result.get("ok")]
+    audit_warning = ""
     if done:
-        await audit(deps, user_id, "mutation", {
+        key = await audit(deps, user_id, "mutation", {
             "tool": rec.get("tool"),
             "args": rec.get("args"),
-            "plan": plan,
+            "plan": successful,
             "done": done,
+            "attempted": len(plan),
             "errors": errors[:5],
             "is_undo": bool(rec.get("is_undo")),
         })
-        # Qaytarish bajarilgan bo'lsa — asl yozuvni «qaytarilgan» deb belgilaymiz,
-        # aks holda `/orqaga` o'sha o'zgarishni qayta-qayta taklif qilardi.
+        if not key:
+            audit_warning = "\n⚠️ Audit saqlanmadi — qayta bajarmang, jurnalni tekshiring."
         undo_of = rec.get("undo_of")
         if undo_of:
-            await deps.firebase_patch(f"audit_log/{undo_of}", {"reverted": True})
-
-    await drop_pending(deps, token)
+            # Preserve the original audit. A partial undo requires reconciliation,
+            # not a false "fully reverted" flag or blind automatic replay.
+            update = {"reverted": True} if done == len(plan) else {
+                "undo_blocked": True, "undo_partial": True,
+                "undo_completed": done, "undo_attempted": len(plan)}
+            if not await deps.firebase_patch(f"audit_log/{undo_of}", update):
+                audit_warning += "\n⚠️ Qaytarish jurnali yangilanmadi — qo'lda tekshiring."
+    if not audit_warning:
+        await drop_pending(deps, token)
+    else:
+        # Keep the claimed record for reconciliation; never make it pending again.
+        await deps.firebase_patch(f"pending_actions/{token}", {
+            "status": "review_required", "done": done, "attempted": len(plan)})
 
     total = len(plan)
     if done == total and not errors:
-        return True, f"✅ Bajarildi ({done} ta o'zgarish)."
+        return True, f"✅ Bajarildi ({done} ta o'zgarish)." + audit_warning
     if done:
         return True, ("⚠️ Qisman bajarildi: "
-                      f"{done}/{total}.\n\nBajarilmadi:\n• " + "\n• ".join(errors[:5]))
+                      f"{done}/{total}.\n\nBajarilmadi:\n• " + "\n• ".join(errors[:5]) + audit_warning)
     return False, "❌ Bajarilmadi:\n• " + "\n• ".join(errors[:5] or ["noma'lum xato"])
 
 
@@ -78,13 +92,22 @@ async def cancel_confirmed(token, user_id):
     deps = _deps
     if deps is None:
         return False, "AI agenti ishga tushmagan."
-    etag, rec = await deps.firebase_get_etag(f"pending_actions/{token}")
+    if not isinstance(token, str) or len(token) != 12 or any(c not in _TOKEN_CHARS for c in token):
+        return False, "Tasdiq tokeni noto'g'ri"
+    path = f"pending_actions/{token}"
+    etag, rec = await deps.firebase_get_etag(path)
     if not isinstance(rec, dict):
         return False, "Bu amal topilmadi — muddati o'tgan bo'lishi mumkin."
     if (safe_int(rec.get("uid"), 0) or 0) != (safe_int(user_id, 0) or 0):
         return False, "Bu amal sizga tegishli emas."
     if rec.get("status") != "pending":
         return False, "Bu amal allaqachon bajarilgan."
+    if not etag or str(etag).strip() == "*":
+        return False, "Bekor qilish tasdiqlanmadi"
+    cancelled = dict(rec, status="cancelled")
+    ok, _status = await deps.firebase_put(path, cancelled, etag=etag)
+    if not ok:
+        return False, "Amal holati o'zgargan — bekor qilish tasdiqlanmadi"
     await drop_pending(deps, token)
     return True, "❌ Bekor qilindi — hech narsa o'zgarmadi."
 

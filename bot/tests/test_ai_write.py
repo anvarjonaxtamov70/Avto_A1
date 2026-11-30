@@ -944,6 +944,46 @@ def test_catalog_guards_input_and_shape_changes():
     assert run(ai_agent.apply_confirmed(tok, OWNER))[0] is False
 
 
+def test_partial_audit_only_undoes_successful_items():
+    fb, _ = setup()
+    _, ctx = call_tool("bulk_adjust_price", product_ids=[1, 2], percent=10)
+    tok = token_of(ctx)
+    fb.data["products"][1]["price"] = 210000
+    assert run(ai_agent.apply_confirmed(tok, OWNER))[0]
+    _, rec = run(ai_agent.last_undoable_mutation(ai_agent._deps, OWNER))
+    assert rec["done"] == 1 and rec["attempted"] == 2
+    assert [p["id"] for p in rec["plan"]] == [1]
+    tok, _, err = run(ai_agent.undo_last(OWNER))
+    assert tok and not err
+    assert run(ai_agent.apply_confirmed(tok, OWNER))[0]
+    assert fb.data["products"][0]["price"] == 1000000
+    assert fb.data["products"][1]["price"] == 210000
+
+
+def test_partial_undo_not_marked_fully_reverted():
+    fb, _ = setup()
+    _, ctx = call_tool("bulk_adjust_price", product_ids=[1, 2], percent=10)
+    assert run(ai_agent.apply_confirmed(token_of(ctx), OWNER))[0]
+    key, _ = run(ai_agent.last_undoable_mutation(ai_agent._deps, OWNER))
+    tok, _, err = run(ai_agent.undo_last(OWNER))
+    assert tok and not err
+    fb.data["products"][1]["price"] = 230000
+    assert run(ai_agent.apply_confirmed(tok, OWNER))[0]
+    rec = fb.data["audit_log"][key]
+    assert rec.get("undo_partial") and rec.get("undo_blocked")
+    assert not rec.get("reverted")
+
+
+def test_cancel_conflict_does_not_delete_claimed_action():
+    fb, _ = setup()
+    _, ctx = call_tool("set_price", product_id=1, new_price=1200000)
+    tok = token_of(ctx)
+    fb.fail_put_once["pending_actions/" + tok] = 1
+    assert run(ai_agent.cancel_confirmed(tok, OWNER))[0] is False
+    assert tok in fb.data["pending_actions"]
+    assert run(ai_agent.apply_confirmed(tok, OWNER))[0]
+
+
 def _main():
     tests = [(n, f) for n, f in sorted(globals().items())
              if n.startswith("test_") and callable(f)]
