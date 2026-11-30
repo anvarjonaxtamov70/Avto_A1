@@ -86,23 +86,59 @@ window.generateProductId = () => {
     return id;
 };
 
-// ---------- #7: butun massivni KO'R-KO'RONA qayta yozmaslik ----------
-// Eski kodda o'chirish amallari db.ref('products').set(productsDB) bilan BUTUN
-// massivni xotiradagi (eskirgan bo'lishi mumkin) nusxa bilan qayta yozardi —
-// ayni paytda bot/boshqa admin qo'shgan tovar YO'QOLISHI mumkin edi.
-// Bu yordamchi avval ENG SO'NGGI holatni o'qiydi, o'zgartirishni (mutator,
-// id bo'yicha ishlaydi) o'shanga qo'llab yozadi. Shunday qilib begona
-// o'zgarishlar saqlanadi.
-window._rewriteProductsSafely = function (mutator) {
-    return db.ref('products').once('value').then(function (snap) {
-        var fresh = [];
-        if (snap.exists()) snap.forEach(function (c) { if (c.val()) fresh.push(c.val()); });
-        var out = mutator(fresh);
-        if (!Array.isArray(out)) out = fresh;
-        productsDB = out;
-        window.productsDB = out;
-        return db.ref('products').set(out);
+// Retry a pure catalog mutation at the parent. Preserve actual RTDB keys,
+// and update local state only after the server confirms the transaction.
+function _catalogMutationRows(raw, mutator) {
+    if (raw != null && typeof raw !== 'object') return;
+    const entries = Object.entries(raw || {}).filter(([,p]) => p != null);
+    const byId = new Map();
+    for (const [key,p] of entries) {
+        if (!p || typeof p !== 'object' || p.id == null || byId.has(String(p.id))) return;
+        byId.set(String(p.id),key);
+    }
+    const out = mutator(entries.map(([,p]) => JSON.parse(JSON.stringify(p))));
+    if (!Array.isArray(out)) return;
+    const result = {}, seen = new Set();
+    for (const p of out) {
+        if (!p || p.id == null) return;
+        const id = String(p.id);
+        if (!byId.has(id) || seen.has(id)) return;
+        seen.add(id);
+        result[byId.get(id)] = p;
+    }
+    return result;
+}
+function _deleteSelectedDrafts(fresh, ids, folder) {
+    const selected = new Set(ids.map(String));
+    const targets = fresh.filter(p => selected.has(String(p.id)));
+    if (targets.length !== selected.size || targets.some(p => !p.is_draft || (folder != null && (p.batch_id || "Boshqalar") !== folder))) return;
+    const restore = new Set();
+    const norm = p => String(p.name || '').trim().toLowerCase();
+    for (const draft of targets.filter(p => p.has_conflict)) {
+        const matches = fresh.filter(p => p !== draft && p.is_draft && !p.has_conflict && norm(p) === norm(draft) && String(p.desc || '').includes("DIQQAT"));
+        if (matches.length !== 1) return;
+        const original = matches[0];
+        if (fresh.some(p => p !== draft && p.is_draft && p.has_conflict && norm(p) === norm(draft) && !selected.has(String(p.id)))) return;
+        restore.add(String(original.id));
+    }
+    return fresh.filter(p => !selected.has(String(p.id)) || restore.has(String(p.id))).map(p => {
+        if (!restore.has(String(p.id))) return p;
+        const next = {...p,desc:"Narxi saqlab qolindi (Tiklandi)"};
+        delete next.is_draft;
+        return next;
     });
+}
+window._rewriteProductsSafely = async function(mutator) {
+    // Prime the SDK cache; the transaction still uses the current server state.
+    await db.ref('products').once('value');
+    const result = await db.ref('products').transaction(cur => _catalogMutationRows(cur, mutator), undefined, false);
+    if (!result || !result.committed) throw new Error('Catalog changed');
+    const fresh = [];
+    result.snapshot.forEach(child => { const value = child.val(); if (value) fresh.push(value); });
+    productsDB = fresh; window.productsDB = fresh;
+    displayDB = _sortDisplayDB(fresh.filter(p => !p.is_draft).slice().reverse());
+    renderProducts();
+    return result;
 };
 
 // ---------- 7) ADD FORMANI TOZALASH / OCHISH / KLON ----------

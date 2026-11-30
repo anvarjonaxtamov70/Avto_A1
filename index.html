@@ -14898,47 +14898,6 @@ window.deleteDraft = (id, hasConflict) => {
     }
 };
 
-window.processDraftDeletion = (id, hasConflict) => {
-    let draftIndex = productsDB.findIndex(p => p.id === id);
-    let draftName = "";
-    
-    if(draftIndex !== -1) {
-        draftName = productsDB[draftIndex].name.toLowerCase();
-        productsDB.splice(draftIndex, 1); // Qoralamani uchirib tashlaymiz
-    }
-    
-    // Agar u dublikat bo'lgan bo'lsa, eski yashirilgan tovarni topib QAYTA TIKLAYMIZ
-    if (hasConflict && draftName) {
-        let oldIndex = productsDB.findIndex(p => p.name.toLowerCase() === draftName && p.is_draft && p.desc && p.desc.includes("DIQQAT"));
-        if (oldIndex !== -1) {
-            delete productsDB[oldIndex].is_draft; // Yashirinishdan chiqaramiz
-            productsDB[oldIndex].desc = "Narxi saqlab qolindi (Tiklandi)";
-        }
-    }
-    
-    // ⚠️ ILGARI: `db.ref('products').set(productsDB)` — butun katalogni
-    //    XOTIRADAGI (eskirgan bo'lishi mumkin) nusxa bilan qayta yozardi.
-    //    `productsDB` sahifa ochilganda BIR MARTA o'qiladi va `products` ga
-    //    listener YO'Q. Ya'ni sahifa ochilgandan keyin bot yoki boshqa admin
-    //    qo'shgan HAR QANDAY tovar shu yozuvda JIMGINA O'CHIB KETARDI.
-    //    Endi `_rewriteProductsSafely` ishlatiladi: u avval ENG SO'NGGI
-    //    holatni o'qiydi, o'zgartirishni o'shanga qo'llaydi.
-    window._rewriteProductsSafely(function (fresh) {
-        var byId = {};
-        productsDB.forEach(function (p) { if (p && p.id != null) byId[String(p.id)] = p; });
-        // Serverdagi ro'yxatni asos qilamiz; lokalda o'zgargan tovarlarni
-        // ustiga qo'yamiz; lokalda BUTUNLAY yo'q (o'chirilgan) tovarni tashlaymiz.
-        return fresh
-            .filter(function (p) { return p && p.id != null && byId[String(p.id)]; })
-            .map(function (p) { return byId[String(p.id)]; });
-    }).then(function () {
-        showToast(hasConflict ? "O'chirildi va eskisi tiklandi!" : "Qoralama o'chirildi!");
-        filterAdminDrafts(); // Oynani yangilab qoyish
-    }).catch(function () {
-        showToast("Saqlashda xato — qayta urinib ko'ring", "warning");
-    });
-};
-
 // =====================================
 // ✍️ TAVSIF UCHUN AVTO-MATN SHABLONLARI
 // =====================================
@@ -15287,7 +15246,6 @@ window._aiBulkWatch = function (reqRef, startedAt, btn) {
 window._aiBulkReloadProducts = function () {
     try {
         db.ref('products').once('value').then(function (snap) {
-            if (!snap.exists()) return;
             var all = [];
             snap.forEach(function (c) { if (c.val()) all.push(c.val()); });
             productsDB = all;
@@ -15317,24 +15275,12 @@ window.deleteAllDrafts = () => {
 };
 
 window.executeDeleteAllDrafts = () => {
-    // 2. Bazadagi jami tovarlar sonini eslab qolamiz
-    let originalCount = productsDB.length;
-    let deletedCount = productsDB.filter(p => p.is_draft).length;
-
-    if (deletedCount === 0) {
-        showToast("O'chirish uchun qoralamalar yo'q!", "warning");
-        return;
-    }
-
-    // #7: eng so'nggi holatni o'qib, faqat qoralamalarni olib tashlab yozamiz
-    window._rewriteProductsSafely(function (fresh) {
-        return fresh.filter(p => !p.is_draft);
-    }).then(() => {
-        showToast(`✅ ${deletedCount} ta qoralama o'chirildi!`, "success");
-        filterAdminDrafts(); // Oynadagi ro'yxatni yangilab qo'yamiz (bo'm-bo'sh bo'lib qoladi)
-    }).catch(err => {
-        showToast("Xatolik yuz berdi!", "warning");
-    });
+    const ids = productsDB.filter(p => p && p.is_draft).map(p => p.id);
+    if (!ids.length) { showToast("O'chirish uchun qoralamalar yo'q!", "warning"); return; }
+    return window._rewriteProductsSafely(fresh => _deleteSelectedDrafts(fresh, ids, null)).then(() => {
+        showToast("Tanlangan qoralamalar bekor qilindi!", "success");
+        showDraftFolders();
+    }).catch(() => showToast("Qoralamalar o'zgargan yoki saqlanmadi", "warning"));
 };
 
 // ==========================================
@@ -15373,7 +15319,7 @@ window.showDraftFolders = () => {
     document.getElementById('drafts-modal-title').innerHTML = "📝 Qoralamalar (Papkalar)";
     
     let drafts = productsDB.filter(p => p.is_draft);
-    let folders = {};
+    let folders = Object.create(null);
     
     drafts.forEach(p => {
         let bId = p.batch_id || "Boshqalar";
@@ -15382,12 +15328,12 @@ window.showDraftFolders = () => {
     });
 
     let html = Object.keys(folders).map(bId => `
-        <div class="admin-card" style="position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; aspect-ratio: 1/1;" onclick="openDraftFolder('${bId}')">
-            <div style="position:absolute; top:10px; right:40px; cursor:pointer; background:rgba(255,255,255,0.1); padding:6px; border-radius:5px; font-size:14px;" onclick="renameFolder(event, '${bId}')">✏️</div>
-            <div style="position:absolute; top:10px; right:10px; cursor:pointer; background:rgba(255,69,58,0.1); padding:6px; border-radius:5px; font-size:14px; color:var(--accent-red);" onclick="deleteFolder(event, '${bId}')">🗑️</div>
+        <div class="admin-card" style="position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; aspect-ratio: 1/1;" data-batch="${escHtml(bId)}" onclick="openDraftFolder(this.dataset.batch)">
+            <div style="position:absolute; top:10px; right:40px; cursor:pointer; background:rgba(255,255,255,0.1); padding:6px; border-radius:5px; font-size:14px;" data-batch="${escHtml(bId)}" onclick="renameFolder(event, this.dataset.batch)">✏️</div>
+            <div style="position:absolute; top:10px; right:10px; cursor:pointer; background:rgba(255,69,58,0.1); padding:6px; border-radius:5px; font-size:14px; color:var(--accent-red);" data-batch="${escHtml(bId)}" onclick="deleteFolder(event, this.dataset.batch)">🗑️</div>
             
             <div style="font-size:40px; margin-bottom:10px; filter: drop-shadow(0 4px 10px rgba(212,175,55,0.4));">📁</div>
-            <h3 style="font-size:12px; margin-bottom:5px; color:var(--luxury-gold); text-align:center;">${window._prettyBatch(bId)}</h3>
+            <h3 style="font-size:12px; margin-bottom:5px; color:var(--luxury-gold); text-align:center;">${escHtml(window._prettyBatch(bId))}</h3>
             <p style="font-size:11px; font-weight:bold; color:var(--accent-green); background:rgba(48,209,88,0.1); padding:3px 8px; border-radius:6px;">${folders[bId]} ta tovar</p>
         </div>
     `).join('');
@@ -15411,27 +15357,11 @@ window.deleteFolder = (e, batchId) => {
 };
 
 window.executeDeleteFolder = (batchId) => {
-    // #7: eng so'nggi holat ustida ishlaymiz (begona tovarlar yo'qolmaydi)
-    window._rewriteProductsSafely(function (fresh) {
-        let itemsToDelete = fresh.filter(p => p.is_draft && (p.batch_id || "Boshqalar") === batchId);
-        itemsToDelete.forEach(draft => {
-            let draftIndex = fresh.findIndex(p => p.id === draft.id);
-            if (draftIndex !== -1) {
-                fresh.splice(draftIndex, 1);
-                if (draft.has_conflict) {
-                    let oldIndex = fresh.findIndex(p => p.name.toLowerCase() === draft.name.toLowerCase() && p.is_draft && p.desc && p.desc.includes("DIQQAT"));
-                    if (oldIndex !== -1) {
-                        delete fresh[oldIndex].is_draft;
-                        fresh[oldIndex].desc = "Narxi saqlab qolindi (Tiklandi)";
-                    }
-                }
-            }
-        });
-        return fresh;
-    }).then(() => {
+    const ids = productsDB.filter(p => p && p.is_draft && (p.batch_id || "Boshqalar") === batchId).map(p => p.id);
+    return window._rewriteProductsSafely(fresh => _deleteSelectedDrafts(fresh, ids, batchId)).then(() => {
         showToast("Papka va uning ichidagi tovarlar o'chirildi!", "success");
         showDraftFolders();
-    }).catch(() => showToast("Saqlashda xato!", "warning"));
+    }).catch(() => showToast("Qoralamalar o'zgargan yoki saqlanmadi. Yangilang.", "warning"));
 };
 
 window.openDraftFolder = (batchId) => {
@@ -15441,7 +15371,7 @@ window.openDraftFolder = (batchId) => {
     
     let displayTitle = window._prettyBatch(batchId);
     if(displayTitle.length > 15) displayTitle = displayTitle.substring(0, 15) + '...';
-    document.getElementById('drafts-modal-title').innerHTML = `📁 ${displayTitle}`;
+    document.getElementById('drafts-modal-title').textContent = `📁 ${displayTitle}`;
     
     document.getElementById('draft-search-input').value = '';
     filterAdminDrafts('all');
@@ -15454,27 +15384,20 @@ window.backToFolders = () => {
 
 window.renameFolder = (e, oldName) => {
     e.stopPropagation();
-    let currentDisplay = window._prettyBatch(oldName);
-    let newName = prompt("Papkaning yangi nomini kiriting:", currentDisplay);
-    if(!newName || newName.trim() === "" || newName === currentDisplay) return;
-    
-    let finalNewName = newName.trim();
-    // #7: butun massivni qayta yozmaymiz — faqat o'zgargan tovarlarning
-    // batch_id maydonini ATOMIK multi-path update() bilan yangilaymiz.
-    let updates = {};
-    productsDB.forEach((p, idx) => {
-        if(p.is_draft && (p.batch_id || "Boshqalar") === oldName) {
-            p.batch_id = finalNewName;
-            updates['products/' + idx + '/batch_id'] = finalNewName;
-        }
-    });
-
-    if(Object.keys(updates).length > 0) {
-        db.ref().update(updates).then(() => {
-            showToast("Papka nomi o'zgardi!", "success");
-            showDraftFolders();
-        }).catch(() => showToast("Saqlashda xato!", "warning"));
-    }
+    const currentDisplay = window._prettyBatch(oldName);
+    const newName = prompt("Papkaning yangi nomini kiriting:", currentDisplay);
+    if (!newName || !newName.trim() || newName.trim() === currentDisplay) return;
+    const finalNewName = newName.trim();
+    if (finalNewName.length > 120) { showToast("Papka nomi juda uzun", "warning"); return; }
+    const ids = productsDB.filter(p => p && p.is_draft && (p.batch_id || "Boshqalar") === oldName).map(p => String(p.id));
+    return window._rewriteProductsSafely(fresh => {
+        const wanted = new Set(ids);
+        const matches = fresh.filter(p => wanted.has(String(p.id)));
+        if (matches.length !== wanted.size || matches.some(p => !p.is_draft || (p.batch_id || "Boshqalar") !== oldName)) return;
+        return fresh.map(p => wanted.has(String(p.id)) ? {...p,batch_id:finalNewName} : p);
+    }).then(() => {
+        showToast("Papka nomi o'zgardi!", "success"); showDraftFolders();
+    }).catch(() => showToast("Papka o'zgargan yoki saqlanmadi", "warning"));
 };
 
 window.filterAdminDrafts = (filterBrand = null) => {
@@ -15482,7 +15405,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
     let q = document.getElementById('draft-search-input').value.toLowerCase().trim();
     let c = document.getElementById('admin-drafts-list');
     
-    let drafts = productsDB.filter(p => p.is_draft === true && (p.batch_id || "Boshqalar") === window.currentDraftFolder);
+    let drafts = productsDB.filter(p => p && catalogRenderId(p.id) !== null && p.is_draft === true && (p.batch_id || "Boshqalar") === window.currentDraftFolder);
     let totalInFolder = drafts.length;   // marka filtridan OLDINGI son
 
     if (window.currentDraftFilter && window.currentDraftFilter !== 'all') {
@@ -15523,19 +15446,20 @@ window.filterAdminDrafts = (filterBrand = null) => {
     }
 
     c.innerHTML = drafts.map(p => {
+        const safeId = catalogRenderId(p.id);
         let firstCat = (p.categories && p.categories[0]) ? p.categories[0].split('-').slice(0,2).join(' ').toUpperCase().replace(/CHEVY/g, 'CHEVROLET') : '';
         let conflictBadge = p.has_conflict ? `<div style="color:#ff453a; font-size:10px; font-weight:bold; margin-bottom:4px;">⚠️ DUBLIKAT (Eskisi yashirildi)</div>` : '';
         
         return `
         <div class="inventory-item" style="display:flex; justify-content:space-between; align-items:center; border: 1px solid ${p.has_conflict ? 'rgba(255,69,58,0.4)' : 'var(--glass-border)'};">
-            <div class="inv-info" style="flex:1; cursor:pointer;" onclick="editDraft(${p.id})">
+            <div class="inv-info" style="flex:1; cursor:pointer;" onclick="editDraft(${safeId})">
                 ${conflictBadge}
-                <h4 style="color:var(--luxury-gold); margin-bottom:5px;">${p.name}</h4>
-                <p style="font-weight:bold; font-size:12px;">${p.price.toLocaleString()} so'm <span style="color:gray; font-size:10px; margin-left:10px; background:rgba(255,255,255,0.1); padding:2px 5px; border-radius:5px;">${firstCat}</span></p>
+                <h4 style="color:var(--luxury-gold); margin-bottom:5px;">${escHtml(p.name)}</h4>
+                <p style="font-weight:bold; font-size:12px;">${escHtml((p.price ?? 0).toLocaleString())} so'm <span style="color:gray; font-size:10px; margin-left:10px; background:rgba(255,255,255,0.1); padding:2px 5px; border-radius:5px;">${escHtml(firstCat)}</span></p>
             </div>
             <div class="inv-controls" style="display:flex; gap:12px; align-items:center; padding-left:10px;">
-                <span style="font-size:22px; cursor:pointer;" onclick="editDraft(${p.id})">✏️</span>
-                <span style="font-size:22px; cursor:pointer; color:#ff453a; filter: grayscale(0.2);" onclick="deleteDraft(${p.id}, ${p.has_conflict ? 'true' : 'false'})">🗑️</span>
+                <span style="font-size:22px; cursor:pointer;" onclick="editDraft(${safeId})">✏️</span>
+                <span style="font-size:22px; cursor:pointer; color:#ff453a; filter: grayscale(0.2);" onclick="deleteDraft(${safeId}, ${p.has_conflict ? 'true' : 'false'})">🗑️</span>
             </div>
         </div>
         `;
@@ -15543,9 +15467,11 @@ window.filterAdminDrafts = (filterBrand = null) => {
 };
 
 window.editDraft = (id) => {
+    const p = productsDB.find(p => p && String(p.id) === String(id) && p.is_draft);
+    if (!p) return;
     document.getElementById('adminDraftsModal').style.display = 'none';
-    openProduct(id);
-    setTimeout(() => { let editBtn = document.getElementById('pm-edit-btn'); if (editBtn) editBtn.click(); }, 100);
+    window._editCameFromDrafts = true;
+    openEditModal(null, id);
 };
 
 window.deleteDraft = (id, hasConflict) => {
@@ -15559,30 +15485,13 @@ window.deleteDraft = (id, hasConflict) => {
 };
 
 window.processDraftDeletion = (id, hasConflict) => {
-    // #7: eng so'nggi holat ustida (id bo'yicha) ishlaymiz — begona tovarlar yo'qolmaydi
-    window._rewriteProductsSafely(function (fresh) {
-        let draftIndex = fresh.findIndex(p => p.id === id);
-        let draftName = "";
-        if (draftIndex !== -1) {
-            draftName = fresh[draftIndex].name.toLowerCase();
-            fresh.splice(draftIndex, 1);
-        }
-        if (hasConflict && draftName) {
-            let oldIndex = fresh.findIndex(p => p.name.toLowerCase() === draftName && p.is_draft && p.desc && p.desc.includes("DIQQAT"));
-            if (oldIndex !== -1) {
-                delete fresh[oldIndex].is_draft;
-                fresh[oldIndex].desc = "Narxi saqlab qolindi (Tiklandi)";
-            }
-        }
-        return fresh;
-    }).then(() => {
-        showToast(hasConflict ? "O'chirildi va eskisi tiklandi!" : "Qoralama o'chirildi!");
-        filterAdminDrafts(); // Oynadagi tovarlarni yangilash
-        
-        // Agar papka bo'shab qolgan bo'lsa, avtomat orqaga qaytarish
-        let draftsInFolder = productsDB.filter(p => p.is_draft === true && (p.batch_id || "Boshqalar") === window.currentDraftFolder);
-        if(draftsInFolder.length === 0) backToFolders();
-    }).catch(() => showToast("Saqlashda xato!", "warning"));
+    const folder = window.currentDraftFolder;
+    return window._rewriteProductsSafely(fresh => _deleteSelectedDrafts(fresh, [id], folder)).then(() => {
+        showToast("Qoralama bekor qilindi!");
+        if (window.currentDraftFolder !== folder) return;
+        filterAdminDrafts();
+        if (!productsDB.some(p => p.is_draft && (p.batch_id || "Boshqalar") === folder)) backToFolders();
+    }).catch(() => showToast("Qoralama o'zgargan yoki saqlanmadi. Yangilang.", "warning"));
 };
 
 // Mashina tugmalarini (chiplarni) bosganda belgilaydigan funksiya
@@ -17657,23 +17566,59 @@ window.generateProductId = () => {
     return id;
 };
 
-// ---------- #7: butun massivni KO'R-KO'RONA qayta yozmaslik ----------
-// Eski kodda o'chirish amallari db.ref('products').set(productsDB) bilan BUTUN
-// massivni xotiradagi (eskirgan bo'lishi mumkin) nusxa bilan qayta yozardi —
-// ayni paytda bot/boshqa admin qo'shgan tovar YO'QOLISHI mumkin edi.
-// Bu yordamchi avval ENG SO'NGGI holatni o'qiydi, o'zgartirishni (mutator,
-// id bo'yicha ishlaydi) o'shanga qo'llab yozadi. Shunday qilib begona
-// o'zgarishlar saqlanadi.
-window._rewriteProductsSafely = function (mutator) {
-    return db.ref('products').once('value').then(function (snap) {
-        var fresh = [];
-        if (snap.exists()) snap.forEach(function (c) { if (c.val()) fresh.push(c.val()); });
-        var out = mutator(fresh);
-        if (!Array.isArray(out)) out = fresh;
-        productsDB = out;
-        window.productsDB = out;
-        return db.ref('products').set(out);
+// Retry a pure catalog mutation at the parent. Preserve actual RTDB keys,
+// and update local state only after the server confirms the transaction.
+function _catalogMutationRows(raw, mutator) {
+    if (raw != null && typeof raw !== 'object') return;
+    const entries = Object.entries(raw || {}).filter(([,p]) => p != null);
+    const byId = new Map();
+    for (const [key,p] of entries) {
+        if (!p || typeof p !== 'object' || p.id == null || byId.has(String(p.id))) return;
+        byId.set(String(p.id),key);
+    }
+    const out = mutator(entries.map(([,p]) => JSON.parse(JSON.stringify(p))));
+    if (!Array.isArray(out)) return;
+    const result = {}, seen = new Set();
+    for (const p of out) {
+        if (!p || p.id == null) return;
+        const id = String(p.id);
+        if (!byId.has(id) || seen.has(id)) return;
+        seen.add(id);
+        result[byId.get(id)] = p;
+    }
+    return result;
+}
+function _deleteSelectedDrafts(fresh, ids, folder) {
+    const selected = new Set(ids.map(String));
+    const targets = fresh.filter(p => selected.has(String(p.id)));
+    if (targets.length !== selected.size || targets.some(p => !p.is_draft || (folder != null && (p.batch_id || "Boshqalar") !== folder))) return;
+    const restore = new Set();
+    const norm = p => String(p.name || '').trim().toLowerCase();
+    for (const draft of targets.filter(p => p.has_conflict)) {
+        const matches = fresh.filter(p => p !== draft && p.is_draft && !p.has_conflict && norm(p) === norm(draft) && String(p.desc || '').includes("DIQQAT"));
+        if (matches.length !== 1) return;
+        const original = matches[0];
+        if (fresh.some(p => p !== draft && p.is_draft && p.has_conflict && norm(p) === norm(draft) && !selected.has(String(p.id)))) return;
+        restore.add(String(original.id));
+    }
+    return fresh.filter(p => !selected.has(String(p.id)) || restore.has(String(p.id))).map(p => {
+        if (!restore.has(String(p.id))) return p;
+        const next = {...p,desc:"Narxi saqlab qolindi (Tiklandi)"};
+        delete next.is_draft;
+        return next;
     });
+}
+window._rewriteProductsSafely = async function(mutator) {
+    // Prime the SDK cache; the transaction still uses the current server state.
+    await db.ref('products').once('value');
+    const result = await db.ref('products').transaction(cur => _catalogMutationRows(cur, mutator), undefined, false);
+    if (!result || !result.committed) throw new Error('Catalog changed');
+    const fresh = [];
+    result.snapshot.forEach(child => { const value = child.val(); if (value) fresh.push(value); });
+    productsDB = fresh; window.productsDB = fresh;
+    displayDB = _sortDisplayDB(fresh.filter(p => !p.is_draft).slice().reverse());
+    renderProducts();
+    return result;
 };
 
 // ---------- 7) ADD FORMANI TOZALASH / OCHISH / KLON ----------
