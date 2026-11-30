@@ -899,6 +899,51 @@ def test_janitor_eskirganlarni_ochiradi():
 
 
 # =====================================================================
+def test_catalog_guards_missing_etag_duplicate_and_flash_race():
+    fb, _ = setup()
+    _, ctx = call_tool("set_price", product_id=1, new_price=1200000)
+    tok = token_of(ctx)
+    fb.data["products"][0].update(oldPrice=1300000, flashUntil=9999999999999)
+    assert run(ai_agent.apply_confirmed(tok, OWNER))[0] is False
+    assert fb.data["products"][0]["price"] == 1000000
+    fb, _ = setup()
+    _, ctx = call_tool("set_price", product_id=1, new_price=1200000)
+    tok = token_of(ctx)
+    fb.data["products"].append(copy.deepcopy(fb.data["products"][0]))
+    assert run(ai_agent.apply_confirmed(tok, OWNER))[0] is False
+    assert fb.data["products"][0]["price"] == 1000000
+    fb, _ = setup()
+    original = ai_agent._deps.firebase_get_etag
+    async def missing(path):
+        tag, val = await original(path)
+        return (None if path.startswith("products/") else tag), val
+    ai_agent._deps.firebase_get_etag = missing
+    _, ctx = call_tool("set_price", product_id=1, new_price=1200000)
+    assert run(ai_agent.apply_confirmed(token_of(ctx), OWNER))[0] is False
+    assert fb.data["products"][0]["price"] == 1000000
+
+
+def test_catalog_guards_input_and_shape_changes():
+    fb, _ = setup()
+    for name, args in [
+        ("set_price", {"product_id": 1, "new_price": 1000.5}),
+        ("set_stock", {"product_id": 1, "new_stock": 1.5}),
+        ("set_price", {"product_id": 1.5, "new_price": 1000}),
+        ("set_product_visibility", {"product_id": 6, "visible": "false"}),
+    ]:
+        res, ctx = call_tool(name, **args)
+        assert not ctx.pending, res
+    _, ctx = call_tool("set_stock", product_id=1, new_stock=9)
+    tok = token_of(ctx)
+    fb.data["products"][0].update(product_type="razmerli", sizes=[{"size":"A","stock":4}])
+    assert run(ai_agent.apply_confirmed(tok, OWNER))[0] is False
+    _, ctx = call_tool("set_product_visibility", product_id=6, visible=True)
+    tok = token_of(ctx)
+    fb.data["products"][5].pop("img")
+    fb.data["products"][5].pop("images")
+    assert run(ai_agent.apply_confirmed(tok, OWNER))[0] is False
+
+
 def _main():
     tests = [(n, f) for n, f in sorted(globals().items())
              if n.startswith("test_") and callable(f)]
