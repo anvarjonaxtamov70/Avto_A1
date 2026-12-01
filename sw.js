@@ -26,6 +26,7 @@ const SW_VERSION = 'a1-v1';
 const SHELL_CACHE = SW_VERSION + '-shell';   // HTML (offline zaxira)
 const ASSET_CACHE = SW_VERSION + '-assets';  // CDN: firebase, shriftlar
 const BUILD_CACHE = SW_VERSION + '-build';   // deploy'da yasalgan assets/js/*.<hash>.js
+const BUILD_VERSIONS_PER_FILE = 3; // Keep recent builds for older open/offline pages.
 
 /** Faqat shu manbalar keshlanadi. Boshqasiga TEGILMAYDI. */
 const OWN_CACHE_NAMES = /^a1-v\d+-(?:shell|assets|build)$/;
@@ -87,7 +88,7 @@ self.addEventListener('fetch', (event) => {
 
   // 2) O'zimizning ixchamlangan JS fayllar (assets/js/NN-nom.<hash>.js).
   //    Nomida hash bor -> mazmuni HECH QACHON o'zgarmaydi -> doim keshdan.
-  //    Yangi deploy = yangi nom, eski nusxa avtomatik o'chiriladi.
+  //    Yangi deploy = yangi nom; cheklangan oldingi versiyalar saqlanadi.
   if (inScope && /\/assets\/js\/[^/]+\.[0-9a-f]{10}\.js$/.test(url.pathname)) {
     respondWithCacheTasks(event, (defer) => cacheFirstImmutable(req, url, defer));
     return;
@@ -132,6 +133,12 @@ async function networkFirst(req, defer) {
       // Zaxira nusxa (faqat offline holat uchun)
       try { defer(storeResponse(SHELL_CACHE, req, fresh.clone())); } catch (e) {}
     }
+    // A temporary server failure must not replace the last good shell.
+    // Preserve the original HTTP response if no fallback is available.
+    if (fresh && fresh.status >= 500 && fresh.status <= 599) {
+      const hit = await matchCache(await openCache(SHELL_CACHE), req, { ignoreSearch: true });
+      if (hit) return hit;
+    }
     return fresh;
   } catch (e) {
     const hit = await matchCache(await openCache(SHELL_CACHE), req, { ignoreSearch: true });
@@ -172,8 +179,8 @@ async function staleWhileRevalidate(req, defer) {
   return new Response('', { status: 504, statusText: 'offline' });
 }
 
-/** Hash'li fayl: keshda bo'lsa darhol; bo'lmasa tarmoqdan olib saqlaydi va
- *  shu fayl nomining ESKI versiyalarini (boshqa hash) o'chiradi. */
+/** Hash'li fayl: keshda bo'lsa darhol; bo'lmasa tarmoqdan olib saqlaydi.
+ *  Keep the most recently inserted distinct versions of this exact file. */
 async function cacheFirstImmutable(req, url, defer) {
   const cache = await openCache(BUILD_CACHE);
   const hit = await matchCache(cache, req, { ignoreSearch: true });
@@ -184,14 +191,32 @@ async function cacheFirstImmutable(req, url, defer) {
       const copy = res.clone();
       defer((async () => {
         await cache.put(req, copy);
-        const base = url.pathname.replace(/\.[0-9a-f]{10}\.js$/, '.');   // ".../07-nom."
-        const keys = await cache.keys();
-        await Promise.all(keys.map((k) => {
-          const p = new URL(k.url).pathname;
-          return (p !== url.pathname && p.indexOf(base) === 0) ? cache.delete(k) : null;
-        }));
+        await pruneBuildVersions(cache, url);
       })());
     } catch (e) {}
   }
   return res;
+}
+
+// Cache.keys() is in insertion order. Compare the exact unhashed path and
+// origin, not a prefix, and count versions rather than query-string aliases.
+async function pruneBuildVersions(cache, url) {
+  const hashSuffix = /\.[0-9a-f]{10}\.js$/;
+  const base = url.pathname.replace(hashSuffix, '');
+  const keys = await cache.keys();
+  const retained = new Set();
+  const remove = [];
+  for (let i = keys.length - 1; i >= 0; i--) {
+    const key = keys[i];
+    const candidate = new URL(key.url);
+    if (candidate.origin !== url.origin || !hashSuffix.test(candidate.pathname) ||
+        candidate.pathname.replace(hashSuffix, '') !== base) continue;
+    // Only one cached request per immutable hash is needed (ignoreSearch).
+    if (retained.has(candidate.pathname) || retained.size >= BUILD_VERSIONS_PER_FILE) {
+      remove.push(key);
+    } else {
+      retained.add(candidate.pathname);
+    }
+  }
+  await Promise.all(remove.map((key) => cache.delete(key)));
 }
