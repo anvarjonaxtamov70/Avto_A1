@@ -1019,6 +1019,84 @@ async function main() {
     eq(stockOf(0),0,'winning retry does not decrement stock twice');
   }
 
+  // Concurrent status requests against the same canonical order.
+  // Exercise the shipped Worker and ETag-aware fake RTDB, not a copied state machine.
+  {
+    const data=baseData();
+    data.users[CUSTOMER].phase2={cashbackTotal:30000,cashback:30000};
+    resetWorld(data);
+    const purchase=await call('/order-commit',{
+      initData:initDataFor(CUSTOMER),attemptId:'parallel_status_refund',
+      items:[{id:'1',size:'',qty:2},{id:'2',size:'92.5',qty:1}],
+      customer:{name:'Ali'},delivery:{method:'courier'},payment:{method:'cash'},
+      cashbackRequested:10000,notifyMode:'split'
+    });
+    eq(purchase.status,201,'parallel cancellation fixture commits');
+    if(purchase.status===201&&purchase.data.order){
+      const order=purchase.data.order;
+      const orderKey=CUSTOMER+'_'+order.id;
+      const account='loyalty_accounts/'+CUSTOMER;
+      eq(stockOf(0),3,'fixture reserves simple stock');
+      eq(stockOf(1),9,'fixture reserves aggregate variant stock');
+      eq(db.read('products/1/sizes/0/stock'),3,'fixture reserves variant stock');
+      eq(order.cashbackUsed,10000,'fixture spends cashback');
+      for(const status of ['qabul','yolda','yetkazildi']){
+        const advance=await setStatus(ADMINS[0],CUSTOMER,order.id,status,{notifyMode:'split'});
+        eq(advance.status,200,'fixture advances to '+status);
+      }
+      const earned=Math.round(order.payable*order.cbRate);
+      const beforeEarned=db.read(account+'/earned');
+      const cancel=actor=>setStatus(actor,CUSTOMER,order.id,'bekor_qilingan',{notifyMode:'split'});
+      const pair=await Promise.all([cancel(ADMINS[0]),cancel(ADMINS[1])]);
+      ok(pair.some(r=>r.status===200),'at least one simultaneous cancellation succeeds');
+      ok(pair.every(r=>r.status===200||r.status===409),'concurrent cancellation succeeds or returns a conflict');
+      const retry=await cancel(ADMINS[2]);
+      eq(retry.status,200,'completed cancellation is safely retried by a third admin');
+      eq(db.read('orders/'+orderKey+'/status'),'bekor_qilingan','canonical cancellation is terminal');
+      eq(db.read('order_state/'+orderKey+'/current'),'bekor_qilingan','state machine agrees with canonical cancellation');
+      eq(db.read('users/'+CUSTOMER+'/orders/'+order.id+'/status'),'bekor_qilingan','customer projection agrees');
+      eq(stockOf(0),5,'simultaneous cancellation restores simple stock exactly once');
+      eq(stockOf(1),10,'simultaneous cancellation restores aggregate variant stock exactly once');
+      eq(db.read('products/1/sizes/0/stock'),4,'simultaneous cancellation restores selected variant exactly once');
+      eq(db.read('products/1/sizes/1/stock'),2,'unselected variant remains unchanged');
+      eq(db.read(account+'/refunded'),order.cashbackUsed,'simultaneous cancellation refunds cashback exactly once');
+      eq(db.read(account+'/reversed'),earned,'simultaneous cancellation reverses earned cashback exactly once');
+      eq(db.read(account+'/earned'),beforeEarned,'cancellation does not issue additional cashback');
+      const late=await setStatus(ADMINS[0],CUSTOMER,order.id,'yetkazildi',{notifyMode:'split'});
+      eq(late.status,409,'late delivery cannot revive cancelled order');
+      eq(stockOf(0),5,'late delivery cannot change restored stock');
+    }
+  }
+  // Customer cancellation and admin acceptance race for the same pending order.
+  {
+    resetWorld(baseData());
+    const purchase=await call('/order-commit',{
+      initData:initDataFor(CUSTOMER),attemptId:'parallel_accept_customer_cancel',
+      items:[{id:'1',size:'',qty:1}],customer:{name:'Ali'},
+      delivery:{method:'courier'},payment:{method:'cash'},notifyMode:'split'
+    });
+    eq(purchase.status,201,'accept/cancel race fixture commits');
+    if(purchase.status===201&&purchase.data.order){
+      const id=purchase.data.order.id;
+      const key=CUSTOMER+'_'+id;
+      const [accept,cancel]=await Promise.all([
+        setStatus(ADMINS[0],CUSTOMER,id,'qabul',{notifyMode:'split'}),
+        setStatus(CUSTOMER,CUSTOMER,id,'bekor_qilingan',{notifyMode:'split'})
+      ]);
+      eq([accept.status,cancel.status].sort((a,b)=>a-b),[200,409],'only one competing status transition succeeds');
+      const status=accept.status===200?'qabul':'bekor_qilingan';
+      eq(db.read('orders/'+key+'/status'),status,'winning status is canonical');
+      eq(db.read('order_state/'+key+'/current'),status,'winning status is durable');
+      eq(db.read('users/'+CUSTOMER+'/orders/'+id+'/status'),status,'winning status is projected');
+      eq(stockOf(0),status==='qabul'?4:5,'stock agrees with the winning transition');
+      const losingRetry=status==='qabul'
+        ?await setStatus(CUSTOMER,CUSTOMER,id,'bekor_qilingan',{notifyMode:'split'})
+        :await setStatus(ADMINS[0],CUSTOMER,id,'qabul',{notifyMode:'split'});
+      eq(losingRetry.status,409,'losing request cannot bypass customer authorization or terminal cancellation');
+      eq(stockOf(0),status==='qabul'?4:5,'losing retry leaves stock unchanged');
+    }
+  }
+
   // Media peek and cache limits: exercise actual Worker helpers.
   {
     const cacheSrc = workerSource.slice(workerSource.indexOf('const FILE_PATH_TTL ='),workerSource.indexOf('// ===================== /media :'));
