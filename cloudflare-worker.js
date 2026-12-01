@@ -1802,7 +1802,10 @@ async function reserveQuoteItems(ctx, token, uid, attemptId, quote, attemptPath,
   const reserved = [];
   for (const item of quote.items) {
     await renewAttemptLeaseIfDue(ctx, token, attemptPath, owner, ownerGeneration, clock);
-    const result = await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, (current) => {
+    const result = await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, async (current) => {
+      // The ETag GET or a conflict retry may have outlasted our lease.
+      // Recheck on each mutation decision, not just before the first GET.
+      await renewAttemptLeaseIfDue(ctx, token, attemptPath, owner, ownerGeneration, clock);
       if (!current || String(current.id) !== item.id) {
         return { abort: true, result: { shortage: { id: item.id, name: item.name, size: item.size, available: 0, requested: item.qty } } };
       }
@@ -1868,7 +1871,8 @@ async function releaseQuoteItems(ctx, token, uid, attemptId, quote, attemptPath,
   const markerKey = await reservationMarkerKey(quote);
   for (const item of quote.items) {
     if (attemptPath) await renewAttemptLeaseIfDue(ctx, token, attemptPath, owner, ownerGeneration, clock);
-    await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, (current) => {
+    await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, async (current) => {
+      if (attemptPath) await renewAttemptLeaseIfDue(ctx, token, attemptPath, owner, ownerGeneration, clock);
       if (!current || !current._orderReservations || !current._orderReservations[markerKey]) {
         return { abort: true, result: { released: false } };
       }
@@ -2420,7 +2424,9 @@ async function restockOrderOnce(ctx, token, orderKey, items, owner, pending, clo
       retryableInventoryConflict("tiklash miqdori noto'g'ri", { productId: item.id });
     }
     await renewStatusLeaseIfDue(ctx, token, orderKey, owner, pending, clock);
-    const mutation = await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, (current) => {
+    const mutation = await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, async (current) => {
+      // A delayed read or ETag retry can cross the ownership boundary.
+      await renewStatusLeaseIfDue(ctx, token, orderKey, owner, pending, clock);
       if (!current || String(current.id) !== String(item.id)) {
         retryableInventoryConflict("mahsulot joyi o'zgargan", { productId: item.id });
       }

@@ -184,7 +184,9 @@ async function restockOrderOnce(ctx, token, orderKey, items, owner, pending, clo
       retryableInventoryConflict("tiklash miqdori noto'g'ri", { productId: item.id });
     }
     await renewStatusLeaseIfDue(ctx, token, orderKey, owner, pending, clock);
-    const mutation = await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, (current) => {
+    const mutation = await rtdbEtagMutate(ctx.dbUrl, "products/" + item.productKey, token, async (current) => {
+      // A delayed read or ETag retry can cross the ownership boundary.
+      await renewStatusLeaseIfDue(ctx, token, orderKey, owner, pending, clock);
       if (!current || String(current.id) !== String(item.id)) {
         retryableInventoryConflict("mahsulot joyi o'zgargan", { productId: item.id });
       }
