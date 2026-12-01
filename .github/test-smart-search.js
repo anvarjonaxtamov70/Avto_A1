@@ -427,6 +427,46 @@ t('warm index avoids new stamp arrays and detects all eight changed fields', () 
   ok(w._smartMatch('changedgroup').some(x=>x.id===1));
   eq(c.stampBuilds,10);
 });
+
+t('cold phonetic indexing shares repeated words without changing results', () => {
+  const products = Array.from({length: 500}, (_, i) => ({
+    id: i, name: ['radiator', 'generator', 'regulator'][i % 3] + ' original',
+    code: 'A1-' + i, brand: 'gazel', model: 'business', aliases: 'original',
+    stock: i % 2, is_draft: i % 19 === 0
+  }));
+  function probe(src) {
+    const w = {productsDB: products};
+    const c = vm.createContext({window:w, foldCalls:0, largestFoldMemo:0});
+    let instrumented = src.replace('function sFold(s) {','function sFold(s) { foldCalls++;')
+      .replace('foldMemo.set(raw, folded);','foldMemo.set(raw, folded); largestFoldMemo = Math.max(largestFoldMemo, foldMemo.size);');
+    vm.runInContext(instrumented,c);
+    return {w,c};
+  }
+  const cached = probe(LAYER_SRC);
+  const baseline = probe(LAYER_SRC.replace('var folded = foldMemo.get(raw);','var folded = undefined;'));
+  const ids = (p,q) => JSON.stringify(Array.from(p.w._smartMatch(q), x => x.id));
+  for (const q of ['radiafor','generafor','zzzzzz','radiator','regulafor radiafor']) {
+    eq(ids(cached,q),ids(baseline,q),q);
+  }
+  ok(cached.c.foldCalls < baseline.c.foldCalls / 2, 'repeated folding not reduced');
+  products[1].brand = 'kolenval';
+  eq(ids(cached,'kolenvl'),ids(baseline,'kolenvl'));
+  ok(cached.w._smartMatch('kolenvl').some(p => p.id === 1));
+  cached.w._smartSearchReset();
+  eq(ids(cached,'radiafor'),ids(baseline,'radiafor'));
+  // Exercise the real token builder directly with unique normalized words.
+  const w = {};
+  const c = vm.createContext({window:w});
+  const exposed = LAYER_SRC.replace('function fuzzyScore(idx, foldedTokens, distanceMemo, foldMemo) {',
+    'window._probeFoldTokens = fuzzyTokens; function fuzzyScore(idx, foldedTokens, distanceMemo, foldMemo) {');
+  vm.runInContext(exposed,c);
+  const memo = new Map();
+  for (let i=0;i<8300;i++) {
+    w._probeFoldTokens({name:'part'+i,code:'',alias:'',brand:'',model:'',ftok:null},memo);
+  }
+  eq(memo.size,8192,'fold memo must remain bounded');
+});
+
 /* ================================================================ *
  * 11) TEZLIK
  * ================================================================ */

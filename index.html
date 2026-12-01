@@ -31437,13 +31437,20 @@ html body .flying-img.mo-fly {
     return s;
   }
 
-  function fuzzyTokens(idx) {
+  function fuzzyTokens(idx, foldMemo) {
     if (idx.ftok !== null) return idx.ftok;
     var src = (idx.name + ' ' + idx.code + ' ' + idx.alias + ' ' + idx.brand + ' ' + idx.model).split(' ');
     var seen = Object.create(null), tokens = [];
     for (var i = 0; i < src.length; i++) {
       if (src[i].length < 3) continue;
-      var folded = sFold(src[i]);
+      var raw = src[i];
+      var folded = foldMemo.get(raw);
+      if (folded === undefined) {
+        folded = sFold(raw);
+        // Query-local and bounded: common words shared by many products
+        // are folded only once, without retaining arbitrary catalog text.
+        if (foldMemo.size < 8192) foldMemo.set(raw, folded);
+      }
       if (folded && !seen[folded]) { seen[folded] = 1; tokens.push(folded); }
     }
     idx.ftok = tokens;
@@ -31451,13 +31458,13 @@ html body .flying-img.mo-fly {
   }
 
   /** Fonetik + xato masofasi bo'yicha qo'shimcha bal. */
-  function fuzzyScore(idx, foldedTokens, distanceMemo) {
+  function fuzzyScore(idx, foldedTokens, distanceMemo, foldMemo) {
     var s = 0, ftok = null;
     for (var i = 0; i < foldedTokens.length; i++) {
       var qf = foldedTokens[i];
       if (qf.length < 3) continue;
       var best = 99;
-      if (ftok === null) ftok = fuzzyTokens(idx);
+      if (ftok === null) ftok = fuzzyTokens(idx, foldMemo);
       for (var j = 0; j < ftok.length; j++) {
         var tf = ftok[j];
         if (tf === qf) { best = 0; break; }
@@ -31529,11 +31536,12 @@ html body .flying-img.mo-fly {
       var have = new Set(exact.map(function (x) { return x.p.id; }));
       var foldedTokens = tokens.map(sFold);
       var distanceMemo = new Map();
+      var foldMemo = new Map();
       for (i = 0; i < list.length; i++) {
         p = list[i];
         if (have.has(p.id)) continue;
         idx = indexOf(p);
-        var fs = fuzzyScore(idx, foldedTokens, distanceMemo);
+        var fs = fuzzyScore(idx, foldedTokens, distanceMemo, foldMemo);
         if (fs > 0) exact.push({ p: p, s: fs });
       }
     }

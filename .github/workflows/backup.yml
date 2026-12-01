@@ -57,6 +57,7 @@ jobs:
     name: Firebase -> shifrlangan artifact
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
       - name: Sozlamalarni tekshirish
         env:
           SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -75,17 +76,19 @@ jobs:
           echo "✅ Secretlar joyida"
 
       - name: Node.js o'rnatish
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
 
       - name: firebase-tools o'rnatish
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@14.22.0
 
       - name: Service account faylini yozish
         env:
           SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: printf '%s' "$SA_JSON" > "$RUNNER_TEMP/sa.json"
+        run: |
+          umask 077
+          printf '%s' "$SA_JSON" > "$RUNNER_TEMP/sa.json"
 
       - name: Bazani yuklab olish
         env:
@@ -131,15 +134,18 @@ jobs:
         env:
           PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
+          umask 077
           cd "$RUNNER_TEMP"
           gzip -9 -c db.json > db.json.gz
           # Parol buyruq qatoriga TUSHMAYDI (ps ro'yxatida ko'rinmasin) —
           # fayl orqali beriladi va darhol o'chiriladi.
           printf '%s' "$PASSPHRASE" > pass.txt
-          gpg --batch --yes --quiet \
+          gpg --batch --yes --quiet --pinentry-mode loopback --no-symkey-cache \
               --passphrase-file pass.txt \
               --symmetric --cipher-algo AES256 \
               -o avtoa1-backup.json.gz.gpg db.json.gz
+          # Fail closed before artifact upload if the ciphertext cannot be restored.
+          bash "$GITHUB_WORKSPACE/.github/verify-encrypted-backup.sh" db.json.gz avtoa1-backup.json.gz.gpg pass.txt
           shred -u pass.txt 2>/dev/null || rm -f pass.txt
           rm -f db.json db.json.gz
           ls -lh avtoa1-backup.json.gz.gpg
