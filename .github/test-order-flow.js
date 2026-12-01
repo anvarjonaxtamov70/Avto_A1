@@ -1169,6 +1169,80 @@ async function main() {
     eq(db.read(userOrder+'/status'),'bekor_qilingan',phase+': customer projection recovered');
   }
 
+  // Fault matrix for order creation after inventory reservation, including
+  // the gap between a durable cashback debit and the canonical order write.
+  for(const phase of ['cashback','canonical','user-order','order-state','outbox','loyalty-projection','finalize']){
+    const data=baseData();
+    data.users[CUSTOMER].phase2={cashbackTotal:30000,cashback:30000};
+    resetWorld(data);
+    const attemptId='commit_recovery_'+phase;
+    const attempt='order_attempts/'+CUSTOMER+'/'+attemptId;
+    const account='loyalty_accounts/'+CUSTOMER;
+    const request={
+      initData:initDataFor(CUSTOMER),attemptId,
+      items:[{id:'1',size:'',qty:2},{id:'2',size:'92.5',qty:1}],
+      customer:{name:'Ali'},delivery:{method:'courier'},payment:{method:'cash'},
+      cashbackRequested:10000,notifyMode:'split'
+    };
+    let injected=0;
+    dbFail=(method,path,body)=>{
+      if(method!=='PUT')return null;
+      const matches=phase==='cashback'?path==='/'+account:
+        phase==='canonical'?path.startsWith('/orders/'+CUSTOMER+'_'):
+        phase==='user-order'?path.startsWith('/users/'+CUSTOMER+'/orders/'):
+        phase==='order-state'?path.startsWith('/order_state/'+CUSTOMER+'_'):
+        phase==='outbox'?path.startsWith('/notification_outbox/'+CUSTOMER+'_'):
+        phase==='loyalty-projection'?path==='/users/'+CUSTOMER+'/phase2':
+        path==='/'+attempt&&JSON.parse(body).state==='committed';
+      if(matches){injected++;return 503;}
+      return null;
+    };
+    const partial=await call('/order-commit',request);
+    eq(partial.status,503,phase+': interrupted commit is retryable');
+    ok(injected>0,phase+': intended failure was injected');
+    const quote=db.read(attempt+'/quote');
+    ok(quote&&quote.orderKey,phase+': quote persisted before financial writes');
+    if(!quote||!quote.orderKey){dbFail=null;continue;}
+    const canonical='orders/'+quote.orderKey;
+    const projection='users/'+CUSTOMER+'/orders/'+quote.orderId;
+    eq(stockOf(0),3,phase+': simple stock reserved before interruption');
+    eq(stockOf(1),9,phase+': aggregate stock reserved before interruption');
+    eq(db.read('products/1/sizes/0/stock'),3,phase+': selected variant reserved');
+    eq(Number(db.read(account+'/spent'))||0,phase==='cashback'?0:10000,phase+': cashback debit matches interruption boundary');
+    eq(!!db.read(canonical),!['cashback','canonical'].includes(phase),phase+': canonical order matches interruption boundary');
+    eq(db.read(attempt+'/state'),'processing',phase+': incomplete attempt remains recoverable');
+    dbFail=null;
+    if(['cashback','canonical'].includes(phase)){
+      const busy=await call('/order-commit',request);
+      eq(busy.status,503,phase+': unexpired attempt cannot be taken over');
+      db.set(attempt+'/leaseUntil',0);
+    }
+    const recovered=await call('/order-commit',request);
+    ok([200,201].includes(recovered.status),phase+': same attempt recovers');
+    const duplicate=await call('/order-commit',request);
+    eq(duplicate.status,200,phase+': completed attempt replays');
+    const order=db.read(canonical);
+    ok(order&&order.id===quote.orderId,phase+': original order identity preserved');
+    if(order){
+      eq(order.total,250000,phase+': authoritative total preserved');
+      eq(order.cashbackUsed,10000,phase+': cashback applied exactly once');
+      eq(order.payable,240000,phase+': payable preserved');
+    }
+    eq(stockOf(0),3,phase+': simple stock not decremented again');
+    eq(stockOf(1),9,phase+': aggregate stock not decremented again');
+    eq(db.read('products/1/sizes/0/stock'),3,phase+': variant not decremented again');
+    eq(db.read('products/1/sizes/1/stock'),2,phase+': other variant untouched');
+    eq(db.read(account+'/spent'),10000,phase+': cashback debit not duplicated');
+    eq(db.read('users/'+CUSTOMER+'/phase2/cashbackSpent'),10000,phase+': loyalty projection repaired');
+    eq(db.read(projection+'/id'),quote.orderId,phase+': customer order repaired');
+    eq(db.read('order_state/'+quote.orderKey+'/current'),'kutilmoqda',phase+': initial state repaired');
+    eq(db.read('notification_outbox/'+quote.orderKey+'/orderId'),quote.orderId,phase+': notification record repaired');
+    eq(db.read(attempt+'/state'),'committed',phase+': attempt finalized durably');
+    const changed=await call('/order-commit',{...request,cashbackRequested:9000});
+    eq(changed.status,409,phase+': altered payload cannot reuse committed attempt');
+    eq(db.read(account+'/spent'),10000,phase+': altered retry leaves ledger intact');
+  }
+
   // Media peek and cache limits: exercise actual Worker helpers.
   {
     const cacheSrc = workerSource.slice(workerSource.indexOf('const FILE_PATH_TTL ='),workerSource.indexOf('// ===================== /media :'));
