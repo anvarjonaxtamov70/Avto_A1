@@ -36,6 +36,8 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     await page.goto(base+'/links/');
     for (const href of links) assert.ok(await page.locator('a').evaluateAll((els, url)=>els.some(el=>el.getAttribute('href')===url),href),href);
     assert.equal(await page.locator('h1').count(),1);
+    assert.equal(await page.locator('.preferences').isVisible(),javaScriptEnabled);
+    assert.equal(await page.locator('html').getAttribute('lang'),'uz');
     assert.ok(await page.locator('h1').isVisible());
     assert.ok(await page.locator('.shop-card').count()===2);
     const buttons=await page.locator('.shop-button').evaluateAll(els=>els.map(el=>{
@@ -117,6 +119,51 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     console.log('PASS '+width+'x'+height+' motion='+reducedMotion+' JS='+javaScriptEnabled);
   } finally { await context.close(); }
 }
+async function verifyPreferences(browser,base,width,height,reducedMotion){
+  const context=await browser.newContext({viewport:{width,height},reducedMotion});
+  try{
+    const page=await context.newPage();
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(base+'/links/');
+    const theme=page.locator('#theme-toggle');
+    const language=page.locator('#lang-toggle');
+    await theme.waitFor({state:'visible'});
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+    const original=await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage);
+    await theme.click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+    assert.equal(await theme.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#151513');
+    assert.notEqual(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage),original);
+    assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).colorScheme),'dark');
+    await language.click();
+    assert.equal(await page.locator('html').getAttribute('lang'),'ru');
+    assert.equal(await language.textContent(),'UZ');
+    assert.equal(await page.locator('#shop-title').textContent(),'Интернет-магазины');
+    assert.equal(await page.locator('#location-title').textContent(),'Адрес магазина');
+    assert.ok(await page.locator('[data-ru]').evaluateAll(els=>els.every(el=>el.textContent===el.dataset.ru)));
+    assert.equal(await page.locator('.nav-contact').getAttribute('aria-label'),'Позвонить');
+    for(const href of links) assert.ok(await page.locator('a').evaluateAll((els,url)=>els.some(el=>el.getAttribute('href')===url),href));
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+    for(const b of await page.locator('.shop-button').all()){
+      const r=await b.boundingBox();
+      assert.ok(r&&r.width>=200&&r.height>=56&&r.y+r.height<=height,'Russian CTA must fit first screen');
+    }
+    await page.reload();
+    await theme.waitFor({state:'visible'});
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+    assert.equal(await page.locator('html').getAttribute('lang'),'ru');
+    await theme.click();
+    await language.click();
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+    assert.equal(await page.locator('html').getAttribute('lang'),'uz');
+    assert.equal(await page.locator('#shop-title').textContent(),'Onlayn do‘konlar');
+    assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage),original);
+    assert.deepEqual(errors,[]);
+    console.log('PASS preferences '+width+'x'+height+' '+reducedMotion);
+  }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -127,6 +174,8 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
         for(const [w,h] of [[320,700],[390,844],[768,1024],[1440,900]]) await verify(browser,base,w,h,'no-preference',true);
         await verify(browser,base,390,844,'reduce',true);
         await verify(browser,base,390,844,'no-preference',false);
+        for(const [w,h] of [[320,700],[390,844],[1440,900]]) await verifyPreferences(browser,base,w,h,'no-preference');
+        await verifyPreferences(browser,base,390,844,'reduce');
       }finally{await browser.close();}
     }
   }finally{server.close();}
