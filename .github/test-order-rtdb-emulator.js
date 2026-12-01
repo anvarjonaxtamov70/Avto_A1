@@ -42,6 +42,13 @@ globalThis.fetch = async (input, init = {}) => {
     const headers = new Headers(init.headers);
     assert.equal(headers.get('Authorization'),'Bearer owner');
     const response = await nativeFetch(local,{...init,headers,redirect:'error'});
+    // Diagnostics contain synthetic paths and HTTP metadata only, never auth tokens.
+    if (!response.ok && response.status !== 412) {
+      console.error('Emulator REST failure',init.method,url.pathname,response.status,(await response.clone().text()).slice(0,250));
+    }
+    if (headers.get('X-Firebase-ETag') === 'true' && !response.headers.get('ETag')) {
+      console.error('Emulator REST ETag missing',init.method,url.pathname,response.status);
+    }
     if (!lost && losePath && init.method === 'PUT' && url.pathname === losePath && response.ok) {
       lost = true;
       await response.arrayBuffer();
@@ -86,7 +93,7 @@ async function main() {
     await write('',fixture());
     const body = request(CUSTOMER,'actual_emulator_duplicate',items,10000);
     const race = await Promise.all([buy(body),buy(body)]);
-    assert.ok(race.some(r=>r.status===201),'one request creates order: '+JSON.stringify(race.map(r=>r.status)));
+    assert.ok(race.some(r=>r.status===201),'one request creates order: '+JSON.stringify(race.map(r=>({status:r.status,data:r.data}))));
     assert.ok(race.every(r=>[200,201,503].includes(r.status)));
     const replay=await buy(body);
     assert.equal(replay.status,200);
