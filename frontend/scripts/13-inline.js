@@ -752,6 +752,7 @@ document.addEventListener('touchmove', function(e) {
     (function installCardImageWatchdog() {
         if (typeof IntersectionObserver !== 'function' || typeof Image !== 'function') return;
         const pending = new Map();
+        const attemptedImages = new WeakSet();
         const HEDGE_DELAY = 8000, PROBE_LIMIT = 28000, MAX_PROBES = 3;
         let inFlight = 0;
         function clearTimer(state) {
@@ -788,6 +789,7 @@ document.addEventListener('touchmove', function(e) {
                 const backup = full && _safeImg(full);
                 if (!backup || backup === img.src) { finish(img, state); return; }
                 state.attempted = true;
+                attemptedImages.add(img);
                 const probe = new Image();
                 state.probe = probe; inFlight++;
                 probe.decoding = 'async';
@@ -825,7 +827,7 @@ document.addEventListener('touchmove', function(e) {
             });
             if (!root || !root.querySelectorAll) return;
             root.querySelectorAll('img.card-img-lazy[data-full]').forEach(function (img) {
-                if (pending.has(img) || loaded(img) || !img.isConnected) return;
+                if (pending.has(img) || attemptedImages.has(img) || loaded(img) || !img.isConnected) return;
                 // Only the thumbnail stage is hedged; normal onerror fallback
                 // still handles the subsequent source failures.
                 const full = img.getAttribute('data-full');

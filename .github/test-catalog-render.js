@@ -120,11 +120,14 @@ console.log('Product photo alternatives and bounded fallback: OK');
  probes[1].onerror();assert.equal(cards[6].src,'https://images.weserv.nl/?url=photo7');
  cards[7].complete=true;cards[7].naturalWidth=120;cards[7].emit('load');
  assert.equal(probes[2].src,'');assert.equal(timers.size,0);
+ ctx.window._a1WatchCardImages(root);assert.equal(observed.size,0,'failed hedge is not restarted on re-render scan');
  // Probe timeout and detached element cleanup leave no timers or observers.
  const later=Array.from({length:4},(_,i)=>card(i+9));
  ctx.window._a1WatchCardImages({querySelectorAll:()=>later});
  IO.last.cb(later.map(target=>({target,isIntersecting:true})));advance(8000);
  assert.equal(probes.length,6,'at most three simultaneous probes');
+ advance(28000);assert.equal(probes.length,7,'queued fourth probe starts only after a slot is free');
+ assert.equal(later[0].src,'https://images.weserv.nl/?url=photo9','timed-out hedge preserves original');
  later.forEach(img=>img.isConnected=false);
  ctx.window._a1WatchCardImages({querySelectorAll:()=>[]});
  assert.equal(timers.size,0);assert.equal(observed.size,0);
