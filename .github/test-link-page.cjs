@@ -13,7 +13,7 @@ const assets = {
   '/icons/icon-192.png': ['icons/icon-192.png','image/png']
 };
 const server = createServer((req,res) => {
-  const file = assets[req.url];
+  const file = assets[req.url.split('?')[0]];
   if (!file) { res.writeHead(404); res.end(); return; }
   res.writeHead(200,{'Content-Type':file[1]});
   res.end(readFileSync(join(root,file[0])));
@@ -38,6 +38,21 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('h1').count(),1);
     assert.ok(await page.locator('h1').isVisible());
     assert.ok(await page.locator('.shop-card').count()===2);
+    const buttons=await page.locator('.shop-button').evaluateAll(els=>els.map(el=>{
+      const r=el.getBoundingClientRect();
+      return {height:r.height,width:r.width,top:r.top,bottom:r.bottom};
+    }));
+    assert.equal(buttons.length,2);
+    for (const b of buttons) {
+      assert.ok(b.height>=56 && b.width>=200,'Primary CTA too small at '+width);
+      assert.ok(b.top>=0 && b.bottom<=height,'Primary CTA below first screen at '+width);
+    }
+    if(width<=720) assert.ok(buttons[1].top>=buttons[0].bottom,'Mobile cards must be stacked');
+    assert.ok((await page.locator('h1').textContent()).includes('Gazel ehtiyot'));
+    for (const el of await page.locator('.contact-row,.map-button').all()) {
+      const r=await el.boundingBox();
+      assert.ok(r && r.height>=44,'Secondary touch target too small');
+    }
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
     assert.equal(overflow,false,'horizontal overflow at '+width);
     if(javaScriptEnabled && reducedMotion==='no-preference'){
