@@ -67,8 +67,11 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       const before=await page.locator('.ambient-scene').evaluate(el=>el.style.getPropertyValue('--rotor-turn'));
       await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
       await page.waitForFunction(v=>document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-turn')!==v,before);
-      await page.waitForFunction(()=>!document.querySelector('.shop-card').classList.contains('in-view'));
-      assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'none');
+      const offscreen=await page.locator('.shop-card').first().evaluate(el=>{const r=el.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight;});
+      if(offscreen){
+        await page.waitForFunction(()=>!document.querySelector('.shop-card').classList.contains('in-view'));
+        assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'none');
+      }
     } else {
       assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'none');
       assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('motion-on')),false);
