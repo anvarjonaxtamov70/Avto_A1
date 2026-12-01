@@ -1097,6 +1097,78 @@ async function main() {
     }
   }
 
+  // Recover interrupted cancellation across the actual durable write boundaries.
+  // Expire the stored lease explicitly; do not sleep or touch any live database.
+  for(const phase of ['second-stock','canonical','cashback','complete-state']){
+    const data=baseData();
+    data.users[CUSTOMER].phase2={cashbackTotal:30000,cashback:30000};
+    resetWorld(data);
+    const purchase=await call('/order-commit',{
+      initData:initDataFor(CUSTOMER),attemptId:'recovery_cancel_'+phase,
+      items:[{id:'1',size:'',qty:2},{id:'2',size:'92.5',qty:1}],
+      customer:{name:'Ali'},delivery:{method:'courier'},payment:{method:'cash'},
+      cashbackRequested:10000,notifyMode:'split'
+    });
+    eq(purchase.status,201,phase+': fixture commits');
+    if(purchase.status!==201||!purchase.data.order)continue;
+    const order=purchase.data.order;
+    const key=CUSTOMER+'_'+order.id;
+    const state='order_state/'+key;
+    const canonical='orders/'+key;
+    const account='loyalty_accounts/'+CUSTOMER;
+    const userOrder='users/'+CUSTOMER+'/orders/'+order.id;
+    for(const status of ['qabul','yolda','yetkazildi']){
+      const advance=await setStatus(ADMINS[0],CUSTOMER,order.id,status,{notifyMode:'split'});
+      eq(advance.status,200,phase+': fixture advances to '+status);
+    }
+    const earned=Math.round(order.payable*order.cbRate);
+    const beforeEarned=db.read(account+'/earned');
+    const beforeSpent=db.read(account+'/spent');
+    const beforeRefund=Number(db.read(account+'/refunded'))||0;
+    const beforeReversed=Number(db.read(account+'/reversed'))||0;
+    let injected=0;
+    dbFail=(method,path,body)=>{
+      if(method!=='PUT')return null;
+      const matches=phase==='second-stock'?path==='/products/1':
+        phase==='canonical'?path==='/'+canonical:
+        phase==='cashback'?path==='/'+account:
+        path==='/'+state&&JSON.parse(body).current==='bekor_qilingan'&&!JSON.parse(body).pending;
+      if(matches){injected++;return 503;}
+      return null;
+    };
+    const cancel=actor=>setStatus(actor,CUSTOMER,order.id,'bekor_qilingan',{notifyMode:'split'});
+    const partial=await cancel(ADMINS[0]);
+    eq(partial.status,503,phase+': interrupted cancellation is retryable');
+    ok(injected>0,phase+': intended write failure actually injected');
+    eq(db.read(state+'/pending/target'),'bekor_qilingan',phase+': recovery target is durable');
+    eq(stockOf(0),5,phase+': first item restored before interruption');
+    eq(stockOf(1),phase==='second-stock'?9:10,phase+': variant aggregate matches interruption boundary');
+    eq(db.read('products/1/sizes/0/stock'),phase==='second-stock'?3:4,phase+': variant matches interruption boundary');
+    eq(db.read(canonical+'/status'),['cashback','complete-state'].includes(phase)?'bekor_qilingan':'yetkazildi',phase+': canonical status matches interruption boundary');
+    eq(Number(db.read(account+'/refunded'))||0,beforeRefund+(phase==='complete-state'?order.cashbackUsed:0),phase+': refund matches interruption boundary');
+    eq(Number(db.read(account+'/reversed'))||0,beforeReversed+(phase==='complete-state'?earned:0),phase+': reversal matches interruption boundary');
+    dbFail=null;
+    const active=await cancel(ADMINS[1]);
+    eq(active.status,409,phase+': active lease prevents premature takeover');
+    db.set(state+'/pending/leaseUntil',0);
+    const recovered=await cancel(ADMINS[1]);
+    eq(recovered.status,200,phase+': expired lease permits recovery');
+    const duplicate=await cancel(ADMINS[2]);
+    eq(duplicate.status,200,phase+': completed cancellation is idempotent');
+    eq(stockOf(0),5,phase+': simple stock restored once');
+    eq(stockOf(1),10,phase+': aggregate stock restored once');
+    eq(db.read('products/1/sizes/0/stock'),4,phase+': selected variant restored once');
+    eq(db.read('products/1/sizes/1/stock'),2,phase+': unrelated variant untouched');
+    eq(db.read(account+'/earned'),beforeEarned,phase+': earned cashback unchanged');
+    eq(db.read(account+'/spent'),beforeSpent,phase+': spent cashback unchanged');
+    eq(db.read(account+'/refunded'),beforeRefund+order.cashbackUsed,phase+': cashback refunded exactly once');
+    eq(db.read(account+'/reversed'),beforeReversed+earned,phase+': cashback reversed exactly once');
+    eq(db.read(canonical+'/status'),'bekor_qilingan',phase+': canonical order cancelled');
+    eq(db.read(state+'/current'),'bekor_qilingan',phase+': state completed');
+    ok(!db.read(state+'/pending'),phase+': no unfinished transition remains');
+    eq(db.read(userOrder+'/status'),'bekor_qilingan',phase+': customer projection recovered');
+  }
+
   // Media peek and cache limits: exercise actual Worker helpers.
   {
     const cacheSrc = workerSource.slice(workerSource.indexOf('const FILE_PATH_TTL ='),workerSource.indexOf('// ===================== /media :'));
