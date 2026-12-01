@@ -43,10 +43,13 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const names = await caches.keys();
-    await Promise.all(
-      names.filter((n) => OWN_CACHE_NAMES.test(n) && !ACTIVE_CACHES.has(n)).map((n) => caches.delete(n))
-    );
+    // Cache Storage can be denied or fail; activation must still claim clients.
+    try {
+      const names = await caches.keys();
+      await Promise.all(
+        names.filter((n) => OWN_CACHE_NAMES.test(n) && !ACTIVE_CACHES.has(n)).map((n) => caches.delete(n))
+      );
+    } catch (e) {}
     await self.clients.claim();
   })());
 });
@@ -78,7 +81,7 @@ self.addEventListener('fetch', (event) => {
   const inScope = url.origin === scope.origin && url.pathname.startsWith(scope.pathname);
   const isDoc = req.mode === 'navigate' && inScope;
   if (isDoc) {
-    event.respondWith(networkFirst(req));
+    respondWithCacheTasks(event, (defer) => networkFirst(req, defer));
     return;
   }
 
@@ -86,13 +89,13 @@ self.addEventListener('fetch', (event) => {
   //    Nomida hash bor -> mazmuni HECH QACHON o'zgarmaydi -> doim keshdan.
   //    Yangi deploy = yangi nom, eski nusxa avtomatik o'chiriladi.
   if (inScope && /\/assets\/js\/[^/]+\.[0-9a-f]{10}\.js$/.test(url.pathname)) {
-    event.respondWith(cacheFirstImmutable(req, url));
+    respondWithCacheTasks(event, (defer) => cacheFirstImmutable(req, url, defer));
     return;
   }
 
   // 3) Ruxsat berilgan CDN manbalari — keshdan darhol, fonda yangilash.
   if (ASSET_HOSTS.indexOf(url.hostname) >= 0) {
-    event.respondWith(staleWhileRevalidate(req));
+    respondWithCacheTasks(event, (defer) => staleWhileRevalidate(req, defer));
     return;
   }
 
@@ -100,18 +103,38 @@ self.addEventListener('fetch', (event) => {
   //    Ular doim jonli bo'lishi kerak.
 });
 
+// Register the lifetime extension synchronously, but never delay the response
+// for best-effort cache writes. All tasks are registered before response settles.
+function respondWithCacheTasks(event, handler) {
+  const tasks = [];
+  const response = handler((task) => tasks.push(Promise.resolve(task).catch(() => {})));
+  event.respondWith(response);
+  event.waitUntil(response.then(() => Promise.all(tasks), () => Promise.all(tasks)));
+}
+
+async function openCache(name) {
+  try { return await caches.open(name); } catch (e) { return null; }
+}
+async function matchCache(cache, req, options) {
+  if (!cache) return undefined;
+  try { return await cache.match(req, options); } catch (e) { return undefined; }
+}
+async function storeResponse(name, req, copy) {
+  const cache = await openCache(name);
+  if (cache) await cache.put(req, copy);
+}
+
 /** Avval tarmoq; muvaffaqiyatli bo'lsa keshni yangilaydi. Aks holda kesh. */
-async function networkFirst(req) {
-  const cache = await caches.open(SHELL_CACHE);
+async function networkFirst(req, defer) {
   try {
     const fresh = await fetch(req);
     if (fresh && fresh.ok) {
       // Zaxira nusxa (faqat offline holat uchun)
-      cache.put(req, fresh.clone()).catch(() => {});
+      try { defer(storeResponse(SHELL_CACHE, req, fresh.clone())); } catch (e) {}
     }
     return fresh;
   } catch (e) {
-    const hit = await cache.match(req, { ignoreSearch: true });
+    const hit = await matchCache(await openCache(SHELL_CACHE), req, { ignoreSearch: true });
     if (hit) return hit;
     // Hech narsa yo'q — tushunarli offline sahifa qaytaramiz
     return new Response(
@@ -129,17 +152,19 @@ async function networkFirst(req) {
 }
 
 /** Keshdan darhol beradi, parallel ravishda fonda yangilaydi. */
-async function staleWhileRevalidate(req) {
-  const cache = await caches.open(ASSET_CACHE);
-  const hit = await cache.match(req);
+async function staleWhileRevalidate(req, defer) {
+  const cache = await openCache(ASSET_CACHE);
+  const hit = await matchCache(cache, req);
 
+  let write = Promise.resolve();
   const update = fetch(req).then((res) => {
     // `opaque` (cors bo'lmagan) javoblarni ham saqlaymiz — shriftlar shunday keladi
-    if (res && (res.ok || res.type === 'opaque')) {
-      cache.put(req, res.clone()).catch(() => {});
+    if (cache && res && (res.ok || res.type === 'opaque')) {
+      try { write = Promise.resolve(cache.put(req, res.clone())).catch(() => {}); } catch (e) {}
     }
     return res;
   }).catch(() => null);
+  defer(update.then(() => write));
 
   if (hit) return hit;
   const fresh = await update;
@@ -149,20 +174,23 @@ async function staleWhileRevalidate(req) {
 
 /** Hash'li fayl: keshda bo'lsa darhol; bo'lmasa tarmoqdan olib saqlaydi va
  *  shu fayl nomining ESKI versiyalarini (boshqa hash) o'chiradi. */
-async function cacheFirstImmutable(req, url) {
-  const cache = await caches.open(BUILD_CACHE);
-  const hit = await cache.match(req, { ignoreSearch: true });
+async function cacheFirstImmutable(req, url, defer) {
+  const cache = await openCache(BUILD_CACHE);
+  const hit = await matchCache(cache, req, { ignoreSearch: true });
   if (hit) return hit;
   const res = await fetch(req);
-  if (res && res.ok) {
+  if (cache && res && res.ok) {
     try {
-      await cache.put(req, res.clone());
-      const base = url.pathname.replace(/\.[0-9a-f]{10}\.js$/, '.');   // ".../07-nom."
-      const keys = await cache.keys();
-      await Promise.all(keys.map((k) => {
-        const p = new URL(k.url).pathname;
-        return (p !== url.pathname && p.indexOf(base) === 0) ? cache.delete(k) : null;
-      }));
+      const copy = res.clone();
+      defer((async () => {
+        await cache.put(req, copy);
+        const base = url.pathname.replace(/\.[0-9a-f]{10}\.js$/, '.');   // ".../07-nom."
+        const keys = await cache.keys();
+        await Promise.all(keys.map((k) => {
+          const p = new URL(k.url).pathname;
+          return (p !== url.pathname && p.indexOf(base) === 0) ? cache.delete(k) : null;
+        }));
+      })());
     } catch (e) {}
   }
   return res;
