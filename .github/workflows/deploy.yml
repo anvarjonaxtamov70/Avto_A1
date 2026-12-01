@@ -12,6 +12,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 
 # Bir vaqtda faqat bitta deploy borishini kafolatlash
 concurrency:
@@ -69,7 +70,28 @@ jobs:
         with:
           # Avto A1 sayti (bot/CI fayllarisiz)
           path: '_site'
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Artifact metadata can lag behind the upload completion. Confirm that
+      # the unique attempt artifact is visible before handing it to Pages.
+      - name: Verify uploaded Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          for attempt in $(seq 1 12); do
+            count=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?per_page=100" --jq '.artifacts[] | select(.name == env.ARTIFACT_NAME and .expired == false) | .id' | wc -l) || count=0
+            if [ "$count" -eq 1 ]; then
+              echo "Pages artifact available: $ARTIFACT_NAME"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Expected exactly one available artifact for this attempt"
+          exit 1
 
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
