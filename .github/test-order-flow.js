@@ -111,7 +111,7 @@ class FakeDB {
 //  SOXTA fetch
 // ---------------------------------------------------------------------
 const DB_URL = 'https://test-rtdb.example';
-let db, tgCalls, tgFail, tgThrow, dbFail, msgSeq;
+let db, tgCalls, tgFail, tgThrow, dbFail, dbLoseResponse, msgSeq;
 // Har bir chaqiruvdagi tashqi fetch soni (Cloudflare bepul rejasi: 50 ta).
 let fetchCount = 0;
 function resetWorld(data) {
@@ -120,6 +120,7 @@ function resetWorld(data) {
   tgFail = null;   // (method, payload) => null | {status, description}
   tgThrow = null;  // (method, payload) => true — fetch tarmoq xatosi tashlaydi
   dbFail = null;   // (method, path, body) => null | HTTP status
+  dbLoseResponse = null; // (method, path, value) => true AFTER durable write
   msgSeq = 1000;
 }
 function jsonResponse(obj, status, headers) {
@@ -161,6 +162,7 @@ globalThis.fetch = async (input, init) => {
       if (im && im !== db.etag(p)) return jsonResponse({ error: 'etag' }, 412);
       const val = JSON.parse(opts.body);
       db.set(p, val);
+      if (dbLoseResponse && dbLoseResponse(method, p, val)) throw new Error('response lost after durable RTDB write');
       return u.searchParams.get('print') === 'silent' ? new Response(null, { status: 204 }) : jsonResponse(val);
     }
     if (method === 'PATCH') {
@@ -1241,6 +1243,118 @@ async function main() {
     const changed=await call('/order-commit',{...request,cashbackRequested:9000});
     eq(changed.status,409,phase+': altered payload cannot reuse committed attempt');
     eq(db.read(account+'/spent'),10000,phase+': altered retry leaves ledger intact');
+  }
+
+  // Unlike HTTP 503 before a write, these failures happen AFTER the fake
+  // Firebase has durably applied an ETag-guarded write. The caller cannot
+  // know whether its operation succeeded until reconciliation.
+  for(const phase of ['reserve','spend','canonical','finalize']){
+    const data=baseData();
+    data.users[CUSTOMER].phase2={cashbackTotal:30000,cashback:30000};
+    resetWorld(data);
+    const attemptId='lost_commit_'+phase;
+    const attempt='order_attempts/'+CUSTOMER+'/'+attemptId;
+    const account='loyalty_accounts/'+CUSTOMER;
+    const request={initData:initDataFor(CUSTOMER),attemptId,
+      items:[{id:'1',size:'',qty:2},{id:'2',size:'92.5',qty:1}],
+      customer:{name:'Ali'},delivery:{method:'courier'},payment:{method:'cash'},
+      cashbackRequested:10000,notifyMode:'split'};
+    let injected=0;
+    dbLoseResponse=(method,path,value)=>{
+      const match=phase==='reserve'?path==='/products/0':
+        phase==='spend'?path==='/'+account:
+        phase==='canonical'?path.startsWith('/orders/'+CUSTOMER+'_'):
+        path==='/'+attempt&&value.state==='committed';
+      if(match&&injected===0){injected++;return true;}
+      return false;
+    };
+    const first=await call('/order-commit',request);
+    eq(injected,1,phase+': response lost after committed write');
+    ok([200,201,503].includes(first.status),phase+': reconciled or retryable result');
+    dbLoseResponse=null;
+    const persisted=db.read(attempt);
+    ok(!!persisted,phase+': attempt durable');
+    if(!persisted)continue;
+    const orderKey=persisted.orderKey||(persisted.quote&&persisted.quote.orderKey);
+    ok(!!orderKey,phase+': order identity persisted');
+    if(!orderKey)continue;
+    if(persisted.state==='processing'&&!db.read('orders/'+orderKey)){
+      db.set(attempt+'/leaseUntil',0);
+    }
+    const recovered=await call('/order-commit',request);
+    ok([200,201].includes(recovered.status),phase+': original attempt recovers');
+    const replay=await call('/order-commit',request);
+    eq(replay.status,200,phase+': completed attempt replays');
+    const order=db.read('orders/'+orderKey);
+    ok(!!order,phase+': canonical order exists');
+    if(order){
+      eq(order.total,250000,phase+': total correct');
+      eq(order.cashbackUsed,10000,phase+': cashback correct');
+      eq(order.payable,240000,phase+': payable correct');
+      eq(db.read('users/'+CUSTOMER+'/orders/'+order.id+'/id'),order.id,phase+': customer projection repaired');
+      eq(db.read('notification_outbox/'+orderKey+'/orderId'),order.id,phase+': notification identity preserved');
+    }
+    eq(stockOf(0),3,phase+': simple reservation applied once');
+    eq(stockOf(1),9,phase+': aggregate reservation applied once');
+    eq(db.read('products/1/sizes/0/stock'),3,phase+': variant reservation applied once');
+    eq(db.read(account+'/spent'),10000,phase+': debit applied once');
+    eq(db.read(attempt+'/state'),'committed',phase+': attempt finalized');
+    eq(db.read('order_state/'+orderKey+'/current'),'kutilmoqda',phase+': state matches order');
+  }
+  // Lose acknowledgement after each cancellation side effect. The next
+  // request must use the durable operation marker rather than repeat it.
+  for(const phase of ['restock','canonical','refund','complete']){
+    const data=baseData();
+    data.users[CUSTOMER].phase2={cashbackTotal:30000,cashback:30000};
+    resetWorld(data);
+    const purchase=await call('/order-commit',{
+      initData:initDataFor(CUSTOMER),attemptId:'lost_cancel_'+phase,
+      items:[{id:'1',size:'',qty:2},{id:'2',size:'92.5',qty:1}],
+      customer:{name:'Ali'},delivery:{method:'courier'},payment:{method:'cash'},
+      cashbackRequested:10000,notifyMode:'split'});
+    eq(purchase.status,201,phase+': cancellation fixture commits');
+    if(purchase.status!==201||!purchase.data.order)continue;
+    const order=purchase.data.order;
+    const key=CUSTOMER+'_'+order.id;
+    const state='order_state/'+key;
+    const account='loyalty_accounts/'+CUSTOMER;
+    for(const status of ['qabul','yolda','yetkazildi']){
+      const r=await setStatus(ADMINS[0],CUSTOMER,order.id,status,{notifyMode:'split'});
+      eq(r.status,200,phase+': fixture advances to '+status);
+    }
+    const earned=Math.round(order.payable*order.cbRate);
+    const beforeEarned=db.read(account+'/earned');
+    const beforeRefund=Number(db.read(account+'/refunded'))||0;
+    const beforeReverse=Number(db.read(account+'/reversed'))||0;
+    let injected=0;
+    dbLoseResponse=(method,path,value)=>{
+      const match=phase==='restock'?path==='/products/0':
+        phase==='canonical'?path==='/orders/'+key:
+        phase==='refund'?path==='/'+account:
+        path==='/'+state&&value.current==='bekor_qilingan'&&!value.pending;
+      if(match&&injected===0){injected++;return true;}
+      return false;
+    };
+    const cancel=actor=>setStatus(actor,CUSTOMER,order.id,'bekor_qilingan',{notifyMode:'split'});
+    const first=await cancel(ADMINS[0]);
+    eq(injected,1,phase+': cancellation acknowledgement lost');
+    ok([200,503].includes(first.status),phase+': cancellation is reconciled or retryable');
+    dbLoseResponse=null;
+    if(db.read(state+'/pending'))db.set(state+'/pending/leaseUntil',0);
+    const recovered=await cancel(ADMINS[1]);
+    eq(recovered.status,200,phase+': cancellation recovers');
+    const duplicate=await cancel(ADMINS[2]);
+    eq(duplicate.status,200,phase+': cancellation retry succeeds');
+    eq(stockOf(0),5,phase+': simple restock once');
+    eq(stockOf(1),10,phase+': aggregate restock once');
+    eq(db.read('products/1/sizes/0/stock'),4,phase+': variant restock once');
+    eq(db.read(account+'/earned'),beforeEarned,phase+': no extra earning');
+    eq(db.read(account+'/refunded'),beforeRefund+order.cashbackUsed,phase+': refund once');
+    eq(db.read(account+'/reversed'),beforeReverse+earned,phase+': reversal once');
+    eq(db.read('orders/'+key+'/status'),'bekor_qilingan',phase+': canonical cancelled');
+    eq(db.read(state+'/current'),'bekor_qilingan',phase+': durable state cancelled');
+    ok(!db.read(state+'/pending'),phase+': pending cleared');
+    eq(db.read('users/'+CUSTOMER+'/orders/'+order.id+'/status'),'bekor_qilingan',phase+': projection cancelled');
   }
 
   // Media peek and cache limits: exercise actual Worker helpers.
