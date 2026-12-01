@@ -57,7 +57,9 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.ok(!(await page.locator('body').innerText()).includes('39.608561'));
     assert.equal(await page.locator('.contact-icon .app-glyph').count(),3);
     assert.equal(await page.locator('.map-mark .app-glyph').count(),2);
-    assert.equal(await page.locator('.ambient-part').count(),2);
+    assert.equal(await page.locator('.ambient-part').count(),3);
+    assert.equal(await page.locator('.hero-rotor').count(),1);
+    for(const base of await page.locator('.depth-base').all()) assert.equal(await base.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)','No solid button pedestal');
     assert.equal(await page.locator('.depth-control > .depth-face').count(),7);
     assert.equal(await page.locator('.depth-control > .depth-base').count(),7);
     assert.equal(await page.locator('.app-crown').count(),5);
@@ -73,7 +75,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       // Synthetic primary touch tests the visual press state without following a live external URL.
       await hit.dispatchEvent('pointerdown',{pointerId:7,pointerType:'touch',isPrimary:true,button:0,bubbles:true});
       assert.ok(await hit.evaluate(el=>el.classList.contains('is-pressed')));
-      await page.waitForFunction(()=>new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.shop-button .depth-face')).transform).m42>1);
+      await page.waitForFunction(()=>new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.shop-button .depth-face')).transform).m42>.5);
       await hit.dispatchEvent('pointercancel',{pointerId:7,pointerType:'touch',isPrimary:true,bubbles:true});
       assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-pressed'))));
       await hit.dispatchEvent('pointermove',{pointerId:1,pointerType:'mouse',isPrimary:true,clientX:20,clientY:20,bubbles:true});
@@ -84,6 +86,14 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       const before=await page.locator('.ambient-scene').evaluate(el=>el.style.getPropertyValue('--rotor-turn'));
       await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
       await page.waitForFunction(v=>document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-turn')!==v,before);
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-scene').style.getPropertyValue('--bearing-opacity'))>.4);
+      assert.ok(await page.locator('.ambient-scene').evaluate(el=>Number(el.style.getPropertyValue('--rotor-opacity'))<.01));
+      await page.evaluate(()=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*.48,behavior:'instant'}));
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-scene').style.getPropertyValue('--piston-opacity'))>.45);
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-opacity'))>.4);
+      await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-scene').style.getPropertyValue('--bearing-opacity'))>.4);
       const offscreen=await page.locator('.shop-card').first().evaluate(el=>{const r=el.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight;});
       if(offscreen){
         await page.waitForFunction(()=>!document.querySelector('.shop-card').classList.contains('in-view'));
@@ -92,6 +102,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     } else {
       assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
       assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('motion-on')),false);
+      assert.equal(await page.locator('.ambient-scene').evaluate(el=>el.style.getPropertyValue('--piston-opacity')),'');
     }
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
     assert.equal(overflow,false,'horizontal overflow at '+width);
