@@ -1,0 +1,67 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { createServer } = require('node:http');
+const { join } = require('node:path');
+const { chromium, webkit } = require('playwright');
+
+const root = join(__dirname, '..');
+const assets = {
+  '/links/': ['links/index.html','text/html; charset=utf-8'],
+  '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
+  '/links/motion.js': ['links/motion.js','text/javascript; charset=utf-8'],
+  '/icons/icon-192.png': ['icons/icon-192.png','image/png']
+};
+const server = createServer((req,res) => {
+  const file = assets[req.url];
+  if (!file) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200,{'Content-Type':file[1]});
+  res.end(readFileSync(join(root,file[0])));
+});
+const links = [
+  'https://t.me/avtoa1bot',
+  'https://t.me/AvtoA1_optum_bot',
+  'tel:+998882893030',
+  'https://t.me/anvaraxtamov2004',
+  'https://www.instagram.com/avto_a1.uz/',
+  'https://yandex.ru/maps?whatshere%5Bzoom%5D=17&whatshere%5Bpoint%5D=66.896171,39.608561&si=7kbyreaarzbzkfn6rfnajphkbw',
+  'https://maps.app.goo.gl/z64T78S5SNaTe4dQ7?g_st=ic'
+];
+async function verify(browser, base, width, height, reducedMotion, javaScriptEnabled) {
+  const context = await browser.newContext({viewport:{width,height},reducedMotion,javaScriptEnabled});
+  try {
+    const page = await context.newPage();
+    const errors=[];
+    page.on('pageerror', error=>errors.push(error.message));
+    await page.goto(base+'/links/');
+    for (const href of links) assert.ok(await page.locator('a').evaluateAll((els, url)=>els.some(el=>el.getAttribute('href')===url),href),href);
+    assert.equal(await page.locator('h1').count(),1);
+    assert.ok(await page.locator('h1').isVisible());
+    assert.ok(await page.locator('.shop-card').count()===2);
+    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
+    assert.equal(overflow,false,'horizontal overflow at '+width);
+    if(javaScriptEnabled && reducedMotion==='no-preference'){
+      await page.locator('#location').scrollIntoViewIfNeeded();
+      await page.locator('.location-card').scrollIntoViewIfNeeded();
+      await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('.location-card')).opacity)>.99);
+    } else {
+      assert.equal(await page.locator('.location-card').evaluate(el=>getComputedStyle(el).opacity),'1');
+    }
+    assert.deepEqual(errors,[]);
+    console.log('PASS '+width+'x'+height+' motion='+reducedMotion+' JS='+javaScriptEnabled);
+  } finally { await context.close(); }
+}
+(async()=>{
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+server.address().port;
+  try {
+    for(const engine of [chromium,webkit]){
+      const browser=await engine.launch();
+      try{
+        for(const [w,h] of [[320,700],[390,844],[768,1024],[1440,900]]) await verify(browser,base,w,h,'no-preference',true);
+        await verify(browser,base,390,844,'reduce',true);
+        await verify(browser,base,390,844,'no-preference',false);
+      }finally{await browser.close();}
+    }
+  }finally{server.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});
