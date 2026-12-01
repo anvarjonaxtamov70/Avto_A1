@@ -149,4 +149,69 @@
   else if (typeof reduce.addListener === 'function') reduce.addListener(startMotion);
   document.addEventListener('visibilitychange',onVisibility);
   startMotion();
+
+  // Independent, local-only preferences. Storage failures must not break navigation.
+  const themeKey='avtoa1.links.theme';
+  const languageKey='avtoa1.links.language';
+  const preferences=document.querySelector('.preferences');
+  const themeButton=document.getElementById('theme-toggle');
+  const languageButton=document.getElementById('lang-toggle');
+  const metaTheme=document.querySelector('meta[name="theme-color"]');
+  const localized=Array.from(document.querySelectorAll('[data-ru]'),el=>({el,uz:el.textContent,ru:el.dataset.ru}));
+  const labels=Array.from(document.querySelectorAll('[data-ru-label]'),el=>({el,uz:el.getAttribute('aria-label'),ru:el.dataset.ruLabel}));
+  function readPreference(key,fallback){
+    try{return localStorage.getItem(key)||fallback;}catch(_){return fallback;}
+  }
+  function writePreference(key,value){
+    try{localStorage.setItem(key,value);}catch(_){}
+  }
+  let language=readPreference(languageKey,'uz')==='ru'?'ru':'uz';
+  let theme=readPreference(themeKey,'light')==='dark'?'dark':'light';
+  let transitionTimer=0;
+  function updateLabels(){
+    const ru=language==='ru';
+    if(themeButton){
+      themeButton.setAttribute('aria-pressed',String(theme==='dark'));
+      themeButton.setAttribute('aria-label',ru?'Чёрно-золотая тема':'Qora-oltin rejim');
+      themeButton.title=ru?(theme==='dark'?'Светлая тема':'Тёмная тема'):(theme==='dark'?'Oq-ko‘k rejim':'Qora-oltin rejim');
+    }
+    if(languageButton){
+      languageButton.textContent=ru?'UZ':'RU';
+      languageButton.lang=ru?'uz':'ru';
+      languageButton.setAttribute('aria-label',ru?'Переключить на узбекский':'Rus tiliga o‘tish');
+    }
+  }
+  function applyLanguage(){
+    root.lang=language;
+    for(const item of localized)item.el.textContent=item[language];
+    for(const item of labels)item.el.setAttribute('aria-label',item[language]);
+    document.title=language==='ru'?'AVTO A1 — Запчасти для ГАЗели':'AVTO A1 — Gazel ehtiyot qismlari';
+    updateLabels();
+    onScroll();
+  }
+  function applyTheme(animate){
+    root.dataset.theme=theme;
+    if(metaTheme)metaTheme.content=theme==='dark'?'#151513':'#f4f8fd';
+    updateLabels();
+    if(animate&&!reduce.matches){
+      root.classList.add('theme-changing');
+      clearTimeout(transitionTimer);
+      transitionTimer=setTimeout(()=>root.classList.remove('theme-changing'),360);
+    }
+  }
+  if(preferences&&themeButton&&languageButton){
+    applyLanguage();
+    applyTheme(false);
+    themeButton.addEventListener('click',()=>{
+      theme=theme==='dark'?'light':'dark';
+      writePreference(themeKey,theme);
+      applyTheme(true);
+    });
+    languageButton.addEventListener('click',()=>{
+      language=language==='ru'?'uz':'ru';
+      writePreference(languageKey,language);
+      applyLanguage();
+    });
+    preferences.hidden=false;
+  }
 })();
