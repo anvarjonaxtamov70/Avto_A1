@@ -9,6 +9,7 @@ const root = join(__dirname, '..');
 const assets = {
   '/links/': ['links/index.html','text/html; charset=utf-8'],
   '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
+  '/links/analytics.js': ['links/analytics.js','text/javascript; charset=utf-8'],
   '/links/motion.js': ['links/motion.js','text/javascript; charset=utf-8'],
   '/icons/icon-192.png': ['icons/icon-192.png','image/png']
 };
@@ -36,6 +37,12 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     await page.goto(base+'/links/');
     for (const href of links) assert.ok(await page.locator('a').evaluateAll((els, url)=>els.some(el=>el.getAttribute('href')===url),href),href);
     assert.equal(await page.locator('h1').count(),1);
+    assert.equal(await page.locator('#analytics-preferences').isVisible(),false);
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://anvarjonaxtamov70.github.io/Avto_A1/links/');
+    const business=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+    assert.equal(business['@type'],'AutoPartsStore');
+    assert.equal(business.telephone,'+998882893030');
+    assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'),'https://anvarjonaxtamov70.github.io/Avto_A1/icons/icon-512.png');
     assert.equal(await page.locator('.preferences').isVisible(),javaScriptEnabled);
     assert.equal(await page.locator('html').getAttribute('lang'),'uz');
     assert.ok(await page.locator('h1').isVisible());
@@ -164,6 +171,41 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     console.log('PASS preferences '+width+'x'+height+' '+reducedMotion);
   }finally{await context.close();}
 }
+async function verifyAnalytics(browser,base){
+  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  try{
+    const page=await context.newPage();
+    let loads=0;
+    await page.route(base+'/links/',async route=>{
+      const html=readFileSync(join(root,'links/index.html'),'utf8').replace('name="avtoa1-analytics-id" content=""','name="avtoa1-analytics-id" content="G-TEST123456"');
+      await route.fulfill({contentType:'text/html',body:html});
+    });
+    await page.route('https://www.googletagmanager.com/**',route=>{loads++;return route.fulfill({contentType:'text/javascript',body:''});});
+    await page.goto(base+'/links/');
+    const toggle=page.locator('#analytics-toggle');
+    await toggle.waitFor({state:'visible'});
+    assert.equal(loads,0);
+    assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
+    await toggle.click();
+    await page.waitForFunction(()=>window.dataLayer?.some(a=>a[0]==='event'&&a[1]==='page_view'));
+    const click=async selector=>page.locator(selector).first().evaluate(el=>{
+      el.addEventListener('click',e=>e.preventDefault(),{once:true});
+      el.click();
+    });
+    await click('.shop-card.retail');
+    await click('.shop-card.wholesale');
+    assert.deepEqual(await page.evaluate(()=>window.dataLayer.filter(a=>a[1]==='avtoa1_outbound').map(a=>a[2].destination)),['retail_bot','wholesale_bot']);
+    await toggle.click();
+    await click('.shop-card.retail');
+    assert.equal(await page.evaluate(()=>window.dataLayer.filter(a=>a[1]==='avtoa1_outbound').length),2);
+    assert.equal(await page.evaluate(()=>window['ga-disable-G-TEST123456']),true);
+    await page.reload();
+    await toggle.waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
+    assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+    console.log('PASS analytics consent and outbound event contract');
+  }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -176,6 +218,7 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
         await verify(browser,base,390,844,'no-preference',false);
         for(const [w,h] of [[320,700],[390,844],[1440,900]]) await verifyPreferences(browser,base,w,h,'no-preference');
         await verifyPreferences(browser,base,390,844,'reduce');
+        await verifyAnalytics(browser,base);
       }finally{await browser.close();}
     }
   }finally{server.close();}
