@@ -1,8 +1,11 @@
 'use strict';
 (() => {
+  const root = document.documentElement;
   const hero = document.querySelector('.hero');
   const art = document.querySelector('.hero-art');
-  const items = Array.from(document.querySelectorAll('.reveal'));
+  const scene = document.querySelector('.ambient-scene');
+  const reveals = Array.from(document.querySelectorAll('.reveal'));
+  const controls = Array.from(document.querySelectorAll('.shop-card,.contact-row,.map-button'));
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   let observer = null;
   let frame = 0;
@@ -11,78 +14,80 @@
 
   function renderParallax() {
     frame = 0;
-    if (reduce.matches || !heroVisible || !hero || !art) return;
-    const rect = hero.getBoundingClientRect();
-    const offset = Math.min(44, Math.max(0, -rect.top * 0.12));
-    art.style.setProperty('--hero-y', offset.toFixed(1) + 'px');
+    if (reduce.matches || document.hidden) return;
+    const y = Math.max(0,window.scrollY || 0);
+    if (heroVisible && hero && art) {
+      const offset = Math.min(44, Math.max(0, -hero.getBoundingClientRect().top * 0.12));
+      art.style.setProperty('--hero-y', offset.toFixed(1) + 'px');
+    }
+    if (scene) {
+      const progress = Math.min(1,y / Math.max(1,document.documentElement.scrollHeight-window.innerHeight));
+      scene.style.setProperty('--scene-rotor', (progress * -88).toFixed(1) + 'px');
+      scene.style.setProperty('--scene-bearing', (progress * 72).toFixed(1) + 'px');
+      scene.style.setProperty('--scene-halo', (progress * -45).toFixed(1) + 'px');
+      scene.style.setProperty('--rotor-turn', (-20 + progress * 54).toFixed(1) + 'deg');
+      scene.style.setProperty('--bearing-turn', (15 - progress * 40).toFixed(1) + 'deg');
+    }
   }
-
   function onScroll() {
-    if (!frame && heroVisible) frame = requestAnimationFrame(renderParallax);
+    if (!frame && !document.hidden) frame = requestAnimationFrame(renderParallax);
   }
-
+  function onVisibility() {
+    root.classList.toggle('motion-paused', document.hidden);
+    if (document.hidden && frame) { cancelAnimationFrame(frame); frame = 0; }
+    if (!document.hidden && listening) onScroll();
+  }
   function stopMotion() {
     if (observer) { observer.disconnect(); observer = null; }
     if (listening) {
       window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
       listening = false;
     }
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
+    root.classList.remove('motion-on','motion-paused');
     if (art) art.style.removeProperty('--hero-y');
-    for (const item of items) item.classList.remove('motion-pending', 'motion-visible');
+    if (scene) for (const name of ['--scene-rotor','--scene-bearing','--scene-halo','--rotor-turn','--bearing-turn']) scene.style.removeProperty(name);
+    for (const item of reveals) item.classList.remove('motion-pending','motion-visible');
+    for (const item of controls) item.classList.remove('in-view');
   }
-
   function startMotion() {
     stopMotion();
     if (reduce.matches || typeof IntersectionObserver !== 'function') return;
     try {
-      const viewport = window.innerHeight;
       observer = new IntersectionObserver(entries => {
         for (const entry of entries) {
-          if (entry.target === hero) {
-            heroVisible = entry.isIntersecting;
-            if (heroVisible) onScroll();
-          } else if (entry.isIntersecting) {
-            entry.target.classList.add('motion-visible');
-            observer.unobserve(entry.target);
+          const el=entry.target;
+          if (el === hero) { heroVisible = entry.isIntersecting; if (heroVisible) onScroll(); continue; }
+          if (controls.includes(el)) el.classList.toggle('in-view',entry.isIntersecting);
+          if (reveals.includes(el) && entry.isIntersecting) {
+            el.classList.add('motion-visible');
+            if (!controls.includes(el)) observer.unobserve(el);
           }
         }
-      }, { rootMargin: '0px 0px 0px 0px', threshold: 0.06 });
-      // Never hide content already visible, or content above a restored scroll position.
-      for (const item of items) {
-        if (item.getBoundingClientRect().top > viewport + 12) {
+      }, { threshold: 0.06 });
+      const viewport=window.innerHeight;
+      for (const item of reveals) {
+        if (item.getBoundingClientRect().top > viewport+12) {
           item.classList.add('motion-pending');
           observer.observe(item);
         }
       }
-      if (hero && art) {
-        heroVisible = hero.getBoundingClientRect().bottom > 0;
+      for (const item of controls) observer.observe(item);
+      if (hero) {
+        heroVisible=hero.getBoundingClientRect().bottom>0;
         observer.observe(hero);
-        window.addEventListener('scroll', onScroll, { passive: true });
-        listening = true;
-        onScroll();
       }
-    } catch (_) {
-      stopMotion(); // The page is always readable without animation.
-    }
+      root.classList.add('motion-on');
+      window.addEventListener('scroll',onScroll,{passive:true});
+      window.addEventListener('resize',onScroll,{passive:true});
+      listening=true;
+      onVisibility();
+    } catch (_) { stopMotion(); }
   }
-
-  if (typeof reduce.addEventListener === 'function') reduce.addEventListener('change', startMotion);
+  if (typeof reduce.addEventListener === 'function') reduce.addEventListener('change',startMotion);
   else if (typeof reduce.addListener === 'function') reduce.addListener(startMotion);
+  document.addEventListener('visibilitychange',onVisibility);
   startMotion();
-
-  const copy = document.getElementById('copy-coordinates');
-  const status = document.getElementById('copy-status');
-  if (copy && status && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText('39.608561, 66.896171');
-        status.textContent = 'Koordinatalar nusxalandi.';
-      } catch (_) {
-        status.textContent = 'Nusxalanmadi. Koordinatalarni belgilab, qo‘lda nusxalang.';
-      }
-    });
-  }
 })();
