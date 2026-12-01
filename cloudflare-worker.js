@@ -1280,9 +1280,11 @@ async function rtdbRequest(dbUrl, path, token, options) {
   headers.set("Authorization", "Bearer " + token);
   if (opts.body != null && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const method = String(opts.method || "GET").toUpperCase();
-  // PUT/PATCH callers only inspect HTTP status; avoid downloading the same
-  // JSON we just uploaded. GET/ETag reads and POST (generated key) stay intact.
-  const url = rtdbUrl(dbUrl, path) + (method === "PUT" || method === "PATCH" ? "?print=silent" : "");
+  // RTDB rejects print=silent combined with conditional If-Match /
+  // If-None-Match. Preserve ETag safety; only unconditional writes are silent.
+  const silent = (method === "PUT" || method === "PATCH") &&
+    !headers.has("If-Match") && !headers.has("If-None-Match");
+  const url = rtdbUrl(dbUrl, path) + (silent ? "?print=silent" : "");
   try {
     return await fetch(url, { ...opts, headers });
   } catch (_) {
