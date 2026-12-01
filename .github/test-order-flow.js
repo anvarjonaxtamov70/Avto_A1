@@ -157,6 +157,10 @@ globalThis.fetch = async (input, init) => {
       if (h.get('X-Firebase-ETag') === 'true') headers.ETag = db.etag(p);
       return jsonResponse(db.read(p), 200, headers);
     }
+    // Match the actual RTDB REST restriction, not just the happy path.
+    if (u.searchParams.get('print') === 'silent' && (h.has('If-Match') || h.has('If-None-Match'))) {
+      return jsonResponse({error:"print=silent cannot be combined with conditional requests"}, 400);
+    }
     if (method === 'PUT') {
       const im = h.get('If-Match');
       if (im && im !== db.etag(p)) return jsonResponse({ error: 'etag' }, 412);
@@ -266,7 +270,7 @@ async function main() {
   };
 
   // Real REST helpers, backed by the same fake Firebase used by all order tests.
-  // Successful writes have no JSON body; the conditional-write guard still works.
+  // Conditional writes return a JSON body; unconditional writes can be silent.
   {
     resetWorld({ bandwidthProbe: { stock: 3 } });
     const src = fs.readFileSync(path.join(ROOT, 'cloudflare-worker.js'), 'utf8');
@@ -278,11 +282,14 @@ async function main() {
     const before = await rtdbGetEtag(DB_URL, 'bandwidthProbe', token);
     eq(before.value, { stock: 3 }, 'ETag GET keeps JSON');
     const put = await rtdbPut(DB_URL, 'bandwidthProbe', { stock: 2 }, token, before.etag);
-    eq(put.status, 204, 'conditional PUT suppresses response body');
-    eq(await put.text(), '', 'PUT body is empty');
+    eq(put.status, 200, 'conditional PUT is compatible with RTDB REST');
+    eq(await put.json(), { stock: 2 }, 'conditional PUT returns committed value');
     const conflict = await rtdbPut(DB_URL, 'bandwidthProbe', { stock: 1 }, token, before.etag);
     eq(conflict.status, 412, 'stale ETag still rejects write');
     eq(await rtdbGet(DB_URL, 'bandwidthProbe', token), { stock: 2 }, 'conflict preserves committed stock');
+    const unconditional = await rtdbPut(DB_URL, 'bandwidthProbe', { stock: 3 }, token);
+    eq(unconditional.status, 204, 'unconditional PUT remains silent');
+    eq(await unconditional.text(), '', 'unconditional PUT body is empty');
     const patch = await rtdbPatch(DB_URL, '', { 'bandwidthProbe/stock': 4 }, token);
     eq(patch.status, 204, 'root multipath PATCH suppresses response body');
     eq(await patch.text(), '', 'PATCH body is empty');
