@@ -1,0 +1,27 @@
+name: Link page browser checks
+on:
+  pull_request:
+    paths:
+      - 'links/**'
+      - '.github/test-link-page.cjs'
+      - '.github/workflows/link-page.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned browser test runner
+        run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.56.1
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
+      - name: Check links, responsive layouts and motion
+        run: |
+          node --check links/motion.js
+          node .github/test-link-page.cjs
