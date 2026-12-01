@@ -1,0 +1,108 @@
+name: Security audit
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 2 * * 1'
+permissions:
+  contents: read
+concurrency:
+  group: security-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  history:
+    name: Git history secret audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Gitleaks history scan (metadata only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(mktemp -d)
+          trap 'rm -rf "$out"' EXIT
+          status=0
+          # Capture all scanner output outside Actions logs; never publish a raw report.
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$PWD:/repo:ro" -v "$out:/out" \
+            ghcr.io/gitleaks/gitleaks:v8.24.2 git /repo \
+            --log-opts="--all --full-history" --redact=100 \
+            --report-format=json --report-path=/out/report.json \
+            --exit-code=10 >"$out/scanner.log" 2>&1 || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 10 ]; then
+            echo "::error::Gitleaks did not complete (exit $status)"
+            exit 1
+          fi
+          if [ ! -f "$out/report.json" ]; then
+            if [ "$status" -ne 0 ]; then echo "::error::Missing findings report"; exit 1; fi
+            echo "Gitleaks: completed with no findings"
+            exit 0
+          fi
+          python3 - "$out/report.json" <<'PY'
+          import json, sys
+          from collections import Counter
+          with open(sys.argv[1], encoding="utf-8") as f:
+              findings = json.load(f) or []
+          print("Historical findings:", len(findings))
+          for rule, count in sorted(Counter(x.get("RuleID", "unknown") for x in findings).items()):
+              print(json.dumps({"rule": rule, "count": count}))
+          # Only safe metadata, never Secret, Match, message, or raw file content.
+          for item in findings[:100]:
+              print(json.dumps({k: item.get(k) for k in ("RuleID", "File", "StartLine", "Commit")}))
+          if len(findings) > 100:
+              print("Additional findings omitted from logs")
+          sys.exit(1 if findings else 0)
+          PY
+          test "$status" -eq 0
+  python:
+    name: Python dependency audit (${{ matrix.project }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: main-bot
+            requirements: bot/requirements.txt
+            python: '3.11'
+          - project: album-bot
+            requirements: album_3d/bot/requirements.txt
+            python: '3.12'
+          - project: music-bot
+            requirements: music_bot/requirements.txt
+            python: '3.11'
+          - project: instagram-bot
+            requirements: instagram_bot/requirements.txt
+            python: '3.12'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install audit tool
+        run: python -m pip install pip-audit==2.9.0
+      - name: Resolve and audit declared dependencies
+        env:
+          REQUIREMENTS: ${{ matrix.requirements }}
+        run: python -m pip_audit --strict --requirement "$REQUIREMENTS" --progress-spinner off
+  android:
+    name: Android npm lockfile audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Audit complete npm lockfile (including dev tools)
+        working-directory: android-app
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=high
