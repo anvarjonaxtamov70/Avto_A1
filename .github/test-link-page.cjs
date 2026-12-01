@@ -9,6 +9,7 @@ const root = join(__dirname, '..');
 const assets = {
   '/links/': ['links/index.html','text/html; charset=utf-8'],
   '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
+  '/links/experience.js': ['links/experience.js','text/javascript; charset=utf-8'],
   '/links/analytics.js': ['links/analytics.js','text/javascript; charset=utf-8'],
   '/links/motion.js': ['links/motion.js','text/javascript; charset=utf-8'],
   '/icons/icon-192.png': ['icons/icon-192.png','image/png']
@@ -37,6 +38,20 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     await page.goto(base+'/links/');
     for (const href of links) assert.ok(await page.locator('a').evaluateAll((els, url)=>els.some(el=>el.getAttribute('href')===url),href),href);
     assert.equal(await page.locator('h1').count(),1);
+    assert.equal(await page.locator('#quick-island').isVisible(),javaScriptEnabled);
+    assert.ok(!/gazel|газел/i.test(await page.locator('h1').textContent()));
+    assert.equal(await page.locator('.ambient-3d').count(),1);
+    if(javaScriptEnabled&&reducedMotion==='no-preference'){
+      await page.waitForFunction(()=>document.querySelector('.ambient-scene').classList.contains('mesh-ready'));
+      const painted=await page.locator('.ambient-3d').evaluate(el=>{
+        const data=el.getContext('2d').getImageData(0,0,el.width,el.height).data;
+        for(let i=3;i<data.length;i+=4)if(data[i]>0)return true;
+        return false;
+      });
+      assert.ok(painted,'3D canvas must contain rendered geometry');
+    }else{
+      assert.equal(await page.locator('.ambient-3d').isVisible(),false);
+    }
     assert.equal(await page.locator('#analytics-preferences').isVisible(),false);
     assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://anvarjonaxtamov70.github.io/Avto_A1/links/');
     const business=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
@@ -57,7 +72,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       assert.ok(b.top>=0 && b.bottom<=height,'Primary CTA below first screen at '+width);
     }
     if(width<=720) assert.ok(buttons[1].top>=buttons[0].bottom,'Mobile cards must be stacked');
-    assert.ok((await page.locator('h1').textContent()).includes('Gazel ehtiyot'));
+    assert.ok((await page.locator('h1').textContent()).includes('Avto ehtiyot'));
     for (const el of await page.locator('.contact-row,.map-button').all()) {
       const r=await el.boundingBox();
       assert.ok(r && r.height>=44,'Secondary touch target too small');
@@ -148,6 +163,13 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     assert.equal(await page.locator('html').getAttribute('lang'),'ru');
     assert.equal(await language.textContent(),'UZ');
     assert.equal(await page.locator('#shop-title').textContent(),'Интернет-магазины');
+    await page.locator('#island-toggle').click();
+    assert.equal(await page.locator('#island-toggle').getAttribute('aria-expanded'),'true');
+    assert.equal(await page.locator('#island-panel a').count(),5);
+    assert.ok(await page.locator('#island-panel').isVisible());
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#island-panel').isVisible(),false);
+    assert.equal(await page.locator('#island-toggle').getAttribute('aria-expanded'),'false');
     assert.equal(await page.locator('#location-title').textContent(),'Адрес магазина');
     assert.ok(await page.locator('[data-ru]').evaluateAll(els=>els.every(el=>el.textContent===el.dataset.ru)));
     assert.equal(await page.locator('.nav-contact').getAttribute('aria-label'),'Позвонить');
