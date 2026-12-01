@@ -185,7 +185,7 @@
     root.lang=language;
     for(const item of localized)item.el.textContent=item[language];
     for(const item of labels)item.el.setAttribute('aria-label',item[language]);
-    document.title=language==='ru'?'AVTO A1 — Запчасти для ГАЗели':'AVTO A1 — Gazel ehtiyot qismlari';
+    document.title=language==='ru'?'AVTO A1 — Автозапчасти':'AVTO A1 — Avtomobil ehtiyot qismlari';
     updateLabels();
     onScroll();
   }
