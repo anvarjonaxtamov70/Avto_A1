@@ -108,6 +108,55 @@ async function cacheResilience(){
   releaseHTML();
   await h.done;
   assert.equal(htmlDone,true);
+  // A 5xx navigation can use the last good shell, but 4xx must remain visible.
+  for(const status of [500,502,503,599,403,404]){
+    const original=new Response('server error',{status});
+    let puts=0;
+    const w=worker({open:async()=>({match:async()=>cached,put:async()=>{puts++;}})},async()=>original);
+    const r=w.request(nav,'navigate');
+    assert.equal(await r.response,status>=500?cached:original);
+    await r.done;
+    assert.equal(puts,0);
+    const empty=worker({open:async()=>({match:async()=>undefined})},async()=>original);
+    const e=empty.request(nav,'navigate');
+    assert.equal(await e.response,original);
+    await e.done;
+  }
+  // Simulate a sequence of deployed script hashes plus query aliases.
+  const file=(hash)=>scope+'assets/js/01-main.'+hash+'.js';
+  const v1=file('1111111111'),v2=file('2222222222'),v3=file('3333333333'),v4=file('4444444444');
+  const unrelated=[
+    scope+'assets/js/01-main.extra.aaaaaaaaaa.js',
+    scope+'assets/js/02-main.aaaaaaaaaa.js',
+    'https://example.invalid/Avto_A1/assets/js/01-main.aaaaaaaaaa.js'
+  ];
+  const entries=new Map([...unrelated,v1,v2,v2+'?legacy=1',v3].map(url=>[url,cached]));
+  const buildCache={
+    async match(req,options={}){
+      const wanted=new URL(req.url);
+      if(!options.ignoreSearch)return entries.get(req.url);
+      return [...entries].find(([key])=>{
+        const candidate=new URL(key);
+        return candidate.origin===wanted.origin&&candidate.pathname===wanted.pathname;
+      })?.[1];
+    },
+    async put(req,res){entries.set(req.url,res);},
+    async keys(){return [...entries.keys()].map(url=>({url}));},
+    async delete(req){return entries.delete(req.url);}
+  };
+  let buildFetches=0;
+  const builds=worker({open:async()=>buildCache},async()=>{buildFetches++;return live;});
+  const fresh=builds.request(v4);
+  assert.equal(await fresh.response,live);
+  await fresh.done;
+  assert.deepEqual([...entries.keys()],[...unrelated,v2+'?legacy=1',v3,v4]);
+  for(const version of [v2,v3,v4]){
+    const r=builds.request(version);
+    assert.ok(await r.response);
+    await r.done;
+  }
+  assert.equal(buildFetches,1,'recent old build hashes must still be usable offline');
+  console.log('Service Worker HTTP fallback and bounded build retention passed');
   console.log('Service Worker storage failure fallback and background lifetime passed');
 }
 
