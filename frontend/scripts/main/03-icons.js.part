@@ -113,6 +113,19 @@
                 var next = _safeImg(full);
                 if (next && img.src !== next) { img.src = next; return; }
             }
+            // Try other saved product photos before giving up.
+            var alternatives = [];
+            try { alternatives = JSON.parse(img.getAttribute('data-img-alternatives') || '[]'); } catch (_) {}
+            if (Array.isArray(alternatives)) {
+                var i = Math.max(0, Number(img.getAttribute('data-img-next')) || 0);
+                for (; i < Math.min(alternatives.length, 3); i++) {
+                    img.setAttribute('data-img-next', String(i + 1));
+                    var candidate = alternatives[i];
+                    if (typeof candidate !== 'string' || !candidate || candidate === full) continue;
+                    var fallback = _safeImg(candidate);
+                    if (fallback && img.src !== fallback) { img.src = fallback; return; }
+                }
+            }
             img.onerror = null;
             img.src = window._brandPlaceholder ? window._brandPlaceholder('A1') : '';
         } catch (e) {}

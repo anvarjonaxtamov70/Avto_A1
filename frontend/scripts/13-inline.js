@@ -727,6 +727,19 @@ document.addEventListener('touchmove', function(e) {
                 var next = _safeImg(full);
                 if (next && img.src !== next) { img.src = next; return; }
             }
+            // Try other saved product photos before giving up.
+            var alternatives = [];
+            try { alternatives = JSON.parse(img.getAttribute('data-img-alternatives') || '[]'); } catch (_) {}
+            if (Array.isArray(alternatives)) {
+                var i = Math.max(0, Number(img.getAttribute('data-img-next')) || 0);
+                for (; i < Math.min(alternatives.length, 3); i++) {
+                    img.setAttribute('data-img-next', String(i + 1));
+                    var candidate = alternatives[i];
+                    if (typeof candidate !== 'string' || !candidate || candidate === full) continue;
+                    var fallback = _safeImg(candidate);
+                    if (fallback && img.src !== fallback) { img.src = fallback; return; }
+                }
+            }
             img.onerror = null;
             img.src = window._brandPlaceholder ? window._brandPlaceholder('A1') : '';
         } catch (e) {}
@@ -2040,6 +2053,10 @@ function cardHTML(p) {
     if (!p || p.id == null || String(p.id).trim() === '') return '';
     const safeId = Number(p.id);
     if (!Number.isSafeInteger(safeId)) return '';
+    const savedPhotos = (Array.isArray(p.images) ? p.images : Object.values(p.images && typeof p.images === 'object' ? p.images : {}))
+        .filter(u => typeof u === 'string' && u.trim()).map(u => u.trim());
+    const cardPhoto = (typeof p.img === 'string' && p.img.trim()) || savedPhotos[0] || '';
+    const cardAlternatives = JSON.stringify([...new Set(savedPhotos)].filter(u => u !== cardPhoto).slice(0, 3));
     let st = p.stock !== undefined ? Number(p.stock) : 10;
     let bH = ''; 
     if(st <= 0) bH = '<div class="badge badge-out">' + icon('box') + ' Tugagan</div>';
@@ -2109,7 +2126,7 @@ function cardHTML(p) {
         ${heartBtn}
         <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${safeId}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
         <div class="img-wrap" style="${oosStyle}">
-        <img src="${escHtml(_thumb(p.img, 240))}" loading="lazy" decoding="async" class="card-img-lazy" data-full="${escHtml(p.img || '')}" onerror="window._imgFallback(this)">
+        <img src="${escHtml(_thumb(cardPhoto, 240))}" loading="lazy" decoding="async" class="card-img-lazy" data-full="${escHtml(cardPhoto)}" data-img-alternatives="${escHtml(cardAlternatives)}" onerror="window._imgFallback(this)">
         ${acChips ? `<div class="ac-chips">${acChips}</div>` : ''}
         </div>
         <div class="info">
@@ -2138,7 +2155,7 @@ function cardHTML(p) {
             : `<button class="btn-add-cart bm-btn is-out" disabled><span>Tugadi</span></button>`;
         return `<div class="luxury-card bm-card${Number(p.price) >= 1000000 ? ' is-long' : ''}" data-pid="${safeId}" onclick="openProduct(${safeId})">
         <div class="img-wrap" style="${oosStyle}">
-            <img src="${escHtml(_thumb(p.img, 240))}" loading="lazy" decoding="async" class="card-img-lazy" data-full="${escHtml(p.img || '')}" onerror="window._imgFallback(this)">
+            <img src="${escHtml(_thumb(cardPhoto, 240))}" loading="lazy" decoding="async" class="card-img-lazy" data-full="${escHtml(cardPhoto)}" data-img-alternatives="${escHtml(cardAlternatives)}" onerror="window._imgFallback(this)">
             ${heartBtn}
             <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${safeId}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
             ${bmChips ? `<div class="bm-chips">${bmChips}</div>` : ''}
@@ -2175,11 +2192,11 @@ function cardHTML(p) {
         ${bH}${heartBtn}
         <div class="btn-compare-card ${(window.compareList||[]).includes(String(p.id))?'active':''}" onclick="toggleCompare(${safeId}, event)" title="Taqqoslash" aria-label="Taqqoslash"><span class="cmp-rock"><svg class="cmp-card-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="4" r="1.25" fill="currentColor" stroke="none"/><path d="M12 5.2V19"/><path d="M7.5 19h9"/><path d="M4.5 6.6h15"/><path d="M4.5 6.6L2 11.6h5z"/><path d="M19.5 6.6L17 11.6h5z"/></svg></span></div>
         <div class="img-wrap" style="${oosStyle}">
-        <img src="${escHtml(_thumb(p.img, 240))}" 
+        <img src="${escHtml(_thumb(cardPhoto, 240))}" 
      loading="lazy" 
      decoding="async"
      class="card-img-lazy"
-     data-full="${escHtml(p.img || '')}"
+     data-full="${escHtml(cardPhoto)}" data-img-alternatives="${escHtml(cardAlternatives)}"
      onerror="window._imgFallback(this)">
         </div>
         <div class="info">
