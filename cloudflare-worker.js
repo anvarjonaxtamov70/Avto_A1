@@ -407,7 +407,8 @@ async function fetchImageProxyTarget(target, signal) {
       signal,
       redirect: "manual",
       headers: { Accept: "image/webp,image/jpeg,image/png,image/gif;q=0.9,*/*;q=0.1" },
-      cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": IMG_PROXY_CACHE_SECONDS, "300-599": 0 } },
+      // Cache only after validation; do not store unvalidated upstream HTTP 200.
+      cache: "no-store",
     });
     if (![301, 302, 303, 307, 308].includes(upstream.status)) return upstream;
     const location = upstream.headers.get("Location");
@@ -429,11 +430,11 @@ async function handleImageProxy(request, execCtx) {
     return imgProxyFail(400, "ruxsat etilmagan manzil");
   }
   target.protocol = "https:";
-  target.search = "";
   target.hash = "";
+  if (target.href.length > 4096) return imgProxyFail(400, "rasm manzili juda uzun");
 
-  // Kesh kaliti faqat host + yo'l (query/sarlavhalar emas)
-  const cacheKey = new Request("https://img-proxy.avto-a1.internal/" + target.hostname + target.pathname);
+  // Preserve source query and isolate old cache entries.
+  const cacheKey = new Request("https://img-proxy.avto-a1.internal/v2/" + target.hostname + target.pathname + target.search);
   const cache = (typeof caches !== "undefined" && caches.default) ? caches.default : null;
   if (cache) {
     try {

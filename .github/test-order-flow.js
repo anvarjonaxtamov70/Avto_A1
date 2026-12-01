@@ -1400,10 +1400,10 @@ async function main() {
   {
     const start=workerSource.indexOf('const IMG_PROXY_HOSTS =');
     const end=workerSource.indexOf('function guessMime(',start);
-    const helpers=new Function('fetch',workerSource.slice(start,end)+';return {readBoundedImageBody,fetchImageProxyTarget};');
+    const helpers=new Function('fetch','cors',workerSource.slice(start,end)+';return {readBoundedImageBody,fetchImageProxyTarget,handleImageProxy};');
     let requests=[];
     const responses=[];
-    const h=helpers(async(url,opts)=>{requests.push({url,redirect:opts.redirect});return responses.shift()});
+    const h=helpers(async(url,opts)=>{requests.push({url,redirect:opts.redirect,cache:opts.cache});return responses.shift()}, {});
     const stream=parts=>new ReadableStream({start(c){for(const p of parts)c.enqueue(Uint8Array.from(p));c.close()}});
     eq(Array.from(await h.readBoundedImageBody(stream([[1,2],[3,4]]),4)),[1,2,3,4],'image exact limit preserves all bytes');
     eq(await h.readBoundedImageBody(stream([[1,2],[3,4,5]]),4),null,'oversized image rejected without content length');
@@ -1423,6 +1423,13 @@ async function main() {
     requests=[];responses.push(...Array.from({length:4},()=>redirect('/loop')));
     eq(await h.fetchImageProxyTarget(new URL('https://i.ibb.co/a'),undefined),null,'redirect loop bounded');
     eq(requests.length,4,'maximum four upstream requests');
+    requests=[];
+    responses.push(new Response(Uint8Array.from([255,216,255,1,2,3,4,5,6,7,8,9]),{headers:{'Content-Type':'image/jpeg'}}));
+    const original='https://i.ibb.co/photo.jpg?variant=large';
+    const image=await h.handleImageProxy(new Request('https://worker.test/img?u='+encodeURIComponent(original)));
+    eq(image.status,200,'valid upstream image returned');
+    eq(requests[0].url,original,'source query parameters preserved');
+    eq(requests[0].cache,'no-store','unvalidated upstream response bypasses cache');
   }
 
   // ===== Persisted quotes and ambiguous catalog recovery =====

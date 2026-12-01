@@ -10,6 +10,9 @@ for(const style of ['market','appstore','classic']){
   const m=c.cardHTML({id:1,name:'<img onerror=x> · <b>bad</b>',img:'x" onerror="evil()',price:100,stock:1});
   assert.ok(m.includes('&lt;img'));assert.ok(m.includes('&lt;b&gt;'));assert.ok(!m.includes('onerror="evil()'));assert.ok(m.includes('data-pid="1"'));
   assert.equal(c.cardHTML({id:'1);evil();//',name:'x',price:1,stock:1}), '');
+  const missing=c.cardHTML({id:2,name:'part',img:'',images:{0:'https://i.ibb.co/a.jpg',2:'https://i.ibb.co/b.jpg'},price:100,stock:1});
+  assert.ok(missing.includes('src="https://i.ibb.co/a.jpg"'));
+  assert.ok(missing.includes('data-img-alternatives="[&quot;https://i.ibb.co/b.jpg&quot;]"'));
 }
 let queue=[],append=0,hidden=false,loaderHidden=true;
 const mm={classList:{contains:()=>false}},loader={classList:{add(){loaderHidden=true},remove(){loaderHidden=false}}};
@@ -74,3 +77,13 @@ console.log('Motion lifecycle: latest price wins and detached reveal targets rel
  assert.deepEqual(Array.from(result),[3,4,5,6,7,8]);assert.ok(reads<=14);
 }
 console.log('Catalog single-pass grouping and bounded similar products: OK');
+
+{
+ const ctx={window:{TG_PROXY:'https://worker.invalid',_brandPlaceholder:()=> 'placeholder'},URL};
+ vm.createContext(ctx);vm.runInContext(cut('    function _thumb(url, w)','    window._imgFallback = _imgFallback;')+'\nwindow._imgFallback = _imgFallback;',ctx);
+ const attrs=new Map([['data-full','https://i.ibb.co/a.jpg'],['data-img-alternatives',JSON.stringify(['https://i.ibb.co/b.jpg','https://i.ibb.co/c.jpg'])]]);
+ const img={src:'https://images.weserv.nl/?url=broken',getAttribute:k=>attrs.get(k)||null,setAttribute:(k,v)=>attrs.set(k,v),onerror:()=>{}};
+ for(const file of ['a.jpg','b.jpg','c.jpg']) {ctx.window._imgFallback(img);assert.equal(img.src,'https://worker.invalid/img?u='+encodeURIComponent('https://i.ibb.co/'+file));}
+ ctx.window._imgFallback(img);assert.equal(img.src,'placeholder');assert.equal(img.onerror,null);
+}
+console.log('Product photo alternatives and bounded fallback: OK');
