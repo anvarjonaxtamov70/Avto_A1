@@ -794,7 +794,7 @@ async function main() {
   let releases = 0;
   const reserve = new Function('reservationMarkerKey','renewAttemptLeaseIfDue','rtdbEtagMutate','cloneJson','releaseQuoteItems', reservationSource + ';return reserveQuoteItems;')(
     async () => 'marker', async () => {}, async (url, key, token, mutate) => {
-      const result = mutate(product);
+      const result = await mutate(product);
       if (!result.abort) product = result.value;
       return result;
     }, clone, async () => { releases++; }
@@ -822,7 +822,7 @@ async function main() {
   let cleanupCalls = 0;
   const release = new Function('reservationMarkerKey','renewAttemptLeaseIfDue','rtdbEtagMutate','cloneJson','cleanReservationMarkers','httpError','toEntries', releaseSource + ';return releaseQuoteItems;')(
     async () => 'marker', async () => {}, async (url,key,token,mutate) => {
-      const result = mutate(rollbackProduct);
+      const result = await mutate(rollbackProduct);
       if (!result.abort) rollbackProduct = result.value;
       return result;
     }, clone, async () => { cleanupCalls++; }, (status,message,details) => Object.assign(new Error(message), {status,...details}), v => Object.entries(v || {}).filter(([,x]) => x)

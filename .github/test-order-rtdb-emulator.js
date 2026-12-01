@@ -30,7 +30,7 @@ async function write(p, value) {
   const r = await nativeFetch(target(p), {method:'PUT',headers:{Authorization:'Bearer owner','Content-Type':'application/json'},body:JSON.stringify(value),redirect:'error'});
   assert.ok(r.ok, 'emulator write: ' + r.status);
 }
-let lost = false, losePath = '';
+let lost = false, losePath = '', pauseRead = null;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url);
   if (url.origin === 'https://oauth2.googleapis.com' && url.pathname === '/token') {
@@ -41,6 +41,12 @@ globalThis.fetch = async (input, init = {}) => {
     local.searchParams.set('ns',NS);
     const headers = new Headers(init.headers);
     assert.equal(headers.get('Authorization'),'Bearer owner');
+    if (pauseRead && init.method === 'GET' && url.pathname === pauseRead.path && headers.get('X-Firebase-ETag') === 'true') {
+      const gate = pauseRead;
+      pauseRead = null;
+      gate.entered();
+      await gate.resume;
+    }
     const response = await nativeFetch(local,{...init,headers,redirect:'error'});
     // Diagnostics contain synthetic paths and HTTP metadata only, never auth tokens.
     if (!response.ok && response.status !== 412) {
@@ -145,6 +151,69 @@ async function main() {
     assert.equal(await read('loyalty_accounts/'+CUSTOMER+'/spent'),10000);
     assert.equal(Object.keys(await read('orders')).length,1);
     console.log('Actual emulator: lost acknowledgement and expired lease recovery passed');
+
+    // Stop the original owner before an ETag read, advance the Worker clock,
+    // let another owner finish and remove markers, then resume the old read.
+    // No wall-clock sleeps or production traffic.
+    async function withPausedRead(start, takeover) {
+      let entered, resume;
+      const hit = new Promise(r=>{entered=r;});
+      const gate = new Promise(r=>{resume=r;});
+      pauseRead={path:'/products/0.json',entered,resume:gate};
+      const realNow=Date.now;
+      const original=start();
+      let timer;
+      try {
+        await Promise.race([hit, original.then(r=>{throw Error('Original finished before gate: '+r.status);}),
+          new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Pause gate not reached')),5000);})]);
+        Date.now=()=>realNow()+46000;
+        await takeover();
+        resume();
+        const result=await original;
+        assert.ok([200,409,503].includes(result.status),'stale owner response '+result.status);
+      } finally {
+        clearTimeout(timer);
+        pauseRead=null;
+        resume();
+        await original.catch(()=>{});
+        Date.now=realNow;
+      }
+    }
+
+    await write('',fixture());
+    const staleBody=request(CUSTOMER,'stale_owner_commit',items,10000);
+    await withPausedRead(()=>buy(staleBody),async()=>{
+      const winner=await buy(staleBody);
+      assert.equal(winner.status,201);
+      // Simulate the normal notification cleanup of reservation markers.
+      await write('products/0/_orderReservations',null);
+      await write('products/1/_orderReservations',null);
+    });
+    assert.equal(await read('products/0/stock'),3,'stale reservation cannot decrement again');
+    assert.equal(await read('products/1/stock'),9);
+    assert.equal(await read('loyalty_accounts/'+CUSTOMER+'/spent'),10000);
+    assert.equal(Object.keys(await read('orders')).length,1);
+    assert.equal((await buy(staleBody)).status,200);
+    console.log('Actual emulator: resumed stale reservation owner blocked after cleanup');
+
+    await write('',fixture());
+    const staleCancelOrder=await buy(request(CUSTOMER,'stale_owner_cancel',items,10000));
+    assert.equal(staleCancelOrder.status,201);
+    const staleOrder=staleCancelOrder.data.order;
+    for(const state of ['qabul','yolda','yetkazildi']) assert.equal((await status(ADMINS[0],staleOrder.id,state)).status,200);
+    await withPausedRead(()=>status(ADMINS[0],staleOrder.id,'bekor_qilingan'),async()=>{
+      assert.equal((await status(ADMINS[1],staleOrder.id,'bekor_qilingan')).status,200);
+      // Duplicate status invokes the actual completed-transition cleanup.
+      assert.equal((await status(ADMINS[1],staleOrder.id,'bekor_qilingan')).status,200);
+      assert.equal(await read('products/0/_orderOperations'),null);
+    });
+    assert.equal(await read('products/0/stock'),5,'stale cancellation cannot restock again');
+    assert.equal(await read('products/1/stock'),10);
+    assert.equal(await read('products/1/sizes/0/stock'),4);
+    assert.equal(await read('loyalty_accounts/'+CUSTOMER+'/refunded'),10000);
+    assert.equal(await read('loyalty_accounts/'+CUSTOMER+'/reversed'),Math.round(staleOrder.payable*staleOrder.cbRate));
+    assert.equal(await read('order_state/'+CUSTOMER+'_'+staleOrder.id+'/current'),'bekor_qilingan');
+    console.log('Actual emulator: resumed stale cancellation owner blocked after cleanup');
 
     // Restore only into this disposable local emulator, never production.
     const snapshot=await read('');
