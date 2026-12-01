@@ -7,6 +7,7 @@
   const reveals = Array.from(document.querySelectorAll('.reveal'));
   const controls = Array.from(document.querySelectorAll('.shop-card,.contact-row,.map-button'));
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const depthControls = Array.from(document.querySelectorAll('.depth-control'));
   let observer = null;
   let frame = 0;
   let listening = false;
@@ -51,6 +52,7 @@
     if (scene) for (const name of ['--scene-rotor','--scene-bearing','--scene-halo','--rotor-turn','--bearing-turn']) scene.style.removeProperty(name);
     for (const item of reveals) item.classList.remove('motion-pending','motion-visible');
     for (const item of controls) item.classList.remove('in-view');
+    for (const item of depthControls) resetDepth(item);
   }
   function startMotion() {
     stopMotion();
@@ -86,6 +88,35 @@
       onVisibility();
     } catch (_) { stopMotion(); }
   }
+  // Keep navigation native: pointer effects never cancel clicks or scrolling.
+  function resetDepth(el) {
+    el.classList.remove('is-tilting','is-pressed');
+    for(const prop of ['--rx','--ry','--lx','--ly']) el.style.removeProperty(prop);
+  }
+  function moveDepth(el,event) {
+    if(reduce.matches||event.pointerType!=='mouse'||el.classList.contains('is-pressed')) return;
+    const rect=el.getBoundingClientRect();
+    const x=Math.min(1,Math.max(0,(event.clientX-rect.left)/Math.max(1,rect.width)));
+    const y=Math.min(1,Math.max(0,(event.clientY-rect.top)/Math.max(1,rect.height)));
+    el.style.setProperty('--rx',((.5-y)*10).toFixed(2)+'deg');
+    el.style.setProperty('--ry',((x-.5)*12).toFixed(2)+'deg');
+    el.style.setProperty('--lx',(x*100).toFixed(1)+'%');
+    el.style.setProperty('--ly',(y*100).toFixed(1)+'%');
+    el.classList.add('is-tilting');
+  }
+  for(const el of depthControls){
+    el.addEventListener('pointermove',event=>moveDepth(el,event),{passive:true});
+    el.addEventListener('pointerdown',event=>{
+      if(reduce.matches||!event.isPrimary||event.button!==0)return;
+      el.classList.add('is-pressed');
+    },{passive:true});
+    for(const name of ['pointerleave','pointercancel','pointerup','lostpointercapture']){
+      el.addEventListener(name,()=>resetDepth(el),{passive:true});
+    }
+  }
+  window.addEventListener('blur',()=>depthControls.forEach(resetDepth));
+  window.addEventListener('pointerup',()=>depthControls.forEach(el=>{if(el.classList.contains('is-pressed'))resetDepth(el);}),{passive:true});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)depthControls.forEach(resetDepth);});
   if (typeof reduce.addEventListener === 'function') reduce.addEventListener('change',startMotion);
   else if (typeof reduce.addListener === 'function') reduce.addListener(startMotion);
   document.addEventListener('visibilitychange',onVisibility);

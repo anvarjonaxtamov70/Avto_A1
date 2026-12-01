@@ -64,3 +64,60 @@ body{isolation:isolate;background:linear-gradient(155deg,#f9fbff 0%,#e9f2fd 53%,
 @media(max-width:720px){.shop-card{padding:14px;gap:12px}.shop-button{min-height:60px;padding:12px 14px;font-size:15px}.contact-row{min-height:80px}.ambient-part{width:clamp(180px,65vw,310px)}.rotor{right:-28%;top:19%}.bearing{left:-30%;bottom:12%}.map-links{grid-template-columns:1fr}.map-button{font-size:15px;padding:11px 13px;min-height:66px}.location-content{padding:15px}.hero{min-height:152px}}
 @media(max-width:350px){.shop-button{font-size:14px}.contact-icon{width:46px;height:46px}.contact-text strong{font-size:15px}.location-content{padding:13px}.hero{min-height:148px}}
 @media(prefers-reduced-motion:reduce){.ambient-part,.ambient-halo{transform:none!important}.motion-on *,.motion-on *:before,.motion-on *:after{animation:none!important;transition:none!important}}
+
+
+/* V4: separate the stable hit area from the physical, moving glass face. */
+.depth-control{--rx:0deg;--ry:0deg;--lx:50%;--ly:12%;--depth-radius:22px;--edge-light:#a8d9ff;--edge-dark:#1662ae;--face-bg:linear-gradient(168deg,#4aa4ed 0%,#1979d2 35%,#0758aa 100%);position:relative;display:grid;grid-template-columns:minmax(0,1fr);padding:0;overflow:visible;perspective:650px;isolation:isolate;background:none;border:0;border-radius:var(--depth-radius);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;transform:none;transition:none}
+.shop-button.depth-control{min-height:60px;margin-top:0}
+.wholesale .depth-control{--edge-light:#c1d3ff;--edge-dark:#364c99;--face-bg:linear-gradient(168deg,#7896e7 0%,#4e70cd 35%,#344fa7 100%);background:none;box-shadow:none}
+.depth-control:before,.depth-control:after,.motion-on .shop-card.in-view .shop-button.depth-control:after{content:none;animation:none}
+.shop-button.depth-control>span{flex:none}
+.depth-base{position:absolute;inset:2px 1px -1px;border-radius:var(--depth-radius);pointer-events:none;background:linear-gradient(180deg,var(--edge-light),var(--edge-dark) 78%);box-shadow:0 5px 7px #184d8b22,0 13px 20px #315d8b23,inset 0 -2px 2px #12345c24;transform:translate3d(0,4px,0)}
+.depth-face{position:relative;isolation:isolate;display:flex;align-items:center;gap:12px;min-width:0;width:100%;min-height:60px;padding:12px 15px;border-radius:var(--depth-radius);border:1px solid #ffffffb0;overflow:hidden;transform-origin:center center;transform:translate3d(0,-4px,7px) rotateX(var(--rx)) rotateY(var(--ry));background:var(--face-bg);box-shadow:inset 0 2px 2px #ffffff95,inset 1px 0 1px #ffffff35,inset 0 -5px 9px #10376232,0 2px 2px #1a4e7e22;transition:transform .32s cubic-bezier(.16,1,.3,1),box-shadow .25s ease;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+.depth-face:before{content:"";position:absolute;inset:1px 2px auto;height:41%;border-radius:calc(var(--depth-radius) - 2px) calc(var(--depth-radius) - 2px) 48% 48%;background:linear-gradient(180deg,#ffffff4a,#ffffff0c 82%,transparent);pointer-events:none;z-index:-1}
+.depth-glint{position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at var(--lx) var(--ly),#ffffff45,transparent 61%);opacity:.68}
+.depth-face:after{content:"";position:absolute;inset:0 auto 0 -55%;width:36%;background:linear-gradient(95deg,transparent,#ffffff32 50%,transparent);transform:skewX(-19deg);pointer-events:none;opacity:0;z-index:-1}
+.shop-button .depth-face>span:not(.depth-glint){flex:1;min-width:0;text-align:center;font-weight:680;color:white;text-shadow:0 1px 2px #123b7040}
+.shop-button .depth-face .cta-plane{width:27px;height:27px}
+.shop-button .depth-face .end-arrow{margin-left:0}
+.shop-card{padding-bottom:20px}
+.shop-card:active{transform:none}
+.shop-card:active .shop-button.depth-control,.shop-button.depth-control:active,.contact-row.depth-control:active,.map-button.depth-control:active{transform:none;box-shadow:none;background:none}
+.contact-row.depth-control,.map-button.depth-control{--edge-light:#f8fdff;--edge-dark:#b5c9df;--face-bg:linear-gradient(155deg,#ffffffed,#eaf3fdf0);--depth-radius:24px;min-height:82px}
+.contact-row .depth-face,.map-button .depth-face{color:var(--ink);min-height:82px;padding:12px 15px;box-shadow:inset 0 2px 2px #fff,inset 0 -4px 8px #7596bb19,0 2px 3px #41628a12}
+.contact-row .depth-base,.map-button .depth-base{box-shadow:0 4px 6px #244b7820,0 10px 18px #244b781b,inset 0 -1px 2px #738eac2b}
+.contact-row .depth-glint,.map-button .depth-glint{background:radial-gradient(ellipse at var(--lx) var(--ly),#fff,transparent 60%)}
+.contact-row .depth-face> .arrow,.map-button .depth-face> .icon:last-child{margin-left:auto;color:#2478bf;width:20px;height:20px}
+.map-button.depth-control{--depth-radius:20px;min-height:72px}
+.map-button .depth-face{min-height:72px;padding:10px 13px;gap:12px}
+.map-button .depth-face>span:not(.map-mark):not(.depth-glint){flex:1;min-width:0;line-height:1.3}
+.contact-list,.map-links{gap:16px}
+.location-content{padding-bottom:23px}
+.contact-icon,.map-mark{--app-edge:#156cba;--app-fill:linear-gradient(150deg,#75d0ff,#168bdc);background:linear-gradient(180deg,#ffffffa8,var(--app-edge));box-shadow:0 5px 5px #1f446c26;perspective:320px;overflow:visible;border:0;display:block}
+.contact-icon:before,.map-mark:before{content:none}
+.contact-icon.phone{--app-fill:linear-gradient(155deg,#7bef91,#1aca58 50%,#0a9c38);--app-edge:#0b8b39}
+.contact-icon.telegram{--app-fill:linear-gradient(155deg,#8ddfff,#2ba9ee 48%,#157dc7);--app-edge:#1169b1}
+.contact-icon.instagram{--app-fill:radial-gradient(circle at 17% 100%,#ffdc66 0%,#ffb94f 23%,#f14872 47%,#c92c9a 69%,#7652e8);--app-edge:#7934a9}
+.map-mark{--app-fill:linear-gradient(155deg,#fff,#edf4fc);--app-edge:#b0c4d8;width:46px;height:46px;border-radius:15px}
+.app-crown{position:absolute;inset:0;display:grid;place-items:center;border-radius:inherit;background:var(--app-fill);border:1px solid #ffffffa0;box-shadow:inset 0 2px 2px #ffffff90,inset 0 -3px 5px #182e5320,0 1px 2px #184c6e22;transform:translate3d(0,-3px,4px) rotateX(-4deg);transition:transform .3s var(--ease);isolation:isolate}
+.app-crown:before{content:"";position:absolute;inset:1px 1px auto;height:40%;border-radius:inherit;background:linear-gradient(#ffffff55,transparent);z-index:-1}
+.app-crown .app-glyph{filter:drop-shadow(0 2px 1px #183b6535)}
+.motion-on .in-view .contact-icon,.motion-on .in-view .map-mark{animation:none}
+@keyframes physical-breathe{0%,100%{transform:translate3d(0,-4px,7px) rotateX(calc(var(--rx) - 1deg)) rotateY(var(--ry))}50%{transform:translate3d(0,-8px,13px) rotateX(calc(var(--rx) + 3deg)) rotateY(var(--ry))}}
+@keyframes light-sweep{0%,30%{transform:translate3d(0,0,0) skewX(-19deg);opacity:0}42%{opacity:.65}65%,100%{transform:translate3d(460%,0,0) skewX(-19deg);opacity:0}}
+@keyframes crown-breathe{0%,100%{transform:translate3d(0,-3px,4px) rotateX(-4deg) rotateY(-3deg)}50%{transform:translate3d(0,-6px,9px) rotateX(5deg) rotateY(4deg)}}
+.motion-on .shop-card.in-view .depth-face{animation:physical-breathe 4.8s ease-in-out infinite}
+.motion-on .wholesale.in-view .depth-face{animation-delay:-2.4s}
+.motion-on .shop-card.in-view .depth-face:after{animation:light-sweep 6.4s ease-in-out infinite}
+.motion-on .wholesale.in-view .depth-face:after{animation-delay:-3.2s}
+.motion-on .in-view .app-crown{animation:crown-breathe 4.6s ease-in-out infinite}
+.motion-on .contact-row:nth-child(2).in-view .app-crown,.motion-on .map-button:nth-child(2).in-view .app-crown{animation-delay:-1.5s}
+.motion-on .contact-row:nth-child(3).in-view .app-crown{animation-delay:-3s}
+.depth-control.is-tilting .depth-face,.motion-on .shop-card.in-view .depth-control.is-tilting .depth-face{animation:none;transform:translate3d(0,-6px,12px) rotateX(var(--rx)) rotateY(var(--ry))}
+.shop-card:active .depth-face,.depth-control:active .depth-face,.depth-control.is-pressed .depth-face,.motion-on .shop-card.in-view:active .depth-face,.motion-on .shop-card.in-view .depth-control.is-pressed .depth-face{animation:none;transform:translate3d(0,3px,0) scale(.985);box-shadow:inset 0 2px 5px #10376235,0 1px 1px #1b4b6b20;transition:transform .12s ease-out,box-shadow .12s ease-out}
+.motion-on .depth-control.is-pressed .app-crown,.depth-control:active .app-crown{animation:none;transform:translate3d(0,1px,0) scale(.98)}
+.depth-control.is-pressed .depth-face:after,.shop-card:active .depth-face:after{animation-play-state:paused!important}
+@media(hover:hover){.contact-row.depth-control:hover,.map-button.depth-control:hover{background:none;transform:none;box-shadow:none}.depth-control:hover .depth-face{filter:brightness(1.02)}}
+@media(max-width:720px){.shop-card{padding:14px 14px 20px}.shop-button.depth-control,.shop-button .depth-face{min-height:60px}.shop-button .depth-face{padding:12px 13px;gap:8px}.shop-button .depth-face>span:not(.depth-glint){font-size:15px}.contact-row.depth-control,.contact-row .depth-face{min-height:80px}.map-button.depth-control,.map-button .depth-face{min-height:68px}}
+@media(max-width:350px){.shop-button .depth-face>span:not(.depth-glint){font-size:14px}.shop-button .depth-face .cta-plane{width:23px;height:23px}}
+@media(prefers-reduced-motion:reduce){.depth-control .depth-face,.depth-control.is-pressed .depth-face,.shop-card:active .depth-face{animation:none!important;transform:translate3d(0,-3px,0)!important;transition:none!important}.app-crown{animation:none!important;transform:translate3d(0,-2px,0)!important}.depth-face:after{animation:none!important}}

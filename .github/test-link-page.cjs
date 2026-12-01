@@ -58,11 +58,28 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('.contact-icon .app-glyph').count(),3);
     assert.equal(await page.locator('.map-mark .app-glyph').count(),2);
     assert.equal(await page.locator('.ambient-part').count(),2);
+    assert.equal(await page.locator('.depth-control > .depth-face').count(),7);
+    assert.equal(await page.locator('.depth-control > .depth-base').count(),7);
+    assert.equal(await page.locator('.app-crown').count(),5);
     const symbolRefs=await page.locator('svg use').evaluateAll(els=>els.every(el=>!!document.querySelector(el.getAttribute('href'))));
     assert.ok(symbolRefs,'All vector icons must resolve locally');
     if(javaScriptEnabled && reducedMotion==='no-preference'){
       await page.waitForFunction(()=>document.querySelector('.shop-card').classList.contains('in-view'));
-      assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'glass-breathe');
+      assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'physical-breathe');
+      const face=page.locator('.shop-button .depth-face').first();
+      const hit=page.locator('.shop-button').first();
+      const initial=await face.evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m42);
+      await page.waitForFunction(v=>Math.abs(new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.shop-button .depth-face')).transform).m42-v)>1,initial);
+      // Synthetic primary touch tests the visual press state without following a live external URL.
+      await hit.dispatchEvent('pointerdown',{pointerId:7,pointerType:'touch',isPrimary:true,button:0,bubbles:true});
+      assert.ok(await hit.evaluate(el=>el.classList.contains('is-pressed')));
+      await page.waitForFunction(()=>new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.shop-button .depth-face')).transform).m42>1);
+      await hit.dispatchEvent('pointercancel',{pointerId:7,pointerType:'touch',isPrimary:true,bubbles:true});
+      assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-pressed'))));
+      await hit.dispatchEvent('pointermove',{pointerId:1,pointerType:'mouse',isPrimary:true,clientX:20,clientY:20,bubbles:true});
+      assert.ok(await hit.evaluate(el=>el.classList.contains('is-tilting')&&el.style.getPropertyValue('--ry')!==''));
+      await hit.dispatchEvent('pointerleave',{pointerId:1,pointerType:'mouse',isPrimary:true});
+      assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-tilting'))));
       await page.waitForFunction(()=>document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-turn')!=='');
       const before=await page.locator('.ambient-scene').evaluate(el=>el.style.getPropertyValue('--rotor-turn'));
       await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
@@ -70,10 +87,10 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       const offscreen=await page.locator('.shop-card').first().evaluate(el=>{const r=el.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight;});
       if(offscreen){
         await page.waitForFunction(()=>!document.querySelector('.shop-card').classList.contains('in-view'));
-        assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'none');
+        assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
       }
     } else {
-      assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'none');
+      assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
       assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('motion-on')),false);
     }
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
