@@ -19,7 +19,7 @@ const server = createServer((req,res) => {
   res.end(readFileSync(join(root,file[0])));
 });
 const links = [
-  'https://t.me/avtoa1bot',
+  'https://t.me/AvtoA1_bot',
   'https://t.me/AvtoA1_optum_bot',
   'tel:+998882893030',
   'https://t.me/anvaraxtamov2004',
