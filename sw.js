@@ -28,6 +28,8 @@ const ASSET_CACHE = SW_VERSION + '-assets';  // CDN: firebase, shriftlar
 const BUILD_CACHE = SW_VERSION + '-build';   // deploy'da yasalgan assets/js/*.<hash>.js
 
 /** Faqat shu manbalar keshlanadi. Boshqasiga TEGILMAYDI. */
+const OWN_CACHE_NAMES = /^a1-v\d+-(?:shell|assets|build)$/;
+const ACTIVE_CACHES = new Set([SHELL_CACHE, ASSET_CACHE, BUILD_CACHE]);
 const ASSET_HOSTS = [
   'www.gstatic.com',       // firebase-*-compat.js
   'fonts.googleapis.com',  // shrift CSS
@@ -43,7 +45,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const names = await caches.keys();
     await Promise.all(
-      names.filter((n) => !n.startsWith(SW_VERSION)).map((n) => caches.delete(n))
+      names.filter((n) => OWN_CACHE_NAMES.test(n) && !ACTIVE_CACHES.has(n)).map((n) => caches.delete(n))
     );
     await self.clients.claim();
   })());
@@ -55,7 +57,7 @@ self.addEventListener('message', (event) => {
   if (data.type === 'PURGE') {
     event.waitUntil((async () => {
       const names = await caches.keys();
-      await Promise.all(names.map((n) => caches.delete(n)));
+      await Promise.all(names.filter((n) => OWN_CACHE_NAMES.test(n)).map((n) => caches.delete(n)));
     })());
   }
 });
@@ -72,8 +74,9 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
 
   // 1) HTML (navigatsiya) — AVVAL TARMOQ, keshni faqat zaxira sifatida.
-  const isDoc = req.mode === 'navigate' ||
-                (req.headers.get('accept') || '').indexOf('text/html') >= 0;
+  const scope = new URL(self.registration.scope);
+  const inScope = url.origin === scope.origin && url.pathname.startsWith(scope.pathname);
+  const isDoc = req.mode === 'navigate' && inScope;
   if (isDoc) {
     event.respondWith(networkFirst(req));
     return;
@@ -82,7 +85,7 @@ self.addEventListener('fetch', (event) => {
   // 2) O'zimizning ixchamlangan JS fayllar (assets/js/NN-nom.<hash>.js).
   //    Nomida hash bor -> mazmuni HECH QACHON o'zgarmaydi -> doim keshdan.
   //    Yangi deploy = yangi nom, eski nusxa avtomatik o'chiriladi.
-  if (url.origin === self.location.origin && /\/assets\/js\/[^/]+\.[0-9a-f]{10}\.js$/.test(url.pathname)) {
+  if (inScope && /\/assets\/js\/[^/]+\.[0-9a-f]{10}\.js$/.test(url.pathname)) {
     event.respondWith(cacheFirstImmutable(req, url));
     return;
   }
