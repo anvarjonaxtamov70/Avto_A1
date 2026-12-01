@@ -1,0 +1,32 @@
+name: Production monitoring
+on:
+  schedule:
+    # 09:15, 15:15, 21:15 Tashkent; no order writes or bot wakeup.
+    - cron: '15 4,10,16 * * *'
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Deploy to GitHub Pages", "Bazaning zaxira nusxasi"]
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: avtoa1-production-monitor
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Read-only production and backup checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/production-monitor.js

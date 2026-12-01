@@ -32,11 +32,9 @@ name: Bazaning zaxira nusxasi
 #  NUSXANI TIKLASH
 #    1) Actions -> "Bazaning zaxira nusxasi" -> kerakli yurish ->
 #       Artifacts -> yuklab oling.
-#    2) Ochish:
-#         gpg --batch --passphrase 'PAROL' -d avtoa1-backup.json.gz.gpg \
-#           | gunzip > db.json
-#    3) Tiklash (EHTIYOT: mavjud ma'lumot ustiga yozadi):
-#         firebase database:set / db.json --project avtoa1shop
+#    2) Xavfsiz lokal muhitda GPG orqali interaktiv parol bilan oching.
+#    3) Avval ajratilgan test bazasida tiklashni tekshiring.
+#       Production bazasiga avtomatik tiklash QILINMAYDI.
 # =============================================================================
 
 on:
@@ -70,6 +68,10 @@ jobs:
           fi
           if [ -z "$PASSPHRASE" ]; then
             echo "::error::BACKUP_PASSPHRASE secret sozlanmagan. Repo OCHIQ bo'lgani uchun nusxa shifrlanmasa mijoz ma'lumotlari ommaga tushadi. Settings -> Secrets and variables -> Actions -> New repository secret -> BACKUP_PASSPHRASE."
+            fail=1
+          fi
+          if [ -n "$PASSPHRASE" ] && { [ "${#PASSPHRASE}" -lt 20 ] || [[ "$PASSPHRASE" == *$'\n'* || "$PASSPHRASE" == *$'\r'* ]]; }; then
+            echo "::error::BACKUP_PASSPHRASE must contain at least 20 characters on one line."
             fail=1
           fi
           [ "$fail" = "0" ] || exit 1
@@ -121,12 +123,13 @@ jobs:
             const d = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/db.json", "utf8"));
             if (!d || typeof d !== "object") { console.error("::error::JSON obyekt emas"); process.exit(1); }
             const keys = Object.keys(d);
-            console.log("Tugunlar: " + keys.join(", "));
+            // Log counts only, never arbitrary database key names.
+            console.log("Root nodes: " + keys.length);
             const n = (k) => (d[k] && typeof d[k] === "object") ? Object.keys(d[k]).length : 0;
             console.log("  users: " + n("users") + " ta");
             console.log("  products: " + n("products") + " ta");
             console.log("  orders: " + n("orders") + " ta");
-            if (!keys.length) { console.error("::error::Baza bo\u2018sh ko\u2018rinadi"); process.exit(1); }
+            if (!keys.length || n("products") === 0) { console.error("::error::Catalog missing from backup"); process.exit(1); }
           '
           echo "✅ Nusxa to'g'ri"
 
@@ -154,7 +157,7 @@ jobs:
       - name: Artifact'ga yuklash
         uses: actions/upload-artifact@v4
         with:
-          name: avtoa1-db-backup-${{ github.run_number }}
+          name: avtoa1-db-backup-${{ github.run_number }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/avtoa1-backup.json.gz.gpg
           retention-days: 90
           if-no-files-found: error
