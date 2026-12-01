@@ -18,7 +18,101 @@ async function event(name,data={}){
   events[name]({...data,waitUntil:p=>promises.push(p)});
   await Promise.all(promises);
 }
+// Execute the actual worker with realistic failure injection and lifetime tracking.
+async function cacheResilience(){
+  const source=fs.readFileSync('sw.js','utf8');
+  const nav=scope;
+  const script=scope+'assets/js/01-main.abcdef0123.js';
+  const cdn='https://www.gstatic.com/firebasejs/10.0.0/firebase-app-compat.js';
+  const live=new Response('live');
+  const cached=new Response('cached');
+  const fail=async()=>{throw new Error('storage denied');};
+  function worker(storage,network){
+    const handlers={};
+    let claimed=0;
+    vm.runInNewContext(source,{
+      self:{registration:{scope},location:{origin:new URL(scope).origin},clients:{claim:async()=>{claimed++;}},addEventListener:(k,v)=>handlers[k]=v},
+      URL,Response,caches:storage,fetch:network
+    });
+    return {
+      request(url,mode='cors'){
+        let response;
+        const tasks=[];
+        handlers.fetch({request:{url,mode,method:'GET'},respondWith:p=>{response=p;},waitUntil:p=>tasks.push(p)});
+        assert.ok(response);
+        assert.equal(tasks.length,1,'lifetime must be registered synchronously');
+        return {response,done:Promise.all(tasks)};
+      },
+      async activate(){
+        const tasks=[];
+        handlers.activate({waitUntil:p=>tasks.push(p)});
+        await Promise.all(tasks);
+        assert.equal(claimed,1);
+      }
+    };
+  }
+  for(const storage of [
+    {open:fail,keys:fail},
+    {open:async()=>({match:fail,put:fail}),keys:fail},
+    {open:async()=>({match:async()=>undefined,put:fail}),keys:async()=>[]}
+  ]){
+    let networkCalls=0;
+    const w=worker(storage,async()=>{networkCalls++;return live;});
+    for(const [url,mode] of [[nav,'navigate'],[script,'cors'],[cdn,'cors']]){
+      const r=w.request(url,mode);
+      assert.equal(await r.response,live);
+      await r.done;
+    }
+    assert.equal(networkCalls,3);
+    await w.activate();
+  }
+  const offline=worker({open:fail},fail);
+  const fallback=offline.request(nav,'navigate');
+  assert.match(await (await fallback.response).text(),/Internet yo'q/);
+  await fallback.done;
+  const offlineAsset=offline.request(cdn);
+  assert.equal((await offlineAsset.response).status,504);
+  await offlineAsset.done;
+  const saved=worker({open:async()=>({match:async()=>cached})},fail);
+  const savedNav=saved.request(nav,'navigate');
+  assert.equal(await savedNav.response,cached);
+  await savedNav.done;
+  // Cached CDN response must not wait for a slow network or cache write.
+  let releaseNetwork,releaseWrite,startedWrite;
+  const networkGate=new Promise(resolve=>{releaseNetwork=resolve;});
+  const writeGate=new Promise(resolve=>{releaseWrite=resolve;});
+  const writeStarted=new Promise(resolve=>{startedWrite=resolve;});
+  const w=worker({open:async()=>({match:async()=>cached,put:async()=>{startedWrite();await writeGate;}})},()=>networkGate);
+  const r=w.request(cdn);
+  assert.equal(await r.response,cached);
+  let completed=false;
+  r.done.then(()=>{completed=true;});
+  await Promise.resolve();
+  assert.equal(completed,false);
+  releaseNetwork(live);
+  await writeStarted;
+  assert.equal(completed,false);
+  releaseWrite();
+  await r.done;
+  assert.equal(completed,true);
+  // Network-first HTML must not wait for a pending cache write either.
+  let releaseHTML;
+  const htmlGate=new Promise(resolve=>{releaseHTML=resolve;});
+  const html=worker({open:async()=>({put:()=>htmlGate})},async()=>live);
+  const h=html.request(nav,'navigate');
+  assert.equal(await h.response,live);
+  let htmlDone=false;
+  h.done.then(()=>{htmlDone=true;});
+  await Promise.resolve();
+  assert.equal(htmlDone,false);
+  releaseHTML();
+  await h.done;
+  assert.equal(htmlDone,true);
+  console.log('Service Worker storage failure fallback and background lifetime passed');
+}
+
 async function run(){
+  await cacheResilience();
   await event('activate');
   assert.deepEqual(deleted.sort(),['a1-v0-shell','a1-v10-build']);assert.equal(claims,1);
   deleted.length=0;
@@ -26,8 +120,10 @@ async function run(){
   assert.deepEqual(deleted.sort(),names.slice(0,5).sort());
   async function intercept(url,mode='cors',method='GET'){
     let p;
-    events.fetch({request:{url,mode,method,headers:{get:()=> 'text/html'}},respondWith:v=>{p=v;}});
+    const pending=[];
+    events.fetch({request:{url,mode,method,headers:{get:()=> 'text/html'}},respondWith:v=>{p=v;},waitUntil:v=>pending.push(v)});
     if(p) await p;
+    await Promise.all(pending);
     return !!p;
   }
   assert.equal(await intercept(scope,'navigate'),true);
