@@ -51,11 +51,11 @@
     return {id,name,price,stock,variant,code:string(raw.code),desc:string(raw.desc),model,marque,brands:matches.length?matches:['other'],search:fold([name,raw.code,marque,model,...cats].join(' ')),images:[...new Set([raw.img,...values(raw.images)].map(imageUrl).filter(Boolean))].slice(0,4)};
   }
   function canAdd(p) {return !p.variant && p.stock!==null && p.stock>=1 && p.price!==null;}
-  function picture(p,cls) {
+  function picture(p,cls,lazy=false) {
     const box=node('div',cls);
     const placeholder=node('div','fallback','◇ '+t('image'));box.append(placeholder);
     if(!p.images.length)return box;
-    const img=node('img');img.alt=p.name;img.loading=cls==='picture'?'lazy':'eager';img.decoding='async';img.referrerPolicy='no-referrer';
+    const img=node('img');img.alt=p.name;img.loading=lazy?'lazy':'eager';img.decoding='async';img.referrerPolicy='no-referrer';
     let attempt=0;
     function next(){if(attempt>=p.images.length){img.remove();return;}img.src=p.images[attempt++];}
     img.addEventListener('error',next);
@@ -69,7 +69,7 @@
   function card(p) {
     const el=node('article','product');
     const photo=button('','picture',()=>openDetail(p.id));photo.setAttribute('aria-label',p.name);
-    const pic=picture(p,'');while(pic.firstChild)photo.append(pic.firstChild);
+    const pic=picture(p,'',true);while(pic.firstChild)photo.append(pic.firstChild);
     const body=node('div','product-body');
     body.append(node('div','meta',[p.marque,p.model,p.code].filter(Boolean).join(' · ')),button(p.name,'product-title',()=>openDetail(p.id)),node('span','availability'+(p.stock===null||p.stock<=0?' out':''),availability(p)),node('div','price',money(p.price)),action(p));
     el.append(photo,body);return el;
