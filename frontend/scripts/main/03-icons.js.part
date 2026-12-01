@@ -132,6 +132,101 @@
     }
     window._imgFallback = _imgFallback;
 
+    // A native lazy image may remain pending for minutes without an error.
+    // Only visible cards get a bounded, independent fallback probe. Do not
+    // replace a slow original until the fallback has actually loaded.
+    (function installCardImageWatchdog() {
+        if (typeof IntersectionObserver !== 'function' || typeof Image !== 'function') return;
+        const pending = new Map();
+        const HEDGE_DELAY = 8000, PROBE_LIMIT = 28000, MAX_PROBES = 3;
+        let inFlight = 0;
+        function clearTimer(state) {
+            if (state.timer !== null) clearTimeout(state.timer);
+            state.timer = null;
+        }
+        function stopProbe(state) {
+            if (!state.probe) return;
+            const probe = state.probe;
+            state.probe = null;
+            inFlight--;
+            probe.onload = probe.onerror = null;
+            probe.removeAttribute('src');
+        }
+        function finish(img, state) {
+            clearTimer(state); stopProbe(state);
+            observer.unobserve(img);
+            img.removeEventListener('load', state.loaded);
+            img.removeEventListener('error', state.failed);
+            pending.delete(img);
+        }
+        function loaded(img) { return img.complete && img.naturalWidth > 0; }
+        function arm(img, state, delay) {
+            clearTimer(state);
+            if (!state.visible || state.probe || state.attempted) return;
+            state.timer = setTimeout(function () {
+                state.timer = null;
+                if (!img.isConnected || loaded(img) || img.src !== state.original) {
+                    finish(img, state); return;
+                }
+                if (!state.visible) return;
+                if (inFlight >= MAX_PROBES) { arm(img, state, 1000); return; }
+                const full = img.getAttribute('data-full');
+                const backup = full && _safeImg(full);
+                if (!backup || backup === img.src) { finish(img, state); return; }
+                state.attempted = true;
+                const probe = new Image();
+                state.probe = probe; inFlight++;
+                probe.decoding = 'async';
+                probe.onload = function () {
+                    if (state.probe !== probe) return;
+                    if (img.isConnected && state.visible && !loaded(img) && img.src === state.original && probe.naturalWidth > 0) {
+                        // The browser can reuse the successfully loaded resource.
+                        finish(img, state); img.src = backup;
+                    } else finish(img, state);
+                };
+                probe.onerror = function () { if (state.probe === probe) finish(img, state); };
+                state.timer = setTimeout(function () { finish(img, state); }, PROBE_LIMIT);
+                probe.src = backup;
+            }, delay);
+        }
+        const observer = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+                const img = entry.target, state = pending.get(img);
+                if (!state) return;
+                if (!img.isConnected || loaded(img) || img.src !== state.original) { finish(img, state); return; }
+                state.visible = entry.isIntersecting;
+                if (state.visible) {
+                    // Eager only once actually visible, not the whole catalog.
+                    img.loading = 'eager';
+                    if (state.timer === null) arm(img, state, HEDGE_DELAY);
+                } else {
+                    clearTimer(state);
+                    if (state.probe) finish(img, state);
+                }
+            });
+        }, { threshold: 0.01 });
+        window._a1WatchCardImages = function (root) {
+            pending.forEach(function (state, img) {
+                if (!img.isConnected || loaded(img) || img.src !== state.original) finish(img, state);
+            });
+            if (!root || !root.querySelectorAll) return;
+            root.querySelectorAll('img.card-img-lazy[data-full]').forEach(function (img) {
+                if (pending.has(img) || loaded(img) || !img.isConnected) return;
+                // Only the thumbnail stage is hedged; normal onerror fallback
+                // still handles the subsequent source failures.
+                const full = img.getAttribute('data-full');
+                if (!full || img.src === _safeImg(full)) return;
+                const state = { original: img.src, visible: false, timer: null, probe: null, attempted: false };
+                state.loaded = function () { if (loaded(img)) finish(img, state); };
+                state.failed = function () { finish(img, state); };
+                pending.set(img, state);
+                img.addEventListener('load', state.loaded);
+                img.addEventListener('error', state.failed);
+                observer.observe(img);
+            });
+        };
+    })();
+
     // =====================================
     // 🔐 FIREBASE AUTH (Telegram initData -> custom token)
     // =====================================

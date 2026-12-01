@@ -87,3 +87,46 @@ console.log('Catalog single-pass grouping and bounded similar products: OK');
  ctx.window._imgFallback(img);assert.equal(img.src,'placeholder');assert.equal(img.onerror,null);
 }
 console.log('Product photo alternatives and bounded fallback: OK');
+
+// A hanging fifth thumbnail must not wait for the browser's long network timeout.
+// Simulate time and visibility, not wall-clock sleeps or live CDN traffic.
+{
+ const timers=new Map(),observed=new Set(),probes=[];let seq=0,now=0;
+ function advance(ms){const until=now+ms;while(true){let next=[...timers].filter(([,v])=>v.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;now=next[1].at;timers.delete(next[0]);next[1].fn()}now=until;}
+ class IO{constructor(cb){this.cb=cb;IO.last=this}observe(img){observed.add(img)}unobserve(img){observed.delete(img)}}
+ class Probe{constructor(){probes.push(this);this.naturalWidth=0;}removeAttribute(){this.src='';}}
+ const ctx={window:{TG_PROXY:'https://worker.invalid'},URL,IntersectionObserver:IO,Image:Probe,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,at:now+ms});return seq},clearTimeout:id=>timers.delete(id)};
+ vm.createContext(ctx);vm.runInContext(cut('    function _thumb(url, w)','    // 🔐 FIREBASE AUTH'),ctx);
+ function card(i){
+   const listeners={};const full='https://i.ibb.co/photo'+i+'.jpg';
+   return {src:'https://images.weserv.nl/?url=photo'+i,full,complete:false,naturalWidth:0,isConnected:true,loading:'lazy',getAttribute:k=>k==='data-full'?full:null,addEventListener:(k,fn)=>listeners[k]=fn,removeEventListener:(k,fn)=>{if(listeners[k]===fn)delete listeners[k]},emit:k=>listeners[k]?.()};
+ }
+ const cards=Array.from({length:8},(_,i)=>card(i+1));
+ const root={querySelectorAll:()=>cards};
+ ctx.window._a1WatchCardImages(root);ctx.window._a1WatchCardImages(root);
+ assert.equal(observed.size,8);
+ IO.last.cb(cards.slice(0,6).map(target=>({target,isIntersecting:true})));
+ for(const i of [0,1,2,3,5]){cards[i].complete=true;cards[i].naturalWidth=120;cards[i].emit('load');}
+ advance(7999);assert.equal(probes.length,0);
+ advance(1);assert.equal(probes.length,1);assert.equal(cards[4].loading,'eager');assert.equal(cards[6].loading,'lazy');
+ assert.equal(cards[4].src,'https://images.weserv.nl/?url=photo5');
+ const backup='https://worker.invalid/img?u='+encodeURIComponent(cards[4].full);
+ assert.equal(probes[0].src,backup);
+ probes[0].naturalWidth=120;probes[0].onload();
+ assert.equal(cards[4].src,backup);assert.equal(timers.size,0);
+ // Failed hedge preserves original; primary success cancels an outstanding hedge.
+ IO.last.cb([{target:cards[6],isIntersecting:true},{target:cards[7],isIntersecting:true}]);advance(8000);
+ assert.equal(probes.length,3);
+ probes[1].onerror();assert.equal(cards[6].src,'https://images.weserv.nl/?url=photo7');
+ cards[7].complete=true;cards[7].naturalWidth=120;cards[7].emit('load');
+ assert.equal(probes[2].src,'');assert.equal(timers.size,0);
+ // Probe timeout and detached element cleanup leave no timers or observers.
+ const later=Array.from({length:4},(_,i)=>card(i+9));
+ ctx.window._a1WatchCardImages({querySelectorAll:()=>later});
+ IO.last.cb(later.map(target=>({target,isIntersecting:true})));advance(8000);
+ assert.equal(probes.length,6,'at most three simultaneous probes');
+ later.forEach(img=>img.isConnected=false);
+ ctx.window._a1WatchCardImages({querySelectorAll:()=>[]});
+ assert.equal(timers.size,0);assert.equal(observed.size,0);
+}
+console.log('Visible stalled fifth card, bounded hedged recovery and cleanup: OK');
