@@ -53,6 +53,29 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       const r=await el.boundingBox();
       assert.ok(r && r.height>=44,'Secondary touch target too small');
     }
+    assert.equal(await page.locator('.coordinate-row,#copy-coordinates,#copy-status').count(),0);
+    assert.ok(!(await page.locator('body').innerText()).includes('39.608561'));
+    assert.equal(await page.locator('.contact-icon .app-glyph').count(),3);
+    assert.equal(await page.locator('.map-mark .app-glyph').count(),2);
+    assert.equal(await page.locator('.ambient-part').count(),2);
+    const symbolRefs=await page.locator('svg use').evaluateAll(els=>els.every(el=>!!document.querySelector(el.getAttribute('href'))));
+    assert.ok(symbolRefs,'All vector icons must resolve locally');
+    if(javaScriptEnabled && reducedMotion==='no-preference'){
+      await page.waitForFunction(()=>document.querySelector('.shop-card').classList.contains('in-view'));
+      assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'glass-breathe');
+      await page.waitForFunction(()=>document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-turn')!=='');
+      const before=await page.locator('.ambient-scene').evaluate(el=>el.style.getPropertyValue('--rotor-turn'));
+      await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
+      await page.waitForFunction(v=>document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-turn')!==v,before);
+      const offscreen=await page.locator('.shop-card').first().evaluate(el=>{const r=el.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight;});
+      if(offscreen){
+        await page.waitForFunction(()=>!document.querySelector('.shop-card').classList.contains('in-view'));
+        assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'none');
+      }
+    } else {
+      assert.equal(await page.locator('.shop-button').first().evaluate(el=>getComputedStyle(el,'::after').animationName),'none');
+      assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('motion-on')),false);
+    }
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
     assert.equal(overflow,false,'horizontal overflow at '+width);
     if(javaScriptEnabled && reducedMotion==='no-preference'){
