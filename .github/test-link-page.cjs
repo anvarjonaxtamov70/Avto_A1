@@ -24,13 +24,12 @@ assert.equal(projection.find(p=>p.id===5).available,true);
 assert.equal(projection.find(p=>p.id===6).image,'');
 assert.deepEqual(projection.find(p=>p.id===1).images,['https://i.ibb.co/test/photo.jpg','https://i.ibb.co/test/backup.png']);
 assert.equal(projection.find(p=>p.id===6).available,null);
-assert.equal(showcaseCore.select(projection,'new','a-123').length,1);
-assert.equal(showcaseCore.select(projection,'promo','disk').length,1);
+assert.equal(showcaseCore.select(projection,'new').length,1);
+assert.equal(showcaseCore.select(projection,'promo').length,1);
 assert.equal(showcaseCore.photo('https://evil.example/test.jpg'),'');
 assert.deepEqual(showcaseCore.groups(projection).map(g=>[g.slug,g.count]),[['gazel-next',2],['chevy-cobalt',1]]);
-assert.equal(showcaseCore.select(projection,'all','','chevy-cobalt').length,1);
-assert.equal(showcaseCore.select(projection,'all','Chevrolet Cobalt').length,1);
-assert.equal(showcaseCore.select(projection,'hot','','chevy-cobalt').length,0);
+assert.equal(showcaseCore.select(projection,'all','chevy-cobalt').length,1);
+assert.equal(showcaseCore.select(projection,'hot','chevy-cobalt').length,0);
 assert.equal(showcaseCore.groups(showcaseCore.project(null)).length,0);
 assert.deepEqual(showcaseCore.summarize([{id:1,name:'A'},{id:1,name:'B'},{id:2,is_draft:true},{id:'invalid',name:'C'},{id:3}]),{rows:5,draft:1,invalidId:1,missingName:1,duplicateId:1,eligible:1});
 async function mockCatalog(context,fail=false){
@@ -328,22 +327,20 @@ async function verifyShowcase(browser,base,fail=false){
       assert.equal(await page.locator('.showcase-card').count(),1);
       assert.equal(await page.locator('.showcase-card').first().getAttribute('href'),'https://t.me/AvtoA1_bot');
       await page.locator('[data-filter="all"]').click();
-      await page.locator('#showcase-query').fill('Test disk');
-      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1&&document.querySelector('.showcase-card h3')?.textContent==='Test disk');
+      assert.equal(await page.locator('#showcase-query,.showcase-search,input[type="search"],[role="searchbox"]').count(),0);
+      await page.locator('[data-filter="hot"]').click();
+      assert.equal(await page.locator('.showcase-card').count(),1);
+      assert.equal(await page.locator('.showcase-card h3').textContent(),'Test disk');
       await page.locator('#showcase-instock').click();
       assert.equal(await page.locator('.showcase-card').count(),0);
       assert.equal(await page.locator('#showcase-hint').isVisible(),true);
       assert.equal(await page.locator('#showcase-clear').isVisible(),true);
+      assert.ok((await page.locator('#showcase-status').textContent()).includes('topilmadi'));
       await page.locator('#showcase-clear').click();
-      assert.equal(await page.locator('.showcase-card').count(),1);
-      assert.equal(await page.locator('.showcase-card h3').textContent(),'Test disk');
-      assert.equal(await page.locator('#showcase-query').inputValue(),'Test disk');
+      assert.equal(await page.locator('.showcase-card').count(),6);
       assert.equal(await page.locator('#showcase-instock').getAttribute('aria-pressed'),'false');
-      await page.locator('#showcase-query').fill('A-123');
-      // The previous query also returned exactly one card. Wait for identity,
-      // not count alone, so the debounced render has actually completed.
-      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1&&document.querySelector('.showcase-card h3')?.textContent==='Test filtr'&&document.querySelector('.showcase-card .showcase-code')?.textContent==='A-123');
-      assert.ok((await page.locator('.showcase-card').textContent()).includes('Test filtr'));
+      await page.locator('[data-filter="new"]').click();
+      assert.equal(await page.locator('.showcase-card h3').textContent(),'Test filtr');
       const product=page.locator('.showcase-card').first(),dialog=page.locator('#showcase-detail');
       await product.scrollIntoViewIfNeeded();
       await page.waitForFunction(()=>{const img=document.querySelector('.showcase-card img');return img?.src.endsWith('/backup.png')&&img.complete&&img.naturalWidth>0&&!img.parentElement.classList.contains('image-pending');});
@@ -366,25 +363,16 @@ async function verifyShowcase(browser,base,fail=false){
       await page.locator('#showcase-detail-close').click();
       await dialog.waitFor({state:'hidden'});
       const previousResult=await page.locator('.showcase-card').elementHandle();
-      await page.locator('[data-filter="all"]').click();
+      await page.locator('[data-filter="new"]').click();
       assert.equal(await previousResult.evaluate(el=>el===document.querySelector('.showcase-card')),true,'Unchanged selection keeps the same card');
       await previousResult.dispose();
-      await page.locator('#showcase-query').fill('missing');
-      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===0);
-      await page.locator('#showcase-query').fill('Chevrolet Cobalt');
-      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1&&document.querySelector('.showcase-card h3')?.textContent==='Test filtr');
-      await page.locator('#showcase-query').fill('missing');
-      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===0);
-      assert.ok((await page.locator('#showcase-status').textContent()).includes('topilmadi'));
-      const search=page.locator('#showcase-query');
-      await search.evaluate(el=>{el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));});
-      await page.waitForTimeout(150);
-      assert.equal(await page.locator('.showcase-card').count(),0);
-      await search.evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})));
-      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===6);
-      await page.evaluate(()=>{const el=document.getElementById('showcase-query');el.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('showcase-more').click();});
-      await page.waitForTimeout(150);
+      await page.locator('[data-filter="all"]').click();
+      await page.locator('#showcase-more').click();
       assert.equal(await page.locator('.showcase-card').count(),10);
+      await page.locator('#lang-toggle').click();
+      assert.equal(await page.locator('#showcase-query,.showcase-search,input[type="search"],[role="searchbox"]').count(),0);
+      assert.equal(await page.locator('.showcase-card').count(),10);
+      assert.equal(await page.locator('[data-filter="all"]').textContent(),'Все');
     }
     assert.ok(await page.locator('.showcase-all').isVisible());
     assert.deepEqual(errors,[]);
@@ -617,18 +605,12 @@ async function verifyCompactNavigation(browser,base){
   await page.locator('.island-catalog').click();
   await page.waitForFunction(()=>location.hash==='#showcase');
   await page.locator('.showcase-card').first().waitFor({state:'visible'});
-  const island=page.locator('#quick-island'),search=page.locator('#showcase-query');
+  const island=page.locator('#quick-island');
   const geometry=await page.evaluate(()=>({section:document.getElementById('showcase').getBoundingClientRect().top,header:document.querySelector('.header').getBoundingClientRect().bottom}));
   assert.ok(geometry.section>=geometry.header-2&&geometry.section<=geometry.header+24,'Catalog anchor fits sticky header without double offset');
-  // Touch context may report a fine pointer on some desktop browser builds.
-  if(await page.evaluate(()=>matchMedia('(hover: none) and (pointer: coarse)').matches)){
-    await search.focus();
-    await page.waitForFunction(()=>document.getElementById('quick-island').inert);
-    await island.waitFor({state:'hidden'});
-    await search.evaluate(el=>el.blur());
-    await island.waitFor({state:'visible'});
-    assert.equal(await island.evaluate(el=>el.inert),false);
-  }
+  assert.equal(await page.locator('#showcase-query,.showcase-search,input[type="search"]').count(),0);
+  assert.equal(await island.isVisible(),true);
+  assert.equal(await island.evaluate(el=>el.inert),false);
   await page.setViewportSize({width:844,height:390});
   await toggle.click();
   const rect=await panel.boundingBox();
