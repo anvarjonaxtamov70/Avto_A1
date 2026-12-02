@@ -301,8 +301,21 @@ async function verifyShowcase(browser,base,fail=false){
       assert.equal(await page.locator('.showcase-card').count(),1);
       assert.equal(await page.locator('.showcase-card').first().getAttribute('href'),'https://t.me/AvtoA1_bot');
       await page.locator('[data-filter="all"]').click();
+      await page.locator('#showcase-query').fill('Test disk');
+      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1&&document.querySelector('.showcase-card h3')?.textContent==='Test disk');
+      await page.locator('#showcase-instock').click();
+      assert.equal(await page.locator('.showcase-card').count(),0);
+      assert.equal(await page.locator('#showcase-hint').isVisible(),true);
+      assert.equal(await page.locator('#showcase-clear').isVisible(),true);
+      await page.locator('#showcase-clear').click();
+      assert.equal(await page.locator('.showcase-card').count(),1);
+      assert.equal(await page.locator('.showcase-card h3').textContent(),'Test disk');
+      assert.equal(await page.locator('#showcase-query').inputValue(),'Test disk');
+      assert.equal(await page.locator('#showcase-instock').getAttribute('aria-pressed'),'false');
       await page.locator('#showcase-query').fill('A-123');
-      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1);
+      // The previous query also returned exactly one card. Wait for identity,
+      // not count alone, so the debounced render has actually completed.
+      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1&&document.querySelector('.showcase-card h3')?.textContent==='Test filtr'&&document.querySelector('.showcase-card .showcase-code')?.textContent==='A-123');
       assert.ok((await page.locator('.showcase-card').textContent()).includes('Test filtr'));
       const product=page.locator('.showcase-card').first(),dialog=page.locator('#showcase-detail');
       await product.click();
@@ -319,8 +332,10 @@ async function verifyShowcase(browser,base,fail=false){
       await dialog.waitFor({state:'visible'});
       await page.locator('#showcase-detail-close').click();
       await dialog.waitFor({state:'hidden'});
+      const previousResult=await page.locator('.showcase-card').elementHandle();
       await page.locator('#showcase-query').fill('Chevrolet Cobalt');
-      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1&&document.querySelector('.showcase-card')?.textContent.includes('Test filtr'));
+      await page.waitForFunction(old=>!old.isConnected&&document.querySelectorAll('.showcase-card').length===1&&document.querySelector('.showcase-card h3')?.textContent==='Test filtr',previousResult);
+      await previousResult.dispose();
       await page.locator('#showcase-query').fill('missing');
       await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===0);
       assert.ok((await page.locator('#showcase-status').textContent()).includes('topilmadi'));
