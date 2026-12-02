@@ -74,8 +74,8 @@
     if(!section||!grid||!status||!controls||!query||!more)return;
     const tabs=[...controls.querySelectorAll('[data-filter]')];
     const dict={
-      uz:{loading:'Mahsulotlar yuklanmoqda…',error:'Hozir vitrina yuklanmadi. To‘liq katalogni Telegramda oching.',empty:'Ushbu tanlovda mahsulot topilmadi.',found:n=>n+' ta mahsulot tanlovda',available:'Mavjud',missing:'Tugagan',unknown:'Mavjudligini aniqlang',price:'Narxini do‘konda aniqlang',money:' so‘m',open:'Do‘konni ochish',search:'Nomi yoki artikuli',image:'Rasm mavjud emas'},
-      ru:{loading:'Загрузка товаров…',error:'Витрина сейчас недоступна. Откройте полный каталог в Telegram.',empty:'В этой подборке ничего не найдено.',found:n=>'Товаров в подборке: '+n,available:'В наличии',missing:'Нет в наличии',unknown:'Уточните наличие',price:'Уточните цену в магазине',money:' сум',open:'Открыть магазин',search:'Название или артикул',image:'Нет фото'}
+      uz:{idle:'Katalogni ko‘rish uchun do‘konni oching.',loading:'Mahsulotlar yuklanmoqda…',error:'Hozir vitrina yuklanmadi. To‘liq katalogni Telegramda oching.',empty:'Ushbu tanlovda mahsulot topilmadi.',found:n=>n+' ta mahsulot tanlovda',available:'Mavjud',missing:'Tugagan',unknown:'Mavjudligini aniqlang',price:'Narxini do‘konda aniqlang',money:' so‘m',open:'Do‘konni ochish',search:'Nomi yoki artikuli',image:'Rasm mavjud emas'},
+      ru:{idle:'Откройте магазин для просмотра каталога.',loading:'Загрузка товаров…',error:'Витрина сейчас недоступна. Откройте полный каталог в Telegram.',empty:'В этой подборке ничего не найдено.',found:n=>'Товаров в подборке: '+n,available:'В наличии',missing:'Нет в наличии',unknown:'Уточните наличие',price:'Уточните цену в магазине',money:' сум',open:'Открыть магазин',search:'Название или артикул',image:'Нет фото'}
     };
     let items=[],phase='idle',filter='all',limit=6,started=false;
     const locale=()=>d.documentElement.lang==='ru'?'ru':'uz';
@@ -100,7 +100,7 @@
       const t=dict[locale()];query.placeholder=t.search;
       tabs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
       if(phase!=='ready'){
-        if(phase!=='idle')status.textContent=t[phase];
+        status.textContent=t[phase];
         controls.hidden=true;more.hidden=true;grid.replaceChildren();return;
       }
       controls.hidden=false;
