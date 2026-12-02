@@ -2,6 +2,39 @@
 const assert=require('node:assert/strict');
 const OFFICIAL='https://avtoa1.uz';
 const FALLBACK='https://avtoa1-web.anvarjon197.workers.dev';
+// Check effective Googlebot rules for the ASCII public paths we serve.
+function googlebotAllowed(body,path){
+  const groups=[];
+  let group=null;
+  for(const raw of body.split(/\r?\n/)){
+    const line=raw.split('#',1)[0].trim();
+    const colon=line.indexOf(':');
+    if(colon<0)continue;
+    const key=line.slice(0,colon).trim().toLowerCase(),value=line.slice(colon+1).trim();
+    if(key==='user-agent'){
+      if(!value)continue;
+      if(!group||group.hasRules){group={agents:[],rules:[],hasRules:false};groups.push(group);}
+      group.agents.push(value.toLowerCase().replace(/(?:\/.*|\*+)$/,'')||'*');
+    }else if(group&&(key==='allow'||key==='disallow')){
+      group.hasRules=true;
+      if(value.startsWith('/'))group.rules.push({allow:key==='allow',pattern:value});
+    }
+  }
+  const specific=groups.filter(g=>g.agents.includes('googlebot'));
+  const selected=specific.length?specific:groups.filter(g=>g.agents.includes('*'));
+  let best=-1,allowed=true;
+  for(const {allow,pattern} of selected.flatMap(g=>g.rules)){
+    const normalized=pattern.replace(/\*+$/,'');
+    const anchored=normalized.endsWith('$');
+    const literal=anchored?normalized.slice(0,-1):normalized;
+    const regex='^'+literal.split('*').map(s=>s.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&')).join('.*')+(anchored?'$':'');
+    if(!new RegExp(regex).test(path))continue;
+    if(normalized.length>best){best=normalized.length;allowed=allow;}
+    else if(normalized.length===best&&allow)allowed=true;
+  }
+  return allowed;
+}
+const publicPaths=['/','/sitemap.xml','/style.css','/signature.css','/motion.js','/experience.js','/showcase.js','/cinematic.js','/analytics.js'];
 function inspect(response,body,kind){
   assert.equal(response.status,200,kind+' HTTP status');
   const type=response.headers.get('content-type')||'';
@@ -20,7 +53,7 @@ function inspect(response,body,kind){
   }else if(kind==='robots'){
     assert.match(type,/^text\/plain\b/i);
     assert.match(body,/^Sitemap: https:\/\/avtoa1\.uz\/sitemap\.xml\s*$/m);
-    assert.doesNotMatch(body,/^Disallow:\s*\/\s*$/mi);
+    for(const path of publicPaths)assert.ok(googlebotAllowed(body,path),'robots.txt blocks Googlebot: '+path);
   }else if(kind==='sitemap'){
     assert.match(type,/^(application|text)\/xml\b/i);
     assert.match(body,/<loc>https:\/\/avtoa1\.uz\/<\/loc>/);
@@ -47,5 +80,5 @@ async function main(){
     console.log('PASS isolated path '+path);
   }
 }
-module.exports={inspect};
+module.exports={inspect,googlebotAllowed};
 if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1;});
