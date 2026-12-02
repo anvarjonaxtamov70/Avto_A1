@@ -209,7 +209,7 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     assert.equal(await page.locator('#island-toggle').getAttribute('aria-expanded'),'false');
     assert.equal(await page.locator('#location-title').textContent(),'Адрес магазина');
     assert.ok(await page.locator('[data-ru]').evaluateAll(els=>els.every(el=>el.textContent===el.dataset.ru)));
-    assert.equal(await page.locator('.nav-contact').getAttribute('aria-label'),'Позвонить');
+    assert.equal(await page.locator('.island-call').getAttribute('aria-label'),'Позвонить');
     for(const href of links) assert.ok(await page.locator('a').evaluateAll((els,url)=>els.some(el=>el.getAttribute('href')===url),href));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
     // The larger dark hero intentionally changes the previous compact V12 layout.
@@ -502,6 +502,52 @@ async function verifyEmptyCatalog(browser,base){
   console.log('PASS empty source, retry recovery and real catalog model filtering');
  }finally{await context.close();}
 }
+async function verifyCompactNavigation(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
+ try{
+  await mockCatalog(context);
+  const page=await context.newPage();
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/links/');
+  const toggle=page.locator('#island-toggle'),panel=page.locator('#island-panel');
+  assert.equal(await page.locator('.nav-contact').count(),0);
+  assert.equal(await page.locator('.island-mark').count(),0);
+  assert.equal(await page.locator('.island-catalog').getAttribute('href'),'#showcase');
+  assert.equal(await page.locator('.island-call').getAttribute('href'),'tel:+998882893030');
+  const bar=await page.locator('.island-bar').boundingBox();
+  assert.ok(bar&&bar.width<=220&&bar.height<=54,'Compact island footprint');
+  for(const el of await page.locator('.island-bar a,.island-bar button').all()){
+    const r=await el.boundingBox();assert.ok(r&&r.width>=44&&r.height>=44,'Touch target');
+  }
+  await toggle.focus();await page.keyboard.press('Enter');
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  assert.equal(await panel.evaluate(el=>el.inert),false);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('.island-call').evaluate(el=>el===document.activeElement),true);
+  await page.keyboard.press('Tab');
+  assert.equal(await panel.locator('a').first().evaluate(el=>el===document.activeElement),true);
+  await page.keyboard.press('Escape');
+  assert.equal(await panel.isVisible(),false);
+  assert.equal(await panel.evaluate(el=>el.inert),true);
+  assert.equal(await toggle.evaluate(el=>el===document.activeElement),true);
+  await toggle.click();
+  await page.locator('.nav .wordmark').click();
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  await page.locator('.island-catalog').click();
+  await page.waitForFunction(()=>location.hash==='#showcase');
+  await page.setViewportSize({width:844,height:390});
+  await toggle.click();
+  const rect=await panel.boundingBox();
+  assert.ok(rect&&rect.y>=0&&rect.y+rect.height<=390,'Landscape panel inside viewport');
+  await page.keyboard.press('Escape');
+  assert.equal(await panel.isVisible(),false);
+  await page.locator('#lang-toggle').click();
+  assert.equal(await toggle.getAttribute('aria-label'),'Меню');
+  assert.equal(await page.locator('.island-catalog').getAttribute('aria-label'),'Каталог');
+  assert.deepEqual(errors,[]);
+  console.log('PASS compact navigation, touch targets, keyboard focus, outside close and landscape');
+ }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -525,6 +571,7 @@ async function verifyEmptyCatalog(browser,base){
         await verifyCinematic(browser,base);
         await verifyScenes(browser,base);
         await verifyShopCards(browser,base);
+        await verifyCompactNavigation(browser,base);
       }finally{await browser.close();}
     }
   }finally{server.close();}
