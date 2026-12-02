@@ -98,7 +98,12 @@
   const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[’‘ʻʼ\`']/g,'').replace(/\s+/g,' ').trim();
   function select(items,filter,query,category='all',inStock=false){
     const words=normalize(query).split(' ').filter(Boolean);
-    return items.filter(p=>(!inStock||p.available===true)&&(category==='all'||p.categories?.includes(category))&&(filter==='all'||p[filter]===true)&&words.every(w=>normalize(p.name+' '+p.code+' '+(p.categories||[]).map(x=>MODELS[x]||'').join(' ')).includes(w)));
+    return items.filter(p=>{
+      if((inStock&&p.available!==true)||(category!=='all'&&!p.categories?.includes(category))||(filter!=='all'&&p[filter]!==true))return false;
+      if(!words.length)return true;
+      const haystack=normalize(p.name+' '+p.code+' '+(p.categories||[]).map(x=>MODELS[x]||'').join(' '));
+      return words.every(w=>haystack.includes(w));
+    });
   }
   async function boundedJSON(response){
     if(!response.ok)throw Error('catalog unavailable');
@@ -155,7 +160,13 @@
 
     function node(tag,cls,text){const el=d.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
     function stockText(p,t){return p.available===true?t.available:p.available===false?t.missing:t.unknown;}
-    function priceText(p,t){return p.price===null?t.price:new Intl.NumberFormat(locale()==='ru'?'ru-RU':'uz-UZ',{maximumFractionDigits:2}).format(p.price)+t.money;}
+    const moneyFormat={};
+    function priceText(p,t){
+      if(p.price===null)return t.price;
+      const lang=locale();
+      moneyFormat[lang]??=new Intl.NumberFormat(lang==='ru'?'ru-RU':'uz-UZ',{maximumFractionDigits:2});
+      return moneyFormat[lang].format(p.price)+t.money;
+    }
     function mediaFor(p,t,detail=false){
       const media=node('div',detail?'detail-media':'showcase-media');
       const fallback=node('span','showcase-image-fallback',t.image);media.append(fallback);

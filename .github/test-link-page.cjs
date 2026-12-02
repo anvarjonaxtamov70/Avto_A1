@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { readFileSync,existsSync } = require('node:fs');
+const {execFileSync}=require('node:child_process');
 const { createServer } = require('node:http');
 const { join } = require('node:path');
 const { chromium, webkit } = require('playwright');
@@ -40,6 +41,8 @@ async function mockCatalog(context,fail=false){
 }
 
 const root = join(__dirname, '..');
+const dist=join(root,'deploy/avtoa1-web/dist');
+if(!existsSync(join(dist,'index.html')))execFileSync(process.execPath,[join(root,'deploy/avtoa1-web/build.cjs')],{stdio:'inherit'});
 const assets = {
   '/links/': ['links/index.html','text/html; charset=utf-8'],
   '/links/cinematic.js': ['links/cinematic.js','text/javascript; charset=utf-8'],
@@ -51,6 +54,10 @@ const assets = {
   '/links/motion.js': ['links/motion.js','text/javascript; charset=utf-8'],
   '/icons/icon-192.png': ['icons/icon-192.png','image/png']
 };
+for(const [url,[file,mime]] of Object.entries({...assets})){
+  if(url.startsWith('/links/'))assets[url.slice('/links'.length)]=['deploy/avtoa1-web/dist/'+file.slice('links/'.length),mime];
+}
+assets['/icons/icon-512.png']=['deploy/avtoa1-web/dist/icons/icon-512.png','image/png'];
 const server = createServer((req,res) => {
   const file = assets[req.url.split('?')[0]];
   if (!file) { res.writeHead(404); res.end(); return; }
@@ -380,6 +387,7 @@ async function verifyFluid(browser,base){
   const page=await context.newPage();
   await page.goto(base+'/links/');
   await page.waitForFunction(()=>window.__introObserved);
+  assert.ok(await page.locator('#brand-intro').evaluate(el=>parseFloat(getComputedStyle(el).animationDuration)<=.8),'Intro duration budget');
   await page.locator('#brand-intro').waitFor({state:'hidden'});
   await page.reload();
   await page.waitForFunction(()=>window.__introObserved);
@@ -641,6 +649,26 @@ async function verifyDraftWindowRecovery(browser,base){
   console.log('PASS recover from full draft-only recent window with bounded older selection');
  }finally{await context.close();}
 }
+async function verifyDeployedRoot(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ try{
+  await mockCatalog(context);
+  const page=await context.newPage(),errors=[],failed=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('response',r=>{if(r.url().startsWith(base)&&r.status()>=400)failed.push(r.url());});
+  const response=await page.goto(base+'/');
+  assert.equal(response.status(),200);
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  assert.equal(await page.locator('.shop-card').count(),2);
+  await page.locator('#lang-toggle').click();
+  assert.equal(await page.locator('html').getAttribute('lang'),'ru');
+  await page.locator('.island-catalog').click();
+  await page.locator('.showcase-card').first().waitFor({state:'visible'});
+  assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
+  assert.equal((await context.request.get(base+'/worker.js')).status(),404);
+  console.log('PASS built Cloudflare root assets, locale and catalog');
+ }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -666,6 +694,7 @@ async function verifyDraftWindowRecovery(browser,base){
         await verifyScenes(browser,base);
         await verifyShopCards(browser,base);
         await verifyCompactNavigation(browser,base);
+        await verifyDeployedRoot(browser,base);
       }finally{await browser.close();}
     }
   }finally{server.close();}

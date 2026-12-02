@@ -101,12 +101,19 @@
     intro.classList.remove('is-playing');
     triggers.forEach(type=>window.removeEventListener(type,finish));
     document.removeEventListener('visibilitychange',onVisibility);
+    window.removeEventListener('pagehide',finish);
+    if(reduce.removeEventListener)reduce.removeEventListener('change',onMotionChange);
+    else reduce.removeListener?.(onMotionChange);
   }
   function onVisibility(){if(document.hidden)finish();}
+  function onMotionChange(){if(reduce.matches)finish();}
   intro.hidden=false;
   intro.classList.add('is-playing');
   intro.addEventListener('animationend',event=>{if(event.target===intro)finish();});
   triggers.forEach(type=>window.addEventListener(type,finish,{passive:true,once:true}));
   document.addEventListener('visibilitychange',onVisibility);
-  timer=setTimeout(finish,1250);
+  window.addEventListener('pagehide',finish,{once:true});
+  if(reduce.addEventListener)reduce.addEventListener('change',onMotionChange);
+  else reduce.addListener?.(onMotionChange);
+  timer=setTimeout(finish,900);
 })();
