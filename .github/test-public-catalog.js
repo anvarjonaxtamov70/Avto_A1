@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../cloudflare-worker.js'),'utf8');
-const worker=new Function(source.replace('export default {','return {'))();
+const worker=new Function(source.replace('export default {','const __worker = {')+'\nreturn __worker;')();
 const enabled={PUBLIC_CATALOG_ENABLED:'1'};
 let calls=[],payload={},mode='ok';
 const original=global.fetch;
