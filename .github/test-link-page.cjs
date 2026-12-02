@@ -36,6 +36,7 @@ async function mockCatalog(context,fail=false){
 const root = join(__dirname, '..');
 const assets = {
   '/links/': ['links/index.html','text/html; charset=utf-8'],
+  '/links/cinematic.js': ['links/cinematic.js','text/javascript; charset=utf-8'],
   '/links/signature.css': ['links/signature.css','text/css; charset=utf-8'],
   '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
   '/links/showcase.js': ['links/showcase.js','text/javascript; charset=utf-8'],
@@ -328,6 +329,67 @@ async function verifyFluid(browser,base){
   console.log('PASS fluid intro repeat, island rapid reversal, idle background');
  }finally{await context.close();}
 }
+async function verifyCinematic(browser,base){
+ const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
+ try{
+  await mockCatalog(context);
+  const page=await context.newPage();
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/links/');
+  assert.equal(await page.locator('video').count(),3);
+  assert.equal(await page.locator('video[src]').count(),0);
+  assert.equal(await page.locator('#cinematic-toggle').isVisible(),false);
+  // Simulate media lifecycle without claiming a real video codec/decoder test.
+  // Production assets remain empty until approved original footage exists.
+  await page.route(base+'/links/',route=>{
+   const html=readFileSync(join(root,'links/index.html'),'utf8');
+   let i=0;const names=['hero','retail','wholesale'];
+   return route.fulfill({contentType:'text/html',body:html.replace(/data-cinematic-src=""/g,()=> 'data-cinematic-src="media/'+names[i++]+'.mp4"')});
+  });
+  await context.addInitScript(()=>{
+   window.__media={running:new Set(),max:0,requests:[],reject:false};
+   Object.defineProperty(HTMLMediaElement.prototype,'src',{configurable:true,get(){return this.dataset.testSource||'';},set(v){this.dataset.testSource=v;window.__media.requests.push(v);}});
+   HTMLMediaElement.prototype.play=function(){
+    if(window.__media.reject)return Promise.reject(new Error('autoplay refused'));
+    window.__media.running.add(this);window.__media.max=Math.max(window.__media.max,window.__media.running.size);return Promise.resolve();
+   };
+   HTMLMediaElement.prototype.pause=function(){window.__media.running.delete(this);};
+  });
+  await page.reload();
+  assert.equal(await page.evaluate(()=>window.__media.requests.length),0,'Light theme must not request cinematic video');
+  await page.locator('#theme-toggle').click();
+  await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
+  assert.equal(await page.evaluate(()=>window.__media.running.size),1);
+  const card=page.locator('.shop-card.retail');
+  await card.hover();
+  await page.waitForFunction(()=>document.querySelector('.shop-card.retail').classList.contains('media-playing'));
+  assert.equal(await page.locator('.hero').evaluate(el=>el.classList.contains('media-playing')),false);
+  assert.equal(await page.evaluate(()=>window.__media.max),1);
+  await page.locator('.header').hover();
+  await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
+  await page.locator('#cinematic-toggle').click();
+  assert.equal(await page.evaluate(()=>window.__media.running.size),0);
+  assert.equal(await page.locator('#cinematic-toggle').getAttribute('aria-pressed'),'true');
+  await page.reload();
+  await page.locator('#cinematic-toggle').waitFor({state:'visible'});
+  assert.equal(await page.locator('#cinematic-toggle').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.evaluate(()=>window.__media.requests.length),0);
+  await page.locator('#cinematic-toggle').click();
+  await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForFunction(()=>window.__media.running.size===0);
+  assert.equal(await page.locator('#cinematic-toggle').isVisible(),false);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
+  await page.locator('#cinematic-toggle').click();
+  await page.evaluate(()=>window.__media.reject=true);
+  await page.locator('#cinematic-toggle').click();
+  await page.waitForFunction(()=>!document.querySelector('.hero').classList.contains('media-playing')&&window.__media.running.size===0);
+  assert.equal(await page.evaluate(()=>window.__media.max),1);
+  assert.deepEqual(errors,[]);
+  console.log('PASS cinematic mocked lifecycle, no-source fallback, one-owner, pause, reduced motion, rejected playback');
+ }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -347,6 +409,7 @@ async function verifyFluid(browser,base){
         await verifyShowcase(browser,base);
         await verifyShowcase(browser,base,true);
         await verifyFluid(browser,base);
+        await verifyCinematic(browser,base);
       }finally{await browser.close();}
     }
   }finally{server.close();}
