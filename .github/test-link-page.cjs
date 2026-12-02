@@ -36,6 +36,7 @@ async function mockCatalog(context,fail=false){
 const root = join(__dirname, '..');
 const assets = {
   '/links/': ['links/index.html','text/html; charset=utf-8'],
+  '/links/signature.css': ['links/signature.css','text/css; charset=utf-8'],
   '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
   '/links/showcase.js': ['links/showcase.js','text/javascript; charset=utf-8'],
   '/links/experience.js': ['links/experience.js','text/javascript; charset=utf-8'],
@@ -176,12 +177,18 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     await theme.waitFor({state:'visible'});
     assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
     const original=await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage);
+    const lightState=await page.evaluate(()=>[document.body,...document.querySelectorAll('.hero,.shop-card,.shop-button .depth-face,.section-scene,.header')].map(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.backgroundImage,s.display,s.color,s.borderRadius]}));
     await theme.click();
     assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
     assert.equal(await theme.getAttribute('aria-pressed'),'true');
-    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#151513');
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#0b0c0e');
     assert.notEqual(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage),original);
     assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).colorScheme),'dark');
+    assert.equal(await page.locator('body').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(11, 12, 14)');
+    assert.equal(await page.locator('.section-scene').first().isVisible(),false);
+    assert.equal(await page.locator('.hero .eyebrow').isVisible(),false);
+    assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(245, 245, 245)');
+    assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).boxShadow),'none');
     await language.click();
     assert.equal(await page.locator('html').getAttribute('lang'),'ru');
     assert.equal(await language.textContent(),'UZ');
@@ -212,6 +219,7 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     assert.equal(await page.locator('html').getAttribute('lang'),'uz');
     assert.equal(await page.locator('#shop-title').textContent(),'Onlayn do‘konlar');
     assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage),original);
+    assert.deepEqual(await page.evaluate(()=>[document.body,...document.querySelectorAll('.hero,.shop-card,.shop-button .depth-face,.section-scene,.header')].map(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.backgroundImage,s.display,s.color,s.borderRadius]})),lightState,'Light appearance survives dark round trip');
     assert.deepEqual(errors,[]);
     console.log('PASS preferences '+width+'x'+height+' '+reducedMotion);
   }finally{await context.close();}
