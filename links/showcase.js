@@ -131,6 +131,28 @@
     const stockOnly=d.getElementById('showcase-instock'),hint=d.getElementById('showcase-hint'),clear=d.getElementById('showcase-clear');
     let items=[],phase='idle',filter='all',category='all',limit=6,started=false,inStock=false;
     const locale=()=>d.documentElement.lang==='ru'?'ru':'uz';
+    let modelItems=null,modelLocale='',cardLocale='';
+    const visibleCards=new Map();
+    // Keep existing visible nodes in place; appending or narrowing a selection
+    // must not restart their images, animations, or focus.
+    function renderCards(found,t){
+      const next=found.slice(0,limit),ids=new Set(next.map(p=>p.id));
+      if(cardLocale!==locale()){
+        visibleCards.clear();grid.replaceChildren();cardLocale=locale();
+      }
+      for(const [id,el] of visibleCards){
+        if(!ids.has(id)){el.remove();visibleCards.delete(id);}
+      }
+      let cursor=grid.firstElementChild;
+      for(const p of next){
+        let el=visibleCards.get(p.id);
+        if(!el){el=card(p,t);visibleCards.set(p.id,el);}
+        if(el!==cursor)grid.insertBefore(el,cursor);
+        cursor=el.nextElementSibling;
+      }
+    }
+    function clearCards(){visibleCards.clear();grid.replaceChildren();}
+
     function node(tag,cls,text){const el=d.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
     function stockText(p,t){return p.available===true?t.available:p.available===false?t.missing:t.unknown;}
     function priceText(p,t){return p.price===null?t.price:new Intl.NumberFormat(locale()==='ru'?'ru-RU':'uz-UZ',{maximumFractionDigits:2}).format(p.price)+t.money;}
@@ -139,8 +161,12 @@
       const fallback=node('span','showcase-image-fallback',t.image);media.append(fallback);
       if(p.image){
         const img=node('img');img.alt='';img.loading=detail?'eager':'lazy';img.decoding='async';img.referrerPolicy='no-referrer';
-        img.addEventListener('load',()=>{fallback.hidden=true;},{once:true});
-        img.addEventListener('error',()=>img.remove(),{once:true});img.src=p.image;media.append(img);
+        media.classList.add('image-pending');fallback.hidden=true;
+        const loaded=()=>{media.classList.remove('image-pending');fallback.hidden=true;};
+        const failed=()=>{media.classList.remove('image-pending');fallback.hidden=false;img.remove();};
+        img.addEventListener('load',loaded,{once:true});
+        img.addEventListener('error',failed,{once:true});img.src=p.image;media.append(img);
+        if(img.complete){if(img.naturalWidth>0)loaded();else failed();}
       }
       return media;
     }
@@ -180,6 +206,11 @@
       });
     }
     function renderModels(t){
+      if(modelItems===items&&modelLocale===locale()){
+        for(const b of models.children)b.setAttribute('aria-pressed',String(b.dataset.model===category));
+        return;
+      }
+      modelItems=items;modelLocale=locale();
       const options=groups(items);
       if(category!=='all'&&!options.some(x=>x.slug===category))category='all';
       models.hidden=options.length===0;
@@ -195,10 +226,10 @@
       tabs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
       if(phase!=='ready'){
         status.textContent=t[phase];
-        controls.hidden=true;more.hidden=true;grid.replaceChildren();return;
+        controls.hidden=true;more.hidden=true;clearCards();return;
       }
       controls.hidden=items.length===0;
-      if(!items.length){status.textContent=t.unavailable;grid.replaceChildren();more.hidden=true;return;}
+      if(!items.length){status.textContent=t.unavailable;clearCards();more.hidden=true;return;}
       renderModels(t);
       const found=select(items,filter,query.value,category,inStock);
       const filtered=filter!=='all'||category!=='all'||inStock;
@@ -208,9 +239,7 @@
         if(clear)clear.hidden=false;
       }
       status.textContent=found.length?t.found(found.length):t.empty;
-      const fragment=d.createDocumentFragment();
-      found.slice(0,limit).forEach(p=>fragment.append(card(p,t)));
-      grid.replaceChildren(fragment);more.hidden=found.length<=limit;
+      renderCards(found,t);more.hidden=found.length<=limit;
     }
     async function load(){
       if(started)return;started=true;phase='loading';render();
@@ -221,14 +250,15 @@
       }catch(_){phase='error';}
       finally{w.clearTimeout(timeout);render();}
     }
-    models.addEventListener('click',event=>{const b=event.target.closest('button[data-model]');if(!b||!models.contains(b))return;category=b.dataset.model;limit=6;render();const next=[...models.children].find(x=>x.dataset.model===category);next?.focus();});
+    models.addEventListener('click',event=>{const b=event.target.closest('button[data-model]');if(!b||!models.contains(b))return;category=b.dataset.model;limit=6;render();const next=[...models.children].find(x=>x.dataset.model===category);next?.focus({preventScroll:true});});
     retry.addEventListener('click',()=>{if(phase==='loading')return;started=false;filter='all';category='all';inStock=false;limit=6;query.value='';load();});
     stockOnly?.addEventListener('click',()=>{inStock=!inStock;limit=6;render();});
     clear?.addEventListener('click',()=>{filter='all';category='all';inStock=false;limit=6;render();query.focus({preventScroll:true});});
     tabs.forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;limit=6;render();}));
     let inputTimer;
-    query.addEventListener('input',()=>{w.clearTimeout(inputTimer);inputTimer=w.setTimeout(()=>{limit=6;render();},100);});
-    more.addEventListener('click',()=>{limit+=6;render();});
+    const flushInput=()=>{if(inputTimer){w.clearTimeout(inputTimer);inputTimer=0;limit=6;}};
+    query.addEventListener('input',()=>{w.clearTimeout(inputTimer);inputTimer=w.setTimeout(()=>{inputTimer=0;limit=6;render();},100);});
+    more.addEventListener('click',()=>{flushInput();limit+=6;render();});
     new MutationObserver(()=>{if(dialog?.open)renderDetail();else render();}).observe(d.documentElement,{attributes:true,attributeFilter:['lang']});
     if('IntersectionObserver'in w){
       const observer=new w.IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();load();}},{rootMargin:'240px'});
