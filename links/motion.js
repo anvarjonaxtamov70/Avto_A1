@@ -11,7 +11,7 @@
     for(const prop of ['--rx','--ry','--lx','--ly']) el.style.removeProperty(prop);
   }
   function moveDepth(el,event) {
-    if(reduce.matches||event.pointerType!=='mouse'||el.classList.contains('is-pressed')) return;
+    if(root.dataset.theme==='dark'||reduce.matches||event.pointerType!=='mouse'||el.classList.contains('is-pressed')) return;
     const rect=el.getBoundingClientRect();
     const x=Math.min(1,Math.max(0,(event.clientX-rect.left)/Math.max(1,rect.width)));
     const y=Math.min(1,Math.max(0,(event.clientY-rect.top)/Math.max(1,rect.height)));
@@ -60,8 +60,8 @@
     const ru=language==='ru';
     if(themeButton){
       themeButton.setAttribute('aria-pressed',String(theme==='dark'));
-      themeButton.setAttribute('aria-label',ru?'Чёрно-золотая тема':'Qora-oltin rejim');
-      themeButton.title=ru?(theme==='dark'?'Светлая тема':'Тёмная тема'):(theme==='dark'?'Oq-ko‘k rejim':'Qora-oltin rejim');
+      themeButton.setAttribute('aria-label',ru?'Тёмная тема':'Qorong‘i rejim');
+      themeButton.title=ru?(theme==='dark'?'Светлая тема':'Тёмная тема'):(theme==='dark'?'Oq-ko‘k rejim':'Qorong‘i rejim');
     }
     if(languageButton){
       languageButton.textContent=ru?'UZ':'RU';
@@ -78,7 +78,8 @@
   }
   function applyTheme(animate){
     root.dataset.theme=theme;
-    if(metaTheme)metaTheme.content=theme==='dark'?'#151513':'#f4f8fd';
+    depthControls.forEach(resetDepth);
+    if(metaTheme)metaTheme.content=theme==='dark'?'#0b0c0e':'#f4f8fd';
     updateLabels();
     if(animate&&!reduce.matches){
       root.classList.add('theme-changing');
