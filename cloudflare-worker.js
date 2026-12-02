@@ -685,6 +685,8 @@ export default {
       return handleImageProxy(request, execCtx);
     }
 
+    if (path === "/public-catalog") return handlePublicCatalog(request, env);
+
     if (request.method !== "POST") {
       return new Response("Faqat POST", { status: 405, headers: cors });
     }
@@ -5353,4 +5355,100 @@ async function handleAdminReset(request, env) {
     if (response.status === 429) response.headers.set("Retry-After", String(e.extra && e.extra.retryAfter || 900));
     return response;
   }
+}
+// Read-only public showcase: intentionally no privileged Firebase credentials.
+// Only a bounded window of already-public products is read. Never return raw rows.
+const PUBLIC_CATALOG_MAX_BYTES = 2 * 1024 * 1024;
+const PUBLIC_CATALOG_LIMIT = 60;
+function publicCatalogNumber(v) {
+  return typeof v === "number" && Number.isFinite(v) ? v :
+    typeof v === "string" && /^\d+(?:\.\d+)?$/.test(v.trim()) ? Number(v) : null;
+}
+function publicCatalogText(v, limit) {
+  return typeof v === "string" ? v.trim().slice(0, limit) : "";
+}
+function publicCatalogRows(v) {
+  return v && typeof v === "object" ? Object.values(v) : [];
+}
+function publicCatalogImage(v) {
+  if (typeof v !== "string" || v.length > 2048) return "";
+  try {
+    const u = new URL(v);
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return "";
+    if (!["i.ibb.co","ibb.co","i.postimg.cc","postimg.cc","firebasestorage.googleapis.com","storage.googleapis.com"].includes(u.hostname)) return "";
+    return u.href;
+  } catch (_) { return ""; }
+}
+function publicCatalogAvailability(p) {
+  if (p.product_type === "razmerli") {
+    const sizes = publicCatalogRows(p.sizes);
+    if (!sizes.length) return null;
+    const values = sizes.map(s => publicCatalogNumber(s?.stock));
+    if (values.some(n => n === null || n < 0)) return null;
+    return values.some(n => n > 0);
+  }
+  const n = publicCatalogNumber(p.stock);
+  return n === null || n < 0 ? null : n > 0;
+}
+function publicCatalogProject(raw, now = Date.now()) {
+  const items = [], seen = new Set();
+  for (const p of publicCatalogRows(raw).reverse()) {
+    if (!p || typeof p !== "object" || Array.isArray(p) || p.is_draft) continue;
+    const id = publicCatalogNumber(p.id), name = publicCatalogText(p.name, 200);
+    if (!Number.isSafeInteger(id) || id <= 0 || seen.has(id) || !name) continue;
+    seen.add(id);
+    const price = publicCatalogNumber(p.price), old = publicCatalogNumber(p.oldPrice), flash = publicCatalogNumber(p.flashUntil);
+    const validPrice = price !== null && price > 0 && price <= 500000000 && !(flash !== null && flash > 0 && flash <= now);
+    const categories = [...new Set([p.category, ...publicCatalogRows(p.categories)].filter(v => typeof v === "string" && /^[a-z0-9][a-z0-9-]{0,59}$/.test(v)))].slice(0, 32);
+    const image = [p.img, ...publicCatalogRows(p.images).slice(0, 5), p.image].map(publicCatalogImage).find(Boolean) || "";
+    items.push({id, name, code: publicCatalogText(p.code, 80), categories, image,
+      available: publicCatalogAvailability(p), price: validPrice ? price : null,
+      new: p.badge === "new", hot: p.badge === "hot", promo: validPrice && old !== null && old > price});
+    if (items.length >= PUBLIC_CATALOG_LIMIT) break;
+  }
+  return items;
+}
+async function publicCatalogRead(response) {
+  if (!response.ok || Number(response.headers.get("content-length")) > PUBLIC_CATALOG_MAX_BYTES || !response.body?.getReader) throw Error("upstream");
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let text = "", bytes = 0;
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > PUBLIC_CATALOG_MAX_BYTES) { await reader.cancel(); throw Error("size"); }
+      text += decoder.decode(value, {stream:true});
+    }
+    const raw = JSON.parse(text + decoder.decode());
+    if (raw !== null && typeof raw !== "object") throw Error("shape");
+    return raw;
+  } finally { reader.releaseLock(); }
+}
+async function handlePublicCatalog(request, env) {
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), {
+    status, headers: {...cors, "Content-Type":"application/json; charset=utf-8",
+      "Cache-Control":status === 200 ? "public, max-age=15" : "no-store",
+      "X-Content-Type-Options":"nosniff"}
+  });
+  if (request.method !== "GET") return reply({ok:false,error:"method"},405);
+  if (new URL(request.url).search) return reply({ok:false,error:"query"},400);
+  // Deployment opt-in: do not activate a new public endpoint on the existing Worker
+  // until the owner has verified its staging response and configured it explicitly.
+  if (env.PUBLIC_CATALOG_ENABLED !== "1") return reply({ok:false,error:"disabled"},503);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  try {
+    const endpoint = new URL((env.FIREBASE_DB_URL || DEFAULT_DB_URL).replace(/\/$/, "") + "/products.json");
+    if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.port ||
+        !/^[a-z0-9-]+(?:\.firebaseio\.com|(?:\.[a-z0-9-]+)?\.firebasedatabase\.app)$/.test(endpoint.hostname) ||
+        endpoint.pathname !== "/products.json") throw Error("configuration");
+    endpoint.searchParams.set("orderBy", '"$key"');
+    endpoint.searchParams.set("limitToLast", String(PUBLIC_CATALOG_LIMIT));
+    const upstream = await fetch(endpoint.toString(), {method:"GET",signal:controller.signal,redirect:"error"});
+    const items = publicCatalogProject(await publicCatalogRead(upstream));
+    return reply({ok:true,version:1,scope:"selection",items});
+  } catch (_) {
+    return reply({ok:false,error:"catalog_unavailable"},controller.signal.aborted?504:502);
+  } finally { clearTimeout(timeout); }
 }
