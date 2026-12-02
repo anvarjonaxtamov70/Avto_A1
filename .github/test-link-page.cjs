@@ -86,7 +86,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('html').getAttribute('lang'),'uz');
     assert.ok(await page.locator('h1').isVisible());
     assert.ok(await page.locator('.shop-card').count()===2);
-    const buttons=await page.locator('.shop-button').evaluateAll(els=>els.map(el=>{
+    const buttons=await page.locator('.shop-card').evaluateAll(els=>els.map(el=>{
       const r=el.getBoundingClientRect();
       return {height:r.height,width:r.width,top:r.top,bottom:r.bottom};
     }));
@@ -96,10 +96,13 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     const action=await page.locator('.signature-hero-cta').boundingBox();
     assert.ok(action&&action.height>=44&&action.y>=0&&action.y+action.height<=height,'Hero CTA first screen');
     for (const b of buttons) {
-      assert.ok(b.height>=56 && b.width>=200,'Primary CTA too small at '+width);
+      assert.ok(b.height>=280 && b.width>=200,'Primary CTA too small at '+width);
       assert.ok(b.top>=0,'Primary CTA reachable in document at '+width);
     }
     if(width<=720) assert.ok(buttons[1].top>=buttons[0].bottom,'Mobile cards must be stacked');
+    assert.equal(await page.locator('.shop-button').count(),0);
+    assert.deepEqual(await page.locator('.shop-visual use').evaluateAll(els=>els.map(el=>el.getAttribute('href'))),['#part-rotor','#part-bearing']);
+    for(const el of await page.locator('.shop-action').all()){const r=await el.boundingBox();assert.ok(r&&r.height>=44,'Compact action remains touch readable');}
     assert.ok((await page.locator('h1').textContent()).includes('Avto ehtiyot'));
     for (const el of await page.locator('.contact-row,.map-button').all()) {
       const r=await el.boundingBox();
@@ -117,20 +120,20 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.ok(await page.locator('.section-part,.hero-spark').evaluateAll(els=>els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).filter==='none')));
 
     for(const base of await page.locator('.depth-base').all()) assert.equal(await base.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)','No solid button pedestal');
-    assert.equal(await page.locator('.depth-control > .depth-face').count(),7);
-    assert.equal(await page.locator('.depth-control > .depth-base').count(),7);
+    assert.equal(await page.locator('.depth-control > .depth-face').count(),5);
+    assert.equal(await page.locator('.depth-control > .depth-base').count(),5);
     assert.equal(await page.locator('.app-crown').count(),5);
     const symbolRefs=await page.locator('svg use').evaluateAll(els=>els.every(el=>!!document.querySelector(el.getAttribute('href'))));
     assert.ok(symbolRefs,'All vector icons must resolve locally');
     if(javaScriptEnabled && reducedMotion==='no-preference'){
-      assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
-      const face=page.locator('.shop-button .depth-face').first();
-      const hit=page.locator('.shop-button').first();
+      assert.equal(await page.locator('.contact-row .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+      const face=page.locator('.contact-row .depth-face').first();
+      const hit=page.locator('.contact-row').first();
       assert.ok(await face.isVisible());
       // Synthetic primary touch tests the visual press state without following a live external URL.
       await hit.dispatchEvent('pointerdown',{pointerId:7,pointerType:'touch',isPrimary:true,button:0,bubbles:true});
       assert.ok(await hit.evaluate(el=>el.classList.contains('is-pressed')));
-      await page.waitForFunction(()=>{const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.shop-button .depth-face')).transform);return m.a<1;});
+      await page.waitForFunction(()=>{const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.contact-row .depth-face')).transform);return m.a<1;});
       await hit.dispatchEvent('pointercancel',{pointerId:7,pointerType:'touch',isPrimary:true,bubbles:true});
       assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-pressed'))));
       await hit.dispatchEvent('pointermove',{pointerId:1,pointerType:'mouse',isPrimary:true,clientX:20,clientY:20,bubbles:true});
@@ -152,7 +155,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       }
       assert.equal(await page.locator('.location-card').evaluate(el=>getComputedStyle(el).opacity),'1');
     } else {
-      assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+      assert.equal(await page.locator('.contact-row .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
       assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('motion-on')),false);
       assert.equal(await page.locator('.section-part').first().evaluate(el=>el.style.opacity),'');
     }
@@ -187,8 +190,8 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     assert.equal(await page.locator('body').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(11, 12, 14)');
     assert.equal(await page.locator('.section-scene').first().isVisible(),false);
     assert.equal(await page.locator('.hero .eyebrow').isVisible(),false);
-    assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(245, 245, 245)');
-    assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).boxShadow),'none');
+    assert.equal(await page.locator('.shop-action').first().evaluate(el=>getComputedStyle(el).color),'rgb(255, 255, 255)');
+    assert.equal(await page.locator('.contact-row .depth-face').first().evaluate(el=>getComputedStyle(el).boxShadow),'none');
     await language.click();
     assert.equal(await page.locator('html').getAttribute('lang'),'ru');
     assert.equal(await language.textContent(),'UZ');
@@ -211,10 +214,10 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     const heroAction=await primary.boundingBox();
     assert.ok(heroAction&&heroAction.width>=140&&heroAction.height>=44&&heroAction.y>=0&&heroAction.y+heroAction.height<=height,'Russian hero CTA fits first screen');
     assert.equal(await primary.getAttribute('href'),'#shops');
-    for(const b of await page.locator('.shop-button').all()){
+    for(const b of await page.locator('.shop-card').all()){
       await b.scrollIntoViewIfNeeded();
       const r=await b.boundingBox();
-      assert.ok(r&&r.width>=200&&r.height>=56,'Russian shop CTA stays reachable');
+      assert.ok(r&&r.width>=200&&r.height>=280,'Russian shop card stays reachable');
     }
     await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     await page.reload();
@@ -368,6 +371,7 @@ async function verifyCinematic(browser,base){
   assert.equal(await page.locator('.hero').evaluate(el=>el.classList.contains('media-playing')),false);
   assert.equal(await page.evaluate(()=>window.__media.max),1);
   await page.locator('.header').hover();
+  await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
   await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
   await page.locator('#cinematic-toggle').click();
   assert.equal(await page.evaluate(()=>window.__media.running.size),0);
@@ -424,6 +428,38 @@ async function verifyScenes(browser,base){
   console.log('PASS Signature scene sequence, native scroll, primary navigation and dark-only mode');
  }finally{await context.close();}
 }
+async function verifyShopCards(browser,base){
+ const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'no-preference'});
+ try{
+  await mockCatalog(context);
+  const page=await context.newPage();
+  await page.goto(base+'/links/');
+  const card=page.locator('.shop-card.retail');
+  await card.scrollIntoViewIfNeeded();
+  await page.locator('.header').hover();
+  const before=await card.boundingBox();
+  const otherBefore=await page.locator('.shop-card.wholesale').boundingBox();
+  const artwork=card.locator('.shop-visual svg');
+  const initial=await artwork.evaluate(el=>getComputedStyle(el).transform);
+  await card.hover();
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.retail .shop-action')).backgroundColor==='rgb(255, 255, 255)');
+  await page.waitForFunction(initial=>getComputedStyle(document.querySelector('.retail .shop-visual svg')).transform!==initial,initial);
+  assert.deepEqual(await card.boundingBox(),before,'Hover preserves card geometry');
+  assert.deepEqual(await page.locator('.shop-card.wholesale').boundingBox(),otherBefore,'Hover preserves neighbouring geometry');
+  await page.locator('.header').hover();
+  await page.keyboard.press('Tab');
+  await card.focus();
+  assert.ok(await card.evaluate(el=>el===document.activeElement));
+  assert.equal(await card.locator('button,a,input').count(),0,'No nested interactive target');
+  assert.equal(await card.getAttribute('href'),'https://t.me/AvtoA1_bot');
+  assert.equal(await page.locator('.shop-card.wholesale').getAttribute('href'),'https://t.me/AvtoA1_optum_bot');
+  assert.equal(await page.locator('video[src]').count(),0,'No invented media assets');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await card.hover();
+  assert.equal(await artwork.evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
+  console.log('PASS cinematic shop card hover, geometry, keyboard and no-source fallback');
+ }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -445,6 +481,7 @@ async function verifyScenes(browser,base){
         await verifyFluid(browser,base);
         await verifyCinematic(browser,base);
         await verifyScenes(browser,base);
+        await verifyShopCards(browser,base);
       }finally{await browser.close();}
     }
   }finally{server.close();}
