@@ -129,6 +129,17 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('.depth-control > .depth-face').count(),5);
     assert.equal(await page.locator('.depth-control > .depth-base').count(),5);
     assert.equal(await page.locator('.app-crown').count(),5);
+    assert.ok(await page.locator('.app-crown').evaluateAll(els=>els.every(el=>{
+      const s=getComputedStyle(el);return s.boxShadow==='none'&&s.transform==='none'&&s.animationName==='none';
+    })),'Flat contact icons without continuous motion');
+    const contacts=await page.locator('.contact-row').evaluateAll(els=>els.map(el=>{
+      const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};
+    }));
+    if(width>=1024){
+      assert.ok(contacts.every(r=>Math.abs(r.top-contacts[0].top)<1),'Desktop contact grid');
+      assert.ok(contacts[1].left>=contacts[0].right&&contacts[2].left>=contacts[1].right,'Contact cards do not overlap');
+    }else assert.ok(contacts[1].top>=contacts[0].bottom&&contacts[2].top>=contacts[1].bottom,'Stacked contact cards');
+    assert.ok(await page.locator('.contact-text,.address>div,.map-button .depth-face').evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),'Secondary text fits available width');
     const symbolRefs=await page.locator('svg use').evaluateAll(els=>els.every(el=>!!document.querySelector(el.getAttribute('href'))));
     assert.ok(symbolRefs,'All vector icons must resolve locally');
     if(javaScriptEnabled && reducedMotion==='no-preference'){
@@ -210,6 +221,7 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     await page.locator('#island-panel').waitFor({state:'hidden'});
     assert.equal(await page.locator('#island-toggle').getAttribute('aria-expanded'),'false');
     assert.equal(await page.locator('#location-title').textContent(),'Адрес магазина');
+    assert.ok(await page.locator('.contact-text,.address>div,.map-button .depth-face').evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),'Russian contact and address text fits');
     assert.ok(await page.locator('[data-ru]').evaluateAll(els=>els.every(el=>el.textContent===el.dataset.ru)));
     assert.equal(await page.locator('.island-call').getAttribute('aria-label'),'Позвонить');
     for(const href of links) assert.ok(await page.locator('a').evaluateAll((els,url)=>els.some(el=>el.getAttribute('href')===url),href));
@@ -639,10 +651,10 @@ async function verifyDraftWindowRecovery(browser,base){
     for(const engine of engines){
       const browser=await engine.launch();
       try{
-        for(const [w,h] of [[320,700],[390,844],[768,1024],[1440,900]]) await verify(browser,base,w,h,'no-preference',true);
+        for(const [w,h] of [[320,700],[390,844],[430,932],[768,1024],[1024,768],[1440,900]]) await verify(browser,base,w,h,'no-preference',true);
         await verify(browser,base,390,844,'reduce',true);
         await verify(browser,base,390,844,'no-preference',false);
-        for(const [w,h] of [[320,700],[390,844],[1440,900]]) await verifyPreferences(browser,base,w,h,'no-preference');
+        for(const [w,h] of [[320,700],[390,844],[430,932],[1024,768],[1440,900]]) await verifyPreferences(browser,base,w,h,'no-preference');
         await verifyPreferences(browser,base,390,844,'reduce');
         await verifyAnalytics(browser,base);
         await verifyShowcase(browser,base);
