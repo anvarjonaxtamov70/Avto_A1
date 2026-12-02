@@ -30,6 +30,7 @@ assert.equal(showcaseCore.select(projection,'all','','chevy-cobalt').length,1);
 assert.equal(showcaseCore.select(projection,'all','Chevrolet Cobalt').length,1);
 assert.equal(showcaseCore.select(projection,'hot','','chevy-cobalt').length,0);
 assert.equal(showcaseCore.groups(showcaseCore.project(null)).length,0);
+assert.deepEqual(showcaseCore.summarize([{id:1,name:'A'},{id:1,name:'B'},{id:2,is_draft:true},{id:'invalid',name:'C'},{id:3}]),{rows:5,draft:1,invalidId:1,missingName:1,duplicateId:1,eligible:1});
 async function mockCatalog(context,fail=false){
  await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
    assert.equal(route.request().url(),showcaseCore.ENDPOINT);
@@ -566,6 +567,29 @@ async function verifyCompactNavigation(browser,base){
   console.log('PASS compact navigation, touch targets, keyboard focus, outside close and landscape');
  }finally{await context.close();}
 }
+async function verifyDraftWindowRecovery(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ try{
+  const seen=[];
+  await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
+    const url=route.request().url();seen.push(url);
+    const drafts=Array.from({length:60},(_,i)=>({id:i+1000,name:'PRIVATE DRAFT',is_draft:true}));
+    assert.ok([showcaseCore.ENDPOINT,showcaseCore.FALLBACK_ENDPOINT].includes(url));
+    return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(url===showcaseCore.ENDPOINT?drafts:fixture)});
+  });
+  await context.route('https://i.ibb.co/**',route=>route.abort());
+  const page=await context.newPage();
+  await page.goto(base+'/links/');
+  await page.locator('#showcase').scrollIntoViewIfNeeded();
+  await page.locator('.showcase-card').first().waitFor({state:'visible'});
+  assert.deepEqual(seen,[showcaseCore.ENDPOINT,showcaseCore.FALLBACK_ENDPOINT]);
+  assert.equal(await page.locator('.showcase-card').count(),6);
+  assert.equal(await page.getByText('PRIVATE DRAFT').count(),0);
+  assert.equal(await page.getByText('SECRET DRAFT').count(),0);
+  assert.equal(await page.locator('#showcase-retry').isVisible(),false);
+  console.log('PASS recover from full draft-only recent window with bounded older selection');
+ }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -585,6 +609,7 @@ async function verifyCompactNavigation(browser,base){
         await verifyShowcase(browser,base);
         await verifyShowcase(browser,base,true);
         await verifyEmptyCatalog(browser,base);
+        await verifyDraftWindowRecovery(browser,base);
         await verifyFluid(browser,base);
         await verifyCinematic(browser,base);
         await verifyScenes(browser,base);

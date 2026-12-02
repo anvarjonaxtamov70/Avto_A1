@@ -5,6 +5,7 @@
   else if(root.document)core.mount(root);
 })(typeof window==='object'?window:globalThis,function(){
   const ENDPOINT='https://avtoa1shop-default-rtdb.firebaseio.com/products.json?orderBy=%22%24key%22&limitToLast=60';
+  const FALLBACK_ENDPOINT=ENDPOINT.replace('limitToLast=60','limitToFirst=60');
   const MAX_BYTES=2*1024*1024;
   const BOT='https://t.me/AvtoA1_bot';
   const clean=(v,max=200)=>typeof v==='string'?v.trim().slice(0,max):'';
@@ -49,6 +50,34 @@
     }
     const n=numeric(p.stock);
     return n===null||n<0?null:n>0;
+  }
+  function summarize(raw){
+    const report={rows:0,draft:0,invalidId:0,missingName:0,duplicateId:0,eligible:0};
+    const seen=new Set();
+    for(const p of rows(raw)){
+      if(!p||typeof p!=='object'||Array.isArray(p))continue;
+      report.rows++;
+      if(p.is_draft){report.draft++;continue;}
+      const id=numeric(p.id);
+      if(!Number.isSafeInteger(id)||id<=0){report.invalidId++;continue;}
+      if(!clean(p.name)){report.missingName++;continue;}
+      if(seen.has(id)){report.duplicateId++;continue;}
+      seen.add(id);report.eligible++;
+    }
+    return report;
+  }
+  // A full recent window can consist exclusively of drafts. Probe the oldest
+  // bounded window only when the recent one has no eligible items. Never expose
+  // drafts, widen the read to the whole DB, or present it as a complete catalog.
+  async function loadSelection(fetcher,signal){
+    const read=async url=>boundedJSON(await fetcher(url,{signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-cache'}));
+    const raw=await read(ENDPOINT);
+    if(raw!==null&&typeof raw!=='object')throw Error('invalid catalog shape');
+    const current=project(raw);
+    if(current.length||summarize(raw).rows<60)return current;
+    const older=await read(FALLBACK_ENDPOINT);
+    if(older!==null&&typeof older!=='object')throw Error('invalid catalog shape');
+    return project(older);
   }
   function project(raw,now=Date.now()){
     const out=[],seen=new Set();
@@ -178,8 +207,7 @@
       const controller=new AbortController();
       const timeout=w.setTimeout(()=>controller.abort(),6500);
       try{
-        const response=await w.fetch(ENDPOINT,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-cache'});
-        items=project(await boundedJSON(response));phase='ready';
+        items=await loadSelection(w.fetch.bind(w),controller.signal);phase='ready';
       }catch(_){phase='error';}
       finally{w.clearTimeout(timeout);render();}
     }
@@ -195,5 +223,5 @@
       observer.observe(section);
     }else load();
   }
-  return {project,select,groups,categories,photo,boundedJSON,mount,ENDPOINT};
+  return {project,select,groups,categories,photo,boundedJSON,summarize,loadSelection,mount,ENDPOINT,FALLBACK_ENDPOINT};
 });
