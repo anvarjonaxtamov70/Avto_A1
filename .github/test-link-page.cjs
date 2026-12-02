@@ -70,18 +70,10 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('h1').count(),1);
     assert.equal(await page.locator('#quick-island').isVisible(),javaScriptEnabled);
     assert.ok(!/gazel|газел/i.test(await page.locator('h1').textContent()));
-    assert.equal(await page.locator('.ambient-3d').count(),1);
-    if(javaScriptEnabled&&reducedMotion==='no-preference'){
-      await page.waitForFunction(()=>document.querySelector('.ambient-scene').classList.contains('mesh-ready'));
-      const painted=await page.locator('.ambient-3d').evaluate(el=>{
-        const data=el.getContext('2d').getImageData(0,0,el.width,el.height).data;
-        for(let i=3;i<data.length;i+=4)if(data[i]>0)return true;
-        return false;
-      });
-      assert.ok(painted,'3D canvas must contain rendered geometry');
-    }else{
-      assert.equal(await page.locator('.ambient-3d').isVisible(),false);
-    }
+    assert.equal(await page.locator('.ambient-3d').count(),0,'No per-frame canvas');
+    assert.equal(await page.locator('#brand-intro').count(),1);
+    if(!javaScriptEnabled||reducedMotion==='reduce')assert.equal(await page.locator('#brand-intro').isVisible(),false);
+    assert.equal(await page.locator('.island-bar').evaluate(el=>getComputedStyle(el).backdropFilter||getComputedStyle(el).webkitBackdropFilter),'none');
     assert.equal(await page.locator('#analytics-preferences').isVisible(),false);
     assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://anvarjonaxtamov70.github.io/Avto_A1/links/');
     const business=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
@@ -121,11 +113,10 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.ok(symbolRefs,'All vector icons must resolve locally');
     if(javaScriptEnabled && reducedMotion==='no-preference'){
       await page.waitForFunction(()=>document.querySelector('.shop-card').classList.contains('in-view'));
-      assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'physical-breathe');
+      assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
       const face=page.locator('.shop-button .depth-face').first();
       const hit=page.locator('.shop-button').first();
-      const initial=await face.evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).m42);
-      await page.waitForFunction(v=>Math.abs(new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.shop-button .depth-face')).transform).m42-v)>1,initial);
+      assert.ok(await face.isVisible());
       // Synthetic primary touch tests the visual press state without following a live external URL.
       await hit.dispatchEvent('pointerdown',{pointerId:7,pointerType:'touch',isPrimary:true,button:0,bubbles:true});
       assert.ok(await hit.evaluate(el=>el.classList.contains('is-pressed')));
@@ -136,18 +127,18 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       assert.ok(await hit.evaluate(el=>el.classList.contains('is-tilting')&&el.style.getPropertyValue('--ry')!==''));
       await hit.dispatchEvent('pointerleave',{pointerId:1,pointerType:'mouse',isPrimary:true});
       assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-tilting'))));
-      await page.waitForFunction(()=>document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-turn')!=='');
-      const before=await page.locator('.ambient-scene').evaluate(el=>el.style.getPropertyValue('--rotor-turn'));
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.rotor').style.opacity)>.4);
+      const before=await page.locator('.ambient-part.rotor').evaluate(el=>el.style.transform);
       await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
-      await page.waitForFunction(v=>document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-turn')!==v,before);
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-scene').style.getPropertyValue('--bearing-opacity'))>.4);
-      assert.ok(await page.locator('.ambient-scene').evaluate(el=>Number(el.style.getPropertyValue('--rotor-opacity'))<.01));
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.bearing').style.opacity)>.4);
+      assert.ok(await page.locator('.ambient-part.rotor').evaluate(el=>Number(el.style.opacity)<.01));
       await page.evaluate(()=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*.48,behavior:'instant'}));
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-scene').style.getPropertyValue('--piston-opacity'))>.45);
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.piston').style.opacity)>.45);
       await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-scene').style.getPropertyValue('--rotor-opacity'))>.4);
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.rotor').style.opacity)>.4);
+      assert.equal(await page.locator('.ambient-part.rotor').evaluate(el=>el.style.transform),before);
       await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-scene').style.getPropertyValue('--bearing-opacity'))>.4);
+      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.bearing').style.opacity)>.4);
       const offscreen=await page.locator('.shop-card').first().evaluate(el=>{const r=el.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight;});
       if(offscreen){
         await page.waitForFunction(()=>!document.querySelector('.shop-card').classList.contains('in-view'));
@@ -156,7 +147,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     } else {
       assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
       assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('motion-on')),false);
-      assert.equal(await page.locator('.ambient-scene').evaluate(el=>el.style.getPropertyValue('--piston-opacity')),'');
+      assert.equal(await page.locator('.ambient-part.piston').evaluate(el=>el.style.opacity),'');
     }
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
     assert.equal(overflow,false,'horizontal overflow at '+width);
@@ -199,7 +190,7 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     assert.equal(await page.locator('#island-panel a').count(),5);
     assert.ok(await page.locator('#island-panel').isVisible());
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#island-panel').isVisible(),false);
+    await page.locator('#island-panel').waitFor({state:'hidden'});
     assert.equal(await page.locator('#island-toggle').getAttribute('aria-expanded'),'false');
     assert.equal(await page.locator('#location-title').textContent(),'Адрес магазина');
     assert.ok(await page.locator('[data-ru]').evaluateAll(els=>els.every(el=>el.textContent===el.dataset.ru)));
@@ -293,6 +284,41 @@ async function verifyShowcase(browser,base,fail=false){
     console.log('PASS showcase '+(fail?'network failure':'live catalog fixture'));
   }finally{await context.close();}
 }
+async function verifyFluid(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
+ try{
+  await mockCatalog(context);
+  await context.addInitScript(()=>{
+    window.__introObserved=false;
+    const watch=new MutationObserver(()=>{const e=document.getElementById('brand-intro');if(e&&!e.hidden&&e.classList.contains('is-playing'))window.__introObserved=true;});
+    watch.observe(document,{subtree:true,attributes:true,childList:true});
+  });
+  const page=await context.newPage();
+  await page.goto(base+'/links/');
+  await page.waitForFunction(()=>window.__introObserved);
+  await page.locator('#brand-intro').waitFor({state:'hidden'});
+  await page.reload();
+  await page.waitForFunction(()=>window.__introObserved);
+  const toggle=page.locator('#island-toggle');
+  await toggle.click();
+  await page.locator('#island-panel').waitFor({state:'visible'});
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  await toggle.click();
+  assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+  await page.waitForTimeout(200);
+  assert.ok(await page.locator('#island-panel').isVisible());
+  await page.keyboard.press('Escape');
+  await page.locator('#island-panel').waitFor({state:'hidden'});
+  await page.locator('#brand-intro').waitFor({state:'hidden'});
+  assert.equal(await page.locator('canvas').count(),0);
+  const before=await page.locator('.ambient-part.rotor').evaluate(el=>el.style.transform);
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator('.ambient-part.rotor').evaluate(el=>el.style.transform),before,'No idle background mutation');
+  console.log('PASS fluid intro repeat, island rapid reversal, idle background');
+ }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -311,6 +337,7 @@ async function verifyShowcase(browser,base,fail=false){
         await verifyAnalytics(browser,base);
         await verifyShowcase(browser,base);
         await verifyShowcase(browser,base,true);
+        await verifyFluid(browser,base);
       }finally{await browser.close();}
     }
   }finally{server.close();}
