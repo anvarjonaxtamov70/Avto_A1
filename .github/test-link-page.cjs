@@ -206,10 +206,18 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     assert.equal(await page.locator('.nav-contact').getAttribute('aria-label'),'Позвонить');
     for(const href of links) assert.ok(await page.locator('a').evaluateAll((els,url)=>els.some(el=>el.getAttribute('href')===url),href));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+    // The larger dark hero intentionally changes the previous compact V12 layout.
+    // Keep one primary action on the first screen and verify both shops are reachable.
+    const primary=page.locator('.signature-hero-cta');
+    const heroAction=await primary.boundingBox();
+    assert.ok(heroAction&&heroAction.width>=140&&heroAction.height>=44&&heroAction.y>=0&&heroAction.y+heroAction.height<=height,'Russian hero CTA fits first screen');
+    assert.equal(await primary.getAttribute('href'),'#shops');
     for(const b of await page.locator('.shop-button').all()){
+      await b.scrollIntoViewIfNeeded();
       const r=await b.boundingBox();
-      assert.ok(r&&r.width>=200&&r.height>=56&&r.y+r.height<=height,'Russian CTA must fit first screen');
+      assert.ok(r&&r.width>=200&&r.height>=56,'Russian shop CTA stays reachable');
     }
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     await page.reload();
     await theme.waitFor({state:'visible'});
     assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
@@ -390,6 +398,39 @@ async function verifyCinematic(browser,base){
   console.log('PASS cinematic mocked lifecycle, no-source fallback, one-owner, pause, reduced motion, rejected playback');
  }finally{await context.close();}
 }
+async function verifyScenes(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
+ try{
+  await mockCatalog(context);
+  const page=await context.newPage();
+  await context.addInitScript(()=>localStorage.setItem('avtoa1.links.theme','dark'));
+  await page.goto(base+'/links/');
+  await page.locator('.signature-hero-cta').waitFor({state:'visible'});
+  const scenes=page.locator('main>[data-scene]');
+  assert.equal(await scenes.count(),5);
+  const snap=()=>scenes.evaluateAll(els=>els.map(el=>{
+    const s=getComputedStyle(el),r=el.getBoundingClientRect();
+    return {key:el.dataset.scene,bg:s.backgroundColor,image:s.backgroundImage,position:s.position,width:r.width,left:r.left,style:el.getAttribute('style')};
+  }));
+  const before=await snap();
+  assert.deepEqual(before.map(s=>s.key),['hero','shops','catalog','contact','visit']);
+  assert.deepEqual(before.slice(1).map(s=>s.bg),['rgb(242, 242, 242)','rgb(20, 23, 27)','rgb(34, 38, 43)','rgb(11, 12, 14)']);
+  assert.ok(before.every(s=>s.position==='relative'&&Math.abs(s.width-390)<1&&Math.abs(s.left)<1),'Full-bleed scene boundaries');
+  assert.equal(await page.locator('#shops h2').evaluate(el=>getComputedStyle(el).color),'rgb(21, 23, 26)');
+  for(const progress of [.01,.06,.3,.68,1,.3,0]){
+    await page.evaluate(p=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*p,behavior:'instant'}),progress);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert.deepEqual(await snap(),before,'Scene appearance does not mutate on scroll');
+  }
+  await page.locator('.signature-hero-cta').click();
+  await page.waitForFunction(()=>location.hash==='#shops');
+  assert.equal(await page.locator('.shop-card.retail').getAttribute('href'),'https://t.me/AvtoA1_bot');
+  await page.locator('#theme-toggle').click();
+  assert.equal(await page.locator('.signature-hero-cta').isVisible(),false);
+  assert.ok(await page.locator('main.shell').evaluate(el=>el.getBoundingClientRect().width<innerWidth));
+  console.log('PASS Signature scene sequence, native scroll, primary navigation and light fallback');
+ }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -410,6 +451,7 @@ async function verifyCinematic(browser,base){
         await verifyShowcase(browser,base,true);
         await verifyFluid(browser,base);
         await verifyCinematic(browser,base);
+        await verifyScenes(browser,base);
       }finally{await browser.close();}
     }
   }finally{server.close();}
