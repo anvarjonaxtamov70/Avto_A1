@@ -12,6 +12,7 @@
     for(const name of ['pointerleave','pointercancel','pointerup','lostpointercapture'])el.addEventListener(name,()=>reset(el),{passive:true});
   }
   window.addEventListener('blur',()=>controls.forEach(reset));
+  window.addEventListener('pagehide',()=>controls.forEach(reset));
   window.addEventListener('pointerup',()=>controls.forEach(reset),{passive:true});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)controls.forEach(reset);});
   const onReduce=()=>{if(reduce.matches)controls.forEach(reset);};
