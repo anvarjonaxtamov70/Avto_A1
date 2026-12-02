@@ -8,6 +8,8 @@
   if(island&&toggle&&panel){
     let closeTimer=0;
     let revision=0;
+    const search=document.getElementById('showcase-query');
+    const touch=matchMedia('(hover: none) and (pointer: coarse)');
     const isOpen=()=>toggle.getAttribute('aria-expanded')==='true';
     const settled='translate3d(-50%,0,0) scale(1)';
     const collapsed='translate3d(-50%,7px,0) scale(.98)';
@@ -29,14 +31,19 @@
         panel.hidden=!open;
         return;
       }
-      panel.animate([previous,{opacity:open?1:0,transform:open?settled:collapsed}],{
+      const animation=panel.animate([previous,{opacity:open?1:0,transform:open?settled:collapsed}],{
         duration:open?200:140,easing:'cubic-bezier(.2,.8,.2,1)',fill:open?'none':'forwards'
       });
-      if(!open)closeTimer=setTimeout(()=>{
-        if(token!==revision)return;
-        panel.hidden=true;
-        panel.getAnimations?.().forEach(a=>a.cancel());
-      },145);
+      if(!open){
+        const finish=()=>{
+          if(token!==revision)return;
+          clearTimeout(closeTimer);panel.hidden=true;
+          animation.cancel();
+        };
+        animation.onfinish=finish;
+        // Timer is only a fallback for suspended or older browser animations.
+        closeTimer=setTimeout(finish,220);
+      }
     }
     toggle.addEventListener('click',()=>setOpen(!isOpen()));
     island.addEventListener('click',event=>{
@@ -46,6 +53,27 @@
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape'&&isOpen()){event.preventDefault();setOpen(false,true);}
     });
+    // The keyboard and the fixed bottom bar must never compete for space.
+    // No visualViewport polling or scroll listeners; desktop stays unchanged.
+    function syncEditing(){
+      const editing=touch.matches&&document.activeElement===search;
+      if(editing&&isOpen())setOpen(false);
+      island.classList.toggle('is-editing',editing);
+      island.inert=editing;
+    }
+    document.addEventListener('focusin',syncEditing);
+    document.addEventListener('focusout',()=>queueMicrotask(syncEditing));
+    if(touch.addEventListener)touch.addEventListener('change',syncEditing);
+    else touch.addListener?.(syncEditing);
+    window.addEventListener('pagehide',()=>{
+      if(isOpen())setOpen(false);
+      clearTimeout(closeTimer);revision++;
+      panel.getAnimations?.().forEach(a=>a.cancel());
+      panel.hidden=true;panel.inert=true;
+      toggle.setAttribute('aria-expanded','false');
+      island.classList.remove('is-open','is-editing');island.inert=false;
+    });
+    window.addEventListener('pageshow',syncEditing);
     const onReduce=()=>{
       if(!reduce.matches)return;
       clearTimeout(closeTimer);revision++;

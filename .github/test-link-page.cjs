@@ -580,6 +580,19 @@ async function verifyCompactNavigation(browser,base){
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
   await page.locator('.island-catalog').click();
   await page.waitForFunction(()=>location.hash==='#showcase');
+  await page.locator('.showcase-card').first().waitFor({state:'visible'});
+  const island=page.locator('#quick-island'),search=page.locator('#showcase-query');
+  const geometry=await page.evaluate(()=>({section:document.getElementById('showcase').getBoundingClientRect().top,header:document.querySelector('.header').getBoundingClientRect().bottom}));
+  assert.ok(geometry.section>=geometry.header-2&&geometry.section<=geometry.header+24,'Catalog anchor fits sticky header without double offset');
+  // Touch context may report a fine pointer on some desktop browser builds.
+  if(await page.evaluate(()=>matchMedia('(hover: none) and (pointer: coarse)').matches)){
+    await search.focus();
+    await page.waitForFunction(()=>document.getElementById('quick-island').inert);
+    await island.waitFor({state:'hidden'});
+    await search.evaluate(el=>el.blur());
+    await island.waitFor({state:'visible'});
+    assert.equal(await island.evaluate(el=>el.inert),false);
+  }
   await page.setViewportSize({width:844,height:390});
   await toggle.click();
   const rect=await panel.boundingBox();
