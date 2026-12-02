@@ -103,8 +103,13 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.ok(!(await page.locator('body').innerText()).includes('39.608561'));
     assert.equal(await page.locator('.contact-icon .app-glyph').count(),3);
     assert.equal(await page.locator('.map-mark .app-glyph').count(),2);
-    assert.equal(await page.locator('.ambient-part').count(),3);
-    assert.equal(await page.locator('.hero-rotor').count(),1);
+    assert.equal(await page.locator('.ambient-scene,.ambient-part,.hero-rotor').count(),0);
+    assert.equal(await page.locator('.section-scene').count(),3);
+    assert.equal(await page.locator('.hero-spark use').getAttribute('href'),'#part-spark-plug');
+    assert.deepEqual(await page.locator('.section-part use').evaluateAll(els=>els.map(el=>el.getAttribute('href'))),['#part-rotor','#part-piston','#part-bearing']);
+    assert.ok(await page.locator('.section-scene').evaluateAll(els=>els.every(el=>getComputedStyle(el).position==='absolute'&&getComputedStyle(el).pointerEvents==='none')));
+    assert.ok(await page.locator('.section-part,.hero-spark').evaluateAll(els=>els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).filter==='none')));
+
     for(const base of await page.locator('.depth-base').all()) assert.equal(await base.evaluate(el=>getComputedStyle(el).backgroundColor),'rgba(0, 0, 0, 0)','No solid button pedestal');
     assert.equal(await page.locator('.depth-control > .depth-face').count(),7);
     assert.equal(await page.locator('.depth-control > .depth-base').count(),7);
@@ -112,7 +117,6 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     const symbolRefs=await page.locator('svg use').evaluateAll(els=>els.every(el=>!!document.querySelector(el.getAttribute('href'))));
     assert.ok(symbolRefs,'All vector icons must resolve locally');
     if(javaScriptEnabled && reducedMotion==='no-preference'){
-      await page.waitForFunction(()=>document.querySelector('.shop-card').classList.contains('in-view'));
       assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
       const face=page.locator('.shop-button .depth-face').first();
       const hit=page.locator('.shop-button').first();
@@ -127,27 +131,24 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       assert.ok(await hit.evaluate(el=>el.classList.contains('is-tilting')&&el.style.getPropertyValue('--ry')!==''));
       await hit.dispatchEvent('pointerleave',{pointerId:1,pointerType:'mouse',isPrimary:true});
       assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-tilting'))));
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.rotor').style.opacity)>.4);
-      const before=await page.locator('.ambient-part.rotor').evaluate(el=>el.style.transform);
-      await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.bearing').style.opacity)>.4);
-      assert.ok(await page.locator('.ambient-part.rotor').evaluate(el=>Number(el.style.opacity)<.01));
-      await page.evaluate(()=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*.48,behavior:'instant'}));
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.piston').style.opacity)>.45);
-      await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.rotor').style.opacity)>.4);
-      assert.equal(await page.locator('.ambient-part.rotor').evaluate(el=>el.style.transform),before);
-      await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
-      await page.waitForFunction(()=>Number(document.querySelector('.ambient-part.bearing').style.opacity)>.4);
-      const offscreen=await page.locator('.shop-card').first().evaluate(el=>{const r=el.getBoundingClientRect();return r.bottom<=0||r.top>=innerHeight;});
-      if(offscreen){
-        await page.waitForFunction(()=>!document.querySelector('.shop-card').classList.contains('in-view'));
-        assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
+      // Static section backgrounds must move with their own section, never mutate
+      // opacity or transforms during slow scroll, rapid fling or reversal.
+      const snap=()=>page.locator('.section-part,.hero-spark').evaluateAll(els=>els.map(el=>({style:el.getAttribute('style'),opacity:getComputedStyle(el).opacity,transform:getComputedStyle(el).transform})));
+      const before=await snap();
+      const top=await page.locator('#shops .section-scene').evaluate(el=>el.getBoundingClientRect().top);
+      await page.evaluate(()=>window.scrollTo({top:30,behavior:'instant'}));
+      const nextTop=await page.locator('#shops .section-scene').evaluate(el=>el.getBoundingClientRect().top);
+      assert.ok(Math.abs(top-nextTop-30)<2,'Background follows document scroll');
+      for(const progress of [.02,.08,.03,.5,1,.75,0]){
+        await page.evaluate(p=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*p,behavior:'instant'}),progress);
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        assert.deepEqual(await snap(),before,'No scroll-dependent visual mutation');
       }
+      assert.equal(await page.locator('.location-card').evaluate(el=>getComputedStyle(el).opacity),'1');
     } else {
       assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).animationName),'none');
       assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('motion-on')),false);
-      assert.equal(await page.locator('.ambient-part.piston').evaluate(el=>el.style.opacity),'');
+      assert.equal(await page.locator('.section-part').first().evaluate(el=>el.style.opacity),'');
     }
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1);
     assert.equal(overflow,false,'horizontal overflow at '+width);
@@ -313,9 +314,9 @@ async function verifyFluid(browser,base){
   await page.locator('#island-panel').waitFor({state:'hidden'});
   await page.locator('#brand-intro').waitFor({state:'hidden'});
   assert.equal(await page.locator('canvas').count(),0);
-  const before=await page.locator('.ambient-part.rotor').evaluate(el=>el.style.transform);
+  const before=await page.locator('#shops .section-part').evaluate(el=>el.style.transform);
   await page.waitForTimeout(250);
-  assert.equal(await page.locator('.ambient-part.rotor').evaluate(el=>el.style.transform),before,'No idle background mutation');
+  assert.equal(await page.locator('#shops .section-part').evaluate(el=>el.style.transform),before,'No idle background mutation');
   console.log('PASS fluid intro repeat, island rapid reversal, idle background');
  }finally{await context.close();}
 }
