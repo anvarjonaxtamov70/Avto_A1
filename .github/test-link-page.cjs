@@ -57,6 +57,8 @@ const assets = {
 for(const [url,[file,mime]] of Object.entries({...assets})){
   if(url.startsWith('/links/'))assets[url.slice('/links'.length)]=['deploy/avtoa1-web/dist/'+file.slice('links/'.length),mime];
 }
+assets['/robots.txt']=['deploy/avtoa1-web/dist/robots.txt','text/plain; charset=utf-8'];
+assets['/sitemap.xml']=['deploy/avtoa1-web/dist/sitemap.xml','application/xml; charset=utf-8'];
 assets['/icons/icon-512.png']=['deploy/avtoa1-web/dist/icons/icon-512.png','image/png'];
 const server = createServer((req,res) => {
   const file = assets[req.url.split('?')[0]];
@@ -90,11 +92,11 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     if(!javaScriptEnabled||reducedMotion==='reduce')assert.equal(await page.locator('#brand-intro').isVisible(),false);
     assert.equal(await page.locator('.island-bar').evaluate(el=>getComputedStyle(el).backdropFilter||getComputedStyle(el).webkitBackdropFilter),'none');
     assert.equal(await page.locator('#analytics-preferences').isVisible(),false);
-    assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://anvarjonaxtamov70.github.io/Avto_A1/links/');
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://avtoa1.uz/');
     const business=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
     assert.equal(business['@type'],'AutoPartsStore');
     assert.equal(business.telephone,'+998882893030');
-    assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'),'https://anvarjonaxtamov70.github.io/Avto_A1/icons/icon-512.png');
+    assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'),'https://avtoa1.uz/icons/icon-512.png');
     assert.equal(await page.locator('.preferences').isVisible(),javaScriptEnabled);
     assert.equal(await page.locator('html').getAttribute('lang'),'uz');
     assert.ok(await page.locator('h1').isVisible());
@@ -665,6 +667,18 @@ async function verifyDeployedRoot(browser,base){
   await page.locator('.island-catalog').click();
   await page.locator('.showcase-card').first().waitFor({state:'visible'});
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
+  assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://avtoa1.uz/');
+  assert.equal(await page.locator('meta[property="og:url"]').getAttribute('content'),'https://avtoa1.uz/');
+  const business=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+  assert.equal(business.url,'https://avtoa1.uz/');
+  assert.equal(business.image,'https://avtoa1.uz/icons/icon-512.png');
+  const robots=await context.request.get(base+'/robots.txt');
+  assert.equal(robots.status(),200);
+  assert.ok((await robots.text()).includes('Sitemap: https://avtoa1.uz/sitemap.xml'));
+  const sitemap=await context.request.get(base+'/sitemap.xml');
+  assert.equal(sitemap.status(),200);
+  assert.ok((await sitemap.text()).includes('<loc>https://avtoa1.uz/</loc>'));
+  assert.equal((await context.request.get(base+'/icons/icon-512.png')).status(),200);
   assert.equal((await context.request.get(base+'/worker.js')).status(),404);
   console.log('PASS built Cloudflare root assets, locale and catalog');
  }finally{await context.close();}
