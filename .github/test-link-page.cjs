@@ -435,15 +435,22 @@ async function verifyShopCards(browser,base){
   const page=await context.newPage();
   await page.goto(base+'/links/');
   const card=page.locator('.shop-card.retail');
-  await card.scrollIntoViewIfNeeded();
-  await page.locator('.header').hover();
+  await page.locator('#brand-intro').waitFor({state:'hidden'});
+  // Move the real pointer without Playwright locator.hover() auto-scrolling.
+  // Center the entire card first, then measure after the scroll has settled.
+  await page.mouse.move(5,5);
+  await card.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const before=await card.boundingBox();
   const otherBefore=await page.locator('.shop-card.wholesale').boundingBox();
+  assert.ok(before&&before.y>=0&&before.y+before.height<=1000,'Card fully visible before hover');
+  const scrollBefore=await page.evaluate(()=>({x:scrollX,y:scrollY}));
   const artwork=card.locator('.shop-visual svg');
   const initial=await artwork.evaluate(el=>getComputedStyle(el).transform);
-  await card.hover();
+  await page.mouse.move(before.x+before.width/2,before.y+before.height/2);
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.retail .shop-action')).backgroundColor==='rgb(255, 255, 255)');
   await page.waitForFunction(initial=>getComputedStyle(document.querySelector('.retail .shop-visual svg')).transform!==initial,initial);
+  assert.deepEqual(await page.evaluate(()=>({x:scrollX,y:scrollY})),scrollBefore,'Hover does not move document scroll');
   assert.deepEqual(await card.boundingBox(),before,'Hover preserves card geometry');
   assert.deepEqual(await page.locator('.shop-card.wholesale').boundingBox(),otherBefore,'Hover preserves neighbouring geometry');
   await page.locator('.header').hover();
