@@ -5,10 +5,41 @@ const { createServer } = require('node:http');
 const { join } = require('node:path');
 const { chromium, webkit } = require('playwright');
 
+const showcaseCore=require('../links/showcase.js');
+const fixture=[
+ {id:1,name:'Test filtr',code:'A-123',stock:4,price:120000,badge:'new',img:'https://i.ibb.co/test/photo.jpg'},
+ {id:2,name:'Test disk',stock:0,price:80000,badge:'hot',oldPrice:100000},
+ {id:3,name:'SECRET DRAFT',is_draft:true,price:1,stock:9},
+ {id:4,name:'Test bearing',price:10000,stock:1,flashUntil:1},
+ {id:5,name:'Test sizes',product_type:'razmerli',sizes:{a:{stock:0},b:{stock:2}},price:15000},
+ {id:6,name:'Test unknown',img:'javascript:alert(1)'},
+ ...Array.from({length:5},(_,i)=>({id:20+i,name:'Test part '+i,price:5000,stock:1}))
+];
+const projection=showcaseCore.project(fixture,100);
+assert.equal(projection.length,10);
+assert.ok(!projection.some(p=>p.id===3));
+assert.equal(projection.find(p=>p.id===4).price,null);
+assert.equal(projection.find(p=>p.id===5).available,true);
+assert.equal(projection.find(p=>p.id===6).image,'');
+assert.equal(projection.find(p=>p.id===6).available,null);
+assert.equal(showcaseCore.select(projection,'new','a-123').length,1);
+assert.equal(showcaseCore.select(projection,'promo','disk').length,1);
+assert.equal(showcaseCore.photo('https://evil.example/test.jpg'),'');
+async function mockCatalog(context,fail=false){
+ await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
+   assert.equal(route.request().url(),showcaseCore.ENDPOINT);
+   return route.fulfill({status:fail?503:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(fail?{}:fixture)});
+ });
+ await context.route('https://i.ibb.co/**',route=>route.abort());
+}
+
 const root = join(__dirname, '..');
 const assets = {
   '/links/': ['links/index.html','text/html; charset=utf-8'],
   '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
+  '/links/showcase.js': ['links/showcase.js','text/javascript; charset=utf-8'],
+  '/links/experience.js': ['links/experience.js','text/javascript; charset=utf-8'],
+  '/links/analytics.js': ['links/analytics.js','text/javascript; charset=utf-8'],
   '/links/motion.js': ['links/motion.js','text/javascript; charset=utf-8'],
   '/icons/icon-192.png': ['icons/icon-192.png','image/png']
 };
@@ -30,12 +61,33 @@ const links = [
 async function verify(browser, base, width, height, reducedMotion, javaScriptEnabled) {
   const context = await browser.newContext({viewport:{width,height},reducedMotion,javaScriptEnabled});
   try {
+    await mockCatalog(context);
     const page = await context.newPage();
     const errors=[];
     page.on('pageerror', error=>errors.push(error.message));
     await page.goto(base+'/links/');
     for (const href of links) assert.ok(await page.locator('a').evaluateAll((els, url)=>els.some(el=>el.getAttribute('href')===url),href),href);
     assert.equal(await page.locator('h1').count(),1);
+    assert.equal(await page.locator('#quick-island').isVisible(),javaScriptEnabled);
+    assert.ok(!/gazel|газел/i.test(await page.locator('h1').textContent()));
+    assert.equal(await page.locator('.ambient-3d').count(),1);
+    if(javaScriptEnabled&&reducedMotion==='no-preference'){
+      await page.waitForFunction(()=>document.querySelector('.ambient-scene').classList.contains('mesh-ready'));
+      const painted=await page.locator('.ambient-3d').evaluate(el=>{
+        const data=el.getContext('2d').getImageData(0,0,el.width,el.height).data;
+        for(let i=3;i<data.length;i+=4)if(data[i]>0)return true;
+        return false;
+      });
+      assert.ok(painted,'3D canvas must contain rendered geometry');
+    }else{
+      assert.equal(await page.locator('.ambient-3d').isVisible(),false);
+    }
+    assert.equal(await page.locator('#analytics-preferences').isVisible(),false);
+    assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://anvarjonaxtamov70.github.io/Avto_A1/links/');
+    const business=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+    assert.equal(business['@type'],'AutoPartsStore');
+    assert.equal(business.telephone,'+998882893030');
+    assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'),'https://anvarjonaxtamov70.github.io/Avto_A1/icons/icon-512.png');
     assert.equal(await page.locator('.preferences').isVisible(),javaScriptEnabled);
     assert.equal(await page.locator('html').getAttribute('lang'),'uz');
     assert.ok(await page.locator('h1').isVisible());
@@ -50,7 +102,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       assert.ok(b.top>=0 && b.bottom<=height,'Primary CTA below first screen at '+width);
     }
     if(width<=720) assert.ok(buttons[1].top>=buttons[0].bottom,'Mobile cards must be stacked');
-    assert.ok((await page.locator('h1').textContent()).includes('Gazel ehtiyot'));
+    assert.ok((await page.locator('h1').textContent()).includes('Avto ehtiyot'));
     for (const el of await page.locator('.contact-row,.map-button').all()) {
       const r=await el.boundingBox();
       assert.ok(r && r.height>=44,'Secondary touch target too small');
@@ -122,6 +174,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
 async function verifyPreferences(browser,base,width,height,reducedMotion){
   const context=await browser.newContext({viewport:{width,height},reducedMotion});
   try{
+    await mockCatalog(context);
     const page=await context.newPage();
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
@@ -141,6 +194,13 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     assert.equal(await page.locator('html').getAttribute('lang'),'ru');
     assert.equal(await language.textContent(),'UZ');
     assert.equal(await page.locator('#shop-title').textContent(),'Интернет-магазины');
+    await page.locator('#island-toggle').click();
+    assert.equal(await page.locator('#island-toggle').getAttribute('aria-expanded'),'true');
+    assert.equal(await page.locator('#island-panel a').count(),5);
+    assert.ok(await page.locator('#island-panel').isVisible());
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#island-panel').isVisible(),false);
+    assert.equal(await page.locator('#island-toggle').getAttribute('aria-expanded'),'false');
     assert.equal(await page.locator('#location-title').textContent(),'Адрес магазина');
     assert.ok(await page.locator('[data-ru]').evaluateAll(els=>els.every(el=>el.textContent===el.dataset.ru)));
     assert.equal(await page.locator('.nav-contact').getAttribute('aria-label'),'Позвонить');
@@ -164,11 +224,83 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     console.log('PASS preferences '+width+'x'+height+' '+reducedMotion);
   }finally{await context.close();}
 }
+async function verifyAnalytics(browser,base){
+  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  try{
+    await mockCatalog(context);
+    const page=await context.newPage();
+    let loads=0;
+    await page.route(base+'/links/',async route=>{
+      const html=readFileSync(join(root,'links/index.html'),'utf8').replace('name="avtoa1-analytics-id" content=""','name="avtoa1-analytics-id" content="G-TEST123456"');
+      await route.fulfill({contentType:'text/html',body:html});
+    });
+    await page.route('https://www.googletagmanager.com/**',route=>{loads++;return route.fulfill({contentType:'text/javascript',body:''});});
+    await page.goto(base+'/links/');
+    const toggle=page.locator('#analytics-toggle');
+    await toggle.waitFor({state:'visible'});
+    assert.equal(loads,0);
+    assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
+    await toggle.click();
+    await page.waitForFunction(()=>window.dataLayer?.some(a=>a[0]==='event'&&a[1]==='page_view'));
+    const click=async selector=>page.locator(selector).first().evaluate(el=>{
+      el.addEventListener('click',e=>e.preventDefault(),{once:true});
+      el.click();
+    });
+    await click('.shop-card.retail');
+    await click('.shop-card.wholesale');
+    assert.deepEqual(await page.evaluate(()=>window.dataLayer.filter(a=>a[1]==='avtoa1_outbound').map(a=>a[2].destination)),['retail_bot','wholesale_bot']);
+    await toggle.click();
+    await click('.shop-card.retail');
+    assert.equal(await page.evaluate(()=>window.dataLayer.filter(a=>a[1]==='avtoa1_outbound').length),2);
+    assert.equal(await page.evaluate(()=>window['ga-disable-G-TEST123456']),true);
+    await page.reload();
+    await toggle.waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>typeof window.gtag),'undefined');
+    assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+    console.log('PASS analytics consent and outbound event contract');
+  }finally{await context.close();}
+}
+async function verifyShowcase(browser,base,fail=false){
+  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  try{
+    await mockCatalog(context,fail);
+    const page=await context.newPage();
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(base+'/links/');
+    await page.locator('#showcase').scrollIntoViewIfNeeded();
+    if(fail){
+      await page.waitForFunction(()=>document.getElementById('showcase-status').textContent.includes('yuklanmadi'));
+      assert.equal(await page.locator('.showcase-card').count(),0);
+    }else{
+      await page.locator('.showcase-card').first().waitFor({state:'visible'});
+      assert.equal(await page.locator('.showcase-card').count(),6);
+      await page.locator('#showcase-more').click();
+      assert.equal(await page.locator('.showcase-card').count(),10);
+      assert.equal(await page.getByText('SECRET DRAFT').count(),0);
+      await page.locator('[data-filter="new"]').click();
+      assert.equal(await page.locator('.showcase-card').count(),1);
+      assert.equal(await page.locator('.showcase-card').first().getAttribute('href'),'https://t.me/AvtoA1_bot');
+      await page.locator('[data-filter="all"]').click();
+      await page.locator('#showcase-query').fill('A-123');
+      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1);
+      assert.ok((await page.locator('.showcase-card').textContent()).includes('Test filtr'));
+      await page.locator('#showcase-query').fill('missing');
+      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===0);
+      assert.ok((await page.locator('#showcase-status').textContent()).includes('topilmadi'));
+    }
+    assert.ok(await page.locator('.showcase-all').isVisible());
+    assert.deepEqual(errors,[]);
+    console.log('PASS showcase '+(fail?'network failure':'live catalog fixture'));
+  }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
   try {
-    for(const engine of [chromium,webkit]){
+    const selected=process.env.AVTOA1_BROWSER;
+    if(selected&&!['chromium','webkit'].includes(selected))throw new Error('Unknown browser: '+selected);
+    const engines=selected?[selected==='chromium'?chromium:webkit]:[chromium,webkit];
+    for(const engine of engines){
       const browser=await engine.launch();
       try{
         for(const [w,h] of [[320,700],[390,844],[768,1024],[1440,900]]) await verify(browser,base,w,h,'no-preference',true);
@@ -176,6 +308,9 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
         await verify(browser,base,390,844,'no-preference',false);
         for(const [w,h] of [[320,700],[390,844],[1440,900]]) await verifyPreferences(browser,base,w,h,'no-preference');
         await verifyPreferences(browser,base,390,844,'reduce');
+        await verifyAnalytics(browser,base);
+        await verifyShowcase(browser,base);
+        await verifyShowcase(browser,base,true);
       }finally{await browser.close();}
     }
   }finally{server.close();}
