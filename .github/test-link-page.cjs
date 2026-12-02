@@ -5,10 +5,39 @@ const { createServer } = require('node:http');
 const { join } = require('node:path');
 const { chromium, webkit } = require('playwright');
 
+const showcaseCore=require('../links/showcase.js');
+const fixture=[
+ {id:1,name:'Test filtr',code:'A-123',stock:4,price:120000,badge:'new',img:'https://i.ibb.co/test/photo.jpg'},
+ {id:2,name:'Test disk',stock:0,price:80000,badge:'hot',oldPrice:100000},
+ {id:3,name:'SECRET DRAFT',is_draft:true,price:1,stock:9},
+ {id:4,name:'Test bearing',price:10000,stock:1,flashUntil:1},
+ {id:5,name:'Test sizes',product_type:'razmerli',sizes:{a:{stock:0},b:{stock:2}},price:15000},
+ {id:6,name:'Test unknown',img:'javascript:alert(1)'},
+ ...Array.from({length:5},(_,i)=>({id:20+i,name:'Test part '+i,price:5000,stock:1}))
+];
+const projection=showcaseCore.project(fixture,100);
+assert.equal(projection.length,10);
+assert.ok(!projection.some(p=>p.id===3));
+assert.equal(projection.find(p=>p.id===4).price,null);
+assert.equal(projection.find(p=>p.id===5).available,true);
+assert.equal(projection.find(p=>p.id===6).image,'');
+assert.equal(projection.find(p=>p.id===6).available,null);
+assert.equal(showcaseCore.select(projection,'new','a-123').length,1);
+assert.equal(showcaseCore.select(projection,'promo','disk').length,1);
+assert.equal(showcaseCore.photo('https://evil.example/test.jpg'),'');
+async function mockCatalog(context,fail=false){
+ await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
+   assert.equal(route.request().url(),showcaseCore.ENDPOINT);
+   return route.fulfill({status:fail?503:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(fail?{}:fixture)});
+ });
+ await context.route('https://i.ibb.co/**',route=>route.abort());
+}
+
 const root = join(__dirname, '..');
 const assets = {
   '/links/': ['links/index.html','text/html; charset=utf-8'],
   '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
+  '/links/showcase.js': ['links/showcase.js','text/javascript; charset=utf-8'],
   '/links/experience.js': ['links/experience.js','text/javascript; charset=utf-8'],
   '/links/analytics.js': ['links/analytics.js','text/javascript; charset=utf-8'],
   '/links/motion.js': ['links/motion.js','text/javascript; charset=utf-8'],
@@ -32,6 +61,7 @@ const links = [
 async function verify(browser, base, width, height, reducedMotion, javaScriptEnabled) {
   const context = await browser.newContext({viewport:{width,height},reducedMotion,javaScriptEnabled});
   try {
+    await mockCatalog(context);
     const page = await context.newPage();
     const errors=[];
     page.on('pageerror', error=>errors.push(error.message));
@@ -144,6 +174,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
 async function verifyPreferences(browser,base,width,height,reducedMotion){
   const context=await browser.newContext({viewport:{width,height},reducedMotion});
   try{
+    await mockCatalog(context);
     const page=await context.newPage();
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
@@ -196,6 +227,7 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
 async function verifyAnalytics(browser,base){
   const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
   try{
+    await mockCatalog(context);
     const page=await context.newPage();
     let loads=0;
     await page.route(base+'/links/',async route=>{
@@ -228,6 +260,39 @@ async function verifyAnalytics(browser,base){
     console.log('PASS analytics consent and outbound event contract');
   }finally{await context.close();}
 }
+async function verifyShowcase(browser,base,fail=false){
+  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  try{
+    await mockCatalog(context,fail);
+    const page=await context.newPage();
+    const errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(base+'/links/');
+    await page.locator('#showcase').scrollIntoViewIfNeeded();
+    if(fail){
+      await page.waitForFunction(()=>document.getElementById('showcase-status').textContent.includes('yuklanmadi'));
+      assert.equal(await page.locator('.showcase-card').count(),0);
+    }else{
+      await page.locator('.showcase-card').first().waitFor({state:'visible'});
+      assert.equal(await page.locator('.showcase-card').count(),6);
+      await page.locator('#showcase-more').click();
+      assert.equal(await page.locator('.showcase-card').count(),10);
+      assert.equal(await page.getByText('SECRET DRAFT').count(),0);
+      await page.locator('[data-filter="new"]').click();
+      assert.equal(await page.locator('.showcase-card').count(),1);
+      assert.equal(await page.locator('.showcase-card').first().getAttribute('href'),'https://t.me/AvtoA1_bot');
+      await page.locator('[data-filter="all"]').click();
+      await page.locator('#showcase-query').fill('A-123');
+      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1);
+      assert.ok((await page.locator('.showcase-card').textContent()).includes('Test filtr'));
+      await page.locator('#showcase-query').fill('missing');
+      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===0);
+      assert.ok((await page.locator('#showcase-status').textContent()).includes('topilmadi'));
+    }
+    assert.ok(await page.locator('.showcase-all').isVisible());
+    assert.deepEqual(errors,[]);
+    console.log('PASS showcase '+(fail?'network failure':'live catalog fixture'));
+  }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -241,6 +306,8 @@ async function verifyAnalytics(browser,base){
         for(const [w,h] of [[320,700],[390,844],[1440,900]]) await verifyPreferences(browser,base,w,h,'no-preference');
         await verifyPreferences(browser,base,390,844,'reduce');
         await verifyAnalytics(browser,base);
+        await verifyShowcase(browser,base);
+        await verifyShowcase(browser,base,true);
       }finally{await browser.close();}
     }
   }finally{server.close();}
