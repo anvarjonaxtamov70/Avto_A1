@@ -297,7 +297,10 @@ async function verifyShowcase(browser,base,fail=false){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
   try {
-    for(const engine of [chromium,webkit]){
+    const selected=process.env.AVTOA1_BROWSER;
+    if(selected&&!['chromium','webkit'].includes(selected))throw new Error('Unknown browser: '+selected);
+    const engines=selected?[selected==='chromium'?chromium:webkit]:[chromium,webkit];
+    for(const engine of engines){
       const browser=await engine.launch();
       try{
         for(const [w,h] of [[320,700],[390,844],[768,1024],[1440,900]]) await verify(browser,base,w,h,'no-preference',true);
