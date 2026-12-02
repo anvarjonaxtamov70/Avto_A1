@@ -1,0 +1,105 @@
+'use strict';
+(() => {
+  const root=document.documentElement;
+  const button=document.getElementById('cinematic-toggle');
+  const slots=Array.from(document.querySelectorAll('video[data-cinematic-src]')).map(video=>({
+    video, host:video.closest('[data-cinematic]'), source:video.dataset.cinematicSrc||'',
+    visible:false, hovered:false, failed:false
+  })).filter(s=>s.host&&/^media\/[a-z0-9][a-z0-9-]{0,79}\.mp4$/.test(s.source));
+  // No approved media means a completely static site, with no media requests.
+  if(!button||!slots.length||typeof IntersectionObserver!=='function')return;
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  const fine=matchMedia('(hover: hover) and (pointer: fine)');
+  const connection=navigator.connection;
+  const pauseKey='avtoa1.links.mediaPaused';
+  let userPaused=false;
+  try{userPaused=localStorage.getItem(pauseKey)==='1';}catch(_){}
+  let active=null,generation=0,hoverTimer=0,hoverIntent=null;
+  function allowed(){
+    return root.dataset.theme==='dark'&&!document.hidden&&!reduce.matches&&!userPaused&&
+      !connection?.saveData&&!['slow-2g','2g'].includes(connection?.effectiveType);
+  }
+  function updateButton(){
+    button.hidden=root.dataset.theme!=='dark'||reduce.matches||!!connection?.saveData||['slow-2g','2g'].includes(connection?.effectiveType)||slots.every(s=>s.failed);
+    const ru=root.lang==='ru';
+    button.textContent=userPaused?(ru?'Включить видео':'Videoni yoqish'):(ru?'Остановить видео':'Videoni to‘xtatish');
+    button.setAttribute('aria-pressed',String(userPaused));
+  }
+  function stop(){
+    generation++;
+    if(active){active.video.pause();active.host.classList.remove('media-playing');active=null;}
+  }
+  function reconcile(){
+    updateButton();
+    const next=allowed()?(slots.find(s=>fine.matches&&s.hovered&&s.visible&&!s.failed)||
+      slots.find(s=>s.host.dataset.cinematic==='hero'&&s.visible&&!s.failed)||null):null;
+    if(next===active)return;
+    stop();
+    if(!next)return;
+    const token=generation;
+    active=next;
+    const v=next.video;
+    v.muted=true;v.defaultMuted=true;v.playsInline=true;
+    if(!v.hasAttribute('src'))v.src=next.source;
+    function reject(){
+      if(token!==generation||active!==next)return;
+      next.failed=true;
+      stop();
+      reconcile();
+    }
+    try{
+      Promise.resolve(v.play()).then(()=>{
+        if(token===generation&&active===next&&allowed()){next.host.classList.add('media-playing');}
+        else if(active!==next)v.pause();
+      },reject);
+    }catch(_){reject();}
+  }
+  function clearHover(){
+    clearTimeout(hoverTimer);hoverIntent=null;
+    for(const slot of slots)slot.hovered=false;
+  }
+  const observer=new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      const slot=slots.find(s=>s.host===entry.target);
+      if(slot){slot.visible=entry.isIntersecting&&entry.intersectionRatio>=.35;if(!slot.visible){slot.hovered=false;if(hoverIntent===slot)clearHover();}}
+    }
+    reconcile();
+  },{threshold:[0,.35,.75]});
+  for(const slot of slots){
+    const v=slot.video;
+    observer.observe(slot.host);
+    v.addEventListener('error',()=>{slot.failed=true;if(active===slot)stop();reconcile();});
+    if(slot.host.dataset.cinematic!=='hover')continue;
+    slot.host.addEventListener('pointerenter',event=>{
+      if(event.pointerType!=='mouse'||!fine.matches||!allowed())return;
+      clearHover();
+      hoverIntent=slot;
+      hoverTimer=setTimeout(()=>{
+        if(hoverIntent!==slot||!allowed())return;
+        slot.hovered=true;
+        reconcile();
+      },160);
+    },{passive:true});
+    slot.host.addEventListener('pointerleave',()=>{
+      if(hoverIntent===slot)clearHover();
+      slot.hovered=false;reconcile();
+    },{passive:true});
+  }
+  button.addEventListener('click',()=>{
+    userPaused=!userPaused;
+    try{localStorage.setItem(pauseKey,userPaused?'1':'0');}catch(_){}
+    if(userPaused)clearHover();
+    reconcile();
+  });
+  function policyChanged(){if(!allowed()||!fine.matches)clearHover();reconcile();}
+  for(const mq of [reduce,fine]){
+    if(mq.addEventListener)mq.addEventListener('change',policyChanged);
+    else if(mq.addListener)mq.addListener(policyChanged);
+  }
+  connection?.addEventListener?.('change',policyChanged);
+  document.addEventListener('visibilitychange',policyChanged);
+  window.addEventListener('pagehide',()=>{clearHover();stop();});
+  window.addEventListener('pageshow',policyChanged);
+  new MutationObserver(policyChanged).observe(root,{attributes:true,attributeFilter:['data-theme','lang']});
+  updateButton();
+})();
