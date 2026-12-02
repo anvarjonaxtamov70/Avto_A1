@@ -1,6 +1,7 @@
 name: Link page browser checks
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
     paths:
       - 'links/**'
       - '.github/test-link-page.cjs'
@@ -8,23 +9,45 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: link-page-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    env:
+      CI: 'true'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Install pinned browser test runner
-        run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.56.1
-      - name: Install Chromium and WebKit
-        run: npx playwright install --with-deps chromium webkit
-      - name: Check links, responsive layouts and motion
+        run: npm install --no-save --no-package-lock --no-audit --no-fund --ignore-scripts playwright@1.56.1
+      - name: Check JavaScript syntax
         run: |
           node --check links/motion.js
           node --check links/analytics.js
           node --check links/experience.js
           node --check links/showcase.js
-          node .github/test-link-page.cjs
+      - name: Check links, responsive layouts and motion in parallel
+        shell: bash
+        run: |
+          AVTOA1_BROWSER=chromium node .github/test-link-page.cjs > /tmp/a1-chromium.log 2>&1 &
+          chromium_pid=$!
+          AVTOA1_BROWSER=webkit node .github/test-link-page.cjs > /tmp/a1-webkit.log 2>&1 &
+          webkit_pid=$!
+          chromium_status=0
+          webkit_status=0
+          wait "$chromium_pid" || chromium_status=$?
+          wait "$webkit_pid" || webkit_status=$?
+          echo '--- Chromium ---'
+          cat /tmp/a1-chromium.log
+          echo '--- WebKit ---'
+          cat /tmp/a1-webkit.log
+          test "$chromium_status" -eq 0 && test "$webkit_status" -eq 0
