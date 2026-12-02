@@ -91,9 +91,13 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       return {height:r.height,width:r.width,top:r.top,bottom:r.bottom};
     }));
     assert.equal(buttons.length,2);
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+    assert.equal(await page.locator('#theme-toggle').count(),0);
+    const action=await page.locator('.signature-hero-cta').boundingBox();
+    assert.ok(action&&action.height>=44&&action.y>=0&&action.y+action.height<=height,'Hero CTA first screen');
     for (const b of buttons) {
       assert.ok(b.height>=56 && b.width>=200,'Primary CTA too small at '+width);
-      assert.ok(b.top>=0 && b.bottom<=height,'Primary CTA below first screen at '+width);
+      assert.ok(b.top>=0,'Primary CTA reachable in document at '+width);
     }
     if(width<=720) assert.ok(buttons[1].top>=buttons[0].bottom,'Mobile cards must be stacked');
     assert.ok((await page.locator('h1').textContent()).includes('Avto ehtiyot'));
@@ -126,20 +130,20 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       // Synthetic primary touch tests the visual press state without following a live external URL.
       await hit.dispatchEvent('pointerdown',{pointerId:7,pointerType:'touch',isPrimary:true,button:0,bubbles:true});
       assert.ok(await hit.evaluate(el=>el.classList.contains('is-pressed')));
-      await page.waitForFunction(()=>new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.shop-button .depth-face')).transform).m42>.5);
+      await page.waitForFunction(()=>{const m=new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.shop-button .depth-face')).transform);return m.a<1;});
       await hit.dispatchEvent('pointercancel',{pointerId:7,pointerType:'touch',isPrimary:true,bubbles:true});
       assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-pressed'))));
       await hit.dispatchEvent('pointermove',{pointerId:1,pointerType:'mouse',isPrimary:true,clientX:20,clientY:20,bubbles:true});
-      assert.ok(await hit.evaluate(el=>el.classList.contains('is-tilting')&&el.style.getPropertyValue('--ry')!==''));
+      assert.ok(await hit.evaluate(el=>!el.classList.contains('is-tilting')&&el.style.getPropertyValue('--ry')===''));
       await hit.dispatchEvent('pointerleave',{pointerId:1,pointerType:'mouse',isPrimary:true});
       assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-tilting'))));
       // Static section backgrounds must move with their own section, never mutate
       // opacity or transforms during slow scroll, rapid fling or reversal.
       const snap=()=>page.locator('.section-part,.hero-spark').evaluateAll(els=>els.map(el=>({style:el.getAttribute('style'),opacity:getComputedStyle(el).opacity,transform:getComputedStyle(el).transform})));
       const before=await snap();
-      const top=await page.locator('#shops .section-scene').evaluate(el=>el.getBoundingClientRect().top);
+      const top=await page.locator('#shops').evaluate(el=>el.getBoundingClientRect().top);
       await page.evaluate(()=>window.scrollTo({top:30,behavior:'instant'}));
-      const nextTop=await page.locator('#shops .section-scene').evaluate(el=>el.getBoundingClientRect().top);
+      const nextTop=await page.locator('#shops').evaluate(el=>el.getBoundingClientRect().top);
       assert.ok(Math.abs(top-nextTop-30)<2,'Background follows document scroll');
       for(const progress of [.02,.08,.03,.5,1,.75,0]){
         await page.evaluate(p=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*p,behavior:'instant'}),progress);
@@ -173,17 +177,12 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.goto(base+'/links/');
-    const theme=page.locator('#theme-toggle');
     const language=page.locator('#lang-toggle');
-    await theme.waitFor({state:'visible'});
-    assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
-    const original=await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage);
-    const lightState=await page.evaluate(()=>[document.body,...document.querySelectorAll('.hero,.shop-card,.shop-button .depth-face,.section-scene,.header')].map(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.backgroundImage,s.display,s.color,s.borderRadius]}));
-    await theme.click();
+    await language.waitFor({state:'visible'});
+    assert.equal(await page.locator('#theme-toggle').count(),0);
     assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
-    assert.equal(await theme.getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#0b0c0e');
-    assert.notEqual(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage),original);
+    await page.evaluate(()=>localStorage.setItem('avtoa1.links.theme','light'));
     assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).colorScheme),'dark');
     assert.equal(await page.locator('body').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(11, 12, 14)');
     assert.equal(await page.locator('.section-scene').first().isVisible(),false);
@@ -219,16 +218,13 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
     }
     await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
     await page.reload();
-    await theme.waitFor({state:'visible'});
-    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+    await language.waitFor({state:'visible'});
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark','Ignore legacy light setting on reload');
     assert.equal(await page.locator('html').getAttribute('lang'),'ru');
-    await theme.click();
     await language.click();
-    assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+    assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
     assert.equal(await page.locator('html').getAttribute('lang'),'uz');
     assert.equal(await page.locator('#shop-title').textContent(),'Onlayn do‘konlar');
-    assert.equal(await page.locator('.shop-button .depth-face').first().evaluate(el=>getComputedStyle(el).backgroundImage),original);
-    assert.deepEqual(await page.evaluate(()=>[document.body,...document.querySelectorAll('.hero,.shop-card,.shop-button .depth-face,.section-scene,.header')].map(el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.backgroundImage,s.display,s.color,s.borderRadius]})),lightState,'Light appearance survives dark round trip');
     assert.deepEqual(errors,[]);
     console.log('PASS preferences '+width+'x'+height+' '+reducedMotion);
   }finally{await context.close();}
@@ -364,8 +360,6 @@ async function verifyCinematic(browser,base){
    HTMLMediaElement.prototype.pause=function(){window.__media.running.delete(this);};
   });
   await page.reload();
-  assert.equal(await page.evaluate(()=>window.__media.requests.length),0,'Light theme must not request cinematic video');
-  await page.locator('#theme-toggle').click();
   await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
   assert.equal(await page.evaluate(()=>window.__media.running.size),1);
   const card=page.locator('.shop-card.retail');
@@ -403,7 +397,7 @@ async function verifyScenes(browser,base){
  try{
   await mockCatalog(context);
   const page=await context.newPage();
-  await context.addInitScript(()=>localStorage.setItem('avtoa1.links.theme','dark'));
+  await context.addInitScript(()=>localStorage.setItem('avtoa1.links.theme','light'));
   await page.goto(base+'/links/');
   await page.locator('.signature-hero-cta').waitFor({state:'visible'});
   const scenes=page.locator('main>[data-scene]');
@@ -425,10 +419,9 @@ async function verifyScenes(browser,base){
   await page.locator('.signature-hero-cta').click();
   await page.waitForFunction(()=>location.hash==='#shops');
   assert.equal(await page.locator('.shop-card.retail').getAttribute('href'),'https://t.me/AvtoA1_bot');
-  await page.locator('#theme-toggle').click();
-  assert.equal(await page.locator('.signature-hero-cta').isVisible(),false);
-  assert.ok(await page.locator('main.shell').evaluate(el=>el.getBoundingClientRect().width<innerWidth));
-  console.log('PASS Signature scene sequence, native scroll, primary navigation and light fallback');
+  assert.equal(await page.locator('#theme-toggle').count(),0);
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  console.log('PASS Signature scene sequence, native scroll, primary navigation and dark-only mode');
  }finally{await context.close();}
 }
 (async()=>{

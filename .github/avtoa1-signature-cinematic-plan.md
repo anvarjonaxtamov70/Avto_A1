@@ -37,3 +37,17 @@ One shared media owner; hero can play only when visible, tab active, consent/pre
 
 ## Current status
 V13 is a foundation, not finished cinematic redesign: original media, new hero composition, hover video controller, categories, assistant and measured device performance remain open. Existing light layout and all endpoints retained. 
+
+
+## User-approved scope update — 2026-12-02
+The public /links landing is permanently dark by default, including before JavaScript and when legacy local storage says light. Remove the theme switch and pointer-driven 3D tilt. Keep UZ/RU, native scroll, the contrasting scene sequence (including silver scene inside the dark experience), existing bot destinations and unrelated Mini App themes. V13–V15 merged; V15 media slots still require approved original video. No changes to auth, database rules, checkout or existing user identities in this design PR.
+
+## Final identity stage — after visual and catalog release
+User requested one customer account across public website and AVTO A1 Telegram Mini App/bot, with Google sign-in first, verified email inside Telegram, then phone OTP via Eskiz later. This is a design requirement, not a claim that these services are configured.
+1. Audit actual Firebase/Worker/Telegram identity models, retail vs wholesale access rules and existing user records first. Choose a canonical immutable account ID based on that audit. Store provider identities in unique, server-controlled mappings; do not key accounts by mutable email or phone.
+2. Website: Google OAuth/OIDC sign-in using approved provider configuration, authorized origin/domain, server verification of token issuer/audience/expiry and stable subject, verified email. Offer public browsing without mandatory signup. No Google passwords collected by AVTO A1.
+3. Telegram: authenticated Telegram session verified by server (signed initData or appropriate bot auth), one-use short-lived linking challenge to the website Google session. User must explicitly confirm both identities. A typed Gmail address alone does not prove ownership; do not automatically merge accounts by matching email. For existing collisions, require reauthentication/controlled resolution. Never trust client-supplied Telegram ID or email_verified.
+4. Later Eskiz: server-held API credentials, E.164 normalization, short-lived OTP, resend cooldown, per-account/phone/IP rate limits, attempt limits, replay protection, explicit verification. No client secret or SMS code in logs. Review provider cost and user consent before activating.
+5. Unified profile: link/unlink safely, protect last sign-in method, revoke sessions, maintain existing orders/history, explicit migration with dry run, backups, unique constraints and rollback. Preserve retail/wholesale entitlements; linking identities never grants admin or wholesale permissions. Scope to AVTO A1, not unrelated projects.
+6. Verify tests for duplicate identity, wrong Telegram signature, expired/replayed challenges, concurrent links, account takeover, wrong OTP, rate limits, authorization, recovery and migration. Staging test accounts before production.
+No provider setup, new paid subscription, fake sign-in UI or production data migration in this phase. Actual identity architecture and free-tier availability must be verified at implementation time.
