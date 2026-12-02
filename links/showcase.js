@@ -96,15 +96,8 @@
     }
     return out;
   }
-  const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[’‘ʻʼ\`']/g,'').replace(/\s+/g,' ').trim();
-  function select(items,filter,query,category='all',inStock=false){
-    const words=normalize(query).split(' ').filter(Boolean);
-    return items.filter(p=>{
-      if((inStock&&p.available!==true)||(category!=='all'&&!p.categories?.includes(category))||(filter!=='all'&&p[filter]!==true))return false;
-      if(!words.length)return true;
-      const haystack=normalize(p.name+' '+p.code+' '+(p.categories||[]).map(x=>MODELS[x]||'').join(' '));
-      return words.every(w=>haystack.includes(w));
-    });
+  function select(items,filter,category='all',inStock=false){
+    return items.filter(p=>(!inStock||p.available===true)&&(category==='all'||p.categories?.includes(category))&&(filter==='all'||p[filter]===true));
   }
   async function boundedJSON(response){
     if(!response.ok)throw Error('catalog unavailable');
@@ -125,14 +118,14 @@
     }finally{reader.releaseLock();}
   }
   function mount(w){
-    const d=w.document,section=d.getElementById('showcase'),grid=d.getElementById('showcase-grid'),status=d.getElementById('showcase-status'),controls=d.getElementById('showcase-controls'),query=d.getElementById('showcase-query'),more=d.getElementById('showcase-more'),models=d.getElementById('showcase-models'),retry=d.getElementById('showcase-retry');
-    if(!section||!grid||!status||!controls||!query||!more||!models||!retry)return;
+    const d=w.document,section=d.getElementById('showcase'),grid=d.getElementById('showcase-grid'),status=d.getElementById('showcase-status'),controls=d.getElementById('showcase-controls'),more=d.getElementById('showcase-more'),models=d.getElementById('showcase-models'),retry=d.getElementById('showcase-retry');
+    if(!section||!grid||!status||!controls||!more||!models||!retry)return;
     const dialog=d.getElementById('showcase-detail'),detailBody=d.getElementById('showcase-detail-body'),detailClose=d.getElementById('showcase-detail-close');
     let detailItem=null,detailTrigger=null;
     const tabs=[...controls.querySelectorAll('[data-filter]')];
     const dict={
-      uz:{idle:'Katalogni ko‘rish uchun do‘konni oching.',loading:'Mahsulotlar yuklanmoqda…',error:'Hozir vitrina yuklanmadi. To‘liq katalogni Telegramda oching.',empty:'Ushbu tanlovda mahsulot topilmadi.',unavailable:'Vitrina hozir bo‘sh. To‘liq katalogni Telegramda ko‘ring.',allModels:'Barcha modellar',hint:n=>'Boshqa filtrlarda '+n+' ta mos mahsulot bor.',retry:'Qayta yuklash',found:n=>n+' ta mahsulot tanlovda',available:'Mavjud',missing:'Tugagan',unknown:'Mavjudligini aniqlang',price:'Narxini do‘konda aniqlang',money:' so‘m',open:'Batafsil',models:'Avtomobil modellari',article:'Artikul',search:'Nomi, modeli yoki artikuli',image:'Rasm mavjud emas'},
-      ru:{idle:'Откройте магазин для просмотра каталога.',loading:'Загрузка товаров…',error:'Витрина сейчас недоступна. Откройте полный каталог в Telegram.',empty:'В этой подборке ничего не найдено.',unavailable:'Витрина пока пуста. Полный каталог в Telegram.',allModels:'Все модели',hint:n=>'В других фильтрах найдено: '+n+'.',retry:'Повторить загрузку',found:n=>'Товаров в подборке: '+n,available:'В наличии',missing:'Нет в наличии',unknown:'Уточните наличие',price:'Уточните цену в магазине',money:' сум',open:'Подробнее',models:'Модели автомобилей',article:'Артикул',search:'Название, модель или артикул',image:'Нет фото'}
+      uz:{idle:'Katalogni ko‘rish uchun do‘konni oching.',loading:'Mahsulotlar yuklanmoqda…',error:'Hozir vitrina yuklanmadi. To‘liq katalogni Telegramda oching.',empty:'Ushbu tanlovda mahsulot topilmadi.',unavailable:'Vitrina hozir bo‘sh. To‘liq katalogni Telegramda ko‘ring.',allModels:'Barcha modellar',hint:n=>'Boshqa filtrlarda '+n+' ta mos mahsulot bor.',retry:'Qayta yuklash',found:n=>n+' ta mahsulot tanlovda',available:'Mavjud',missing:'Tugagan',unknown:'Mavjudligini aniqlang',price:'Narxini do‘konda aniqlang',money:' so‘m',open:'Batafsil',models:'Avtomobil modellari',article:'Artikul',image:'Rasm mavjud emas'},
+      ru:{idle:'Откройте магазин для просмотра каталога.',loading:'Загрузка товаров…',error:'Витрина сейчас недоступна. Откройте полный каталог в Telegram.',empty:'В этой подборке ничего не найдено.',unavailable:'Витрина пока пуста. Полный каталог в Telegram.',allModels:'Все модели',hint:n=>'В других фильтрах найдено: '+n+'.',retry:'Повторить загрузку',found:n=>'Товаров в подборке: '+n,available:'В наличии',missing:'Нет в наличии',unknown:'Уточните наличие',price:'Уточните цену в магазине',money:' сум',open:'Подробнее',models:'Модели автомобилей',article:'Артикул',image:'Нет фото'}
     };
     const stockOnly=d.getElementById('showcase-instock'),hint=d.getElementById('showcase-hint'),clear=d.getElementById('showcase-clear');
     let items=[],phase='idle',filter='all',category='all',limit=6,started=false,inStock=false;
@@ -223,7 +216,7 @@
       detailClose.addEventListener('click',()=>dialog.close());
       dialog.addEventListener('close',()=>{
         if(detailTrigger?.isConnected)detailTrigger.focus({preventScroll:true});
-        else query.focus({preventScroll:true});
+        else (tabs.find(b=>b.dataset.filter===filter)||tabs[0])?.focus({preventScroll:true});
         detailItem=null;detailTrigger=null;detailBody?.replaceChildren();
       });
     }
@@ -240,7 +233,7 @@
       models.replaceChildren(...list.map(x=>{const b=node('button','showcase-model',x.name);b.type='button';b.dataset.model=x.slug;b.setAttribute('aria-pressed',String(x.slug===category));return b;}));
     }
     function render(){
-      const t=dict[locale()];query.placeholder=t.search;
+      const t=dict[locale()];
       if(stockOnly)stockOnly.setAttribute('aria-pressed',String(inStock));
       if(hint){hint.hidden=true;hint.textContent='';}
       if(clear)clear.hidden=true;
@@ -253,10 +246,10 @@
       controls.hidden=items.length===0;
       if(!items.length){status.textContent=t.unavailable;clearCards();more.hidden=true;return;}
       renderModels(t);
-      const found=select(items,filter,query.value,category,inStock);
+      const found=select(items,filter,category,inStock);
       const filtered=filter!=='all'||category!=='all'||inStock;
       if(!found.length&&filtered){
-        const broader=select(items,'all',query.value);
+        const broader=items;
         if(hint&&broader.length){hint.hidden=false;hint.textContent=t.hint(broader.length);}
         if(clear)clear.hidden=false;
       }
@@ -272,22 +265,13 @@
       }catch(_){phase='error';}
       finally{w.clearTimeout(timeout);render();}
     }
-    let inputTimer=0,composing=false;
-    const flushInput=()=>{if(inputTimer){w.clearTimeout(inputTimer);inputTimer=0;limit=6;}};
-    models.addEventListener('click',event=>{const b=event.target.closest('button[data-model]');if(!b||!models.contains(b))return;flushInput();category=b.dataset.model;limit=6;render();const next=[...models.children].find(x=>x.dataset.model===category);next?.focus({preventScroll:true});});
-    retry.addEventListener('click',()=>{if(phase==='loading')return;flushInput();started=false;filter='all';category='all';inStock=false;limit=6;query.value='';load();});
-    stockOnly?.addEventListener('click',()=>{flushInput();inStock=!inStock;limit=6;render();});
-    clear?.addEventListener('click',()=>{flushInput();filter='all';category='all';inStock=false;limit=6;render();query.focus({preventScroll:true});});
-    tabs.forEach(b=>b.addEventListener('click',()=>{flushInput();filter=b.dataset.filter;limit=6;render();}));
-    function scheduleSearch(){
-      w.clearTimeout(inputTimer);
-      inputTimer=w.setTimeout(()=>{inputTimer=0;limit=6;render();},100);
-    }
-    query.addEventListener('compositionstart',()=>{composing=true;flushInput();});
-    query.addEventListener('compositionend',()=>{composing=false;scheduleSearch();});
-    query.addEventListener('input',event=>{if(!composing&&!event.isComposing)scheduleSearch();});
-    more.addEventListener('click',()=>{flushInput();const previous=limit,focused=d.activeElement===more;limit+=6;render();if(focused&&more.hidden)grid.children[previous]?.focus({preventScroll:true});});
-    new MutationObserver(()=>{flushInput();render();if(dialog?.open){detailTrigger=visibleCards.get(detailItem?.id)||detailTrigger;renderDetail();}}).observe(d.documentElement,{attributes:true,attributeFilter:['lang']});
+    models.addEventListener('click',event=>{const b=event.target.closest('button[data-model]');if(!b||!models.contains(b))return;category=b.dataset.model;limit=6;render();const next=[...models.children].find(x=>x.dataset.model===category);next?.focus({preventScroll:true});});
+    retry.addEventListener('click',()=>{if(phase==='loading')return;started=false;filter='all';category='all';inStock=false;limit=6;load();});
+    stockOnly?.addEventListener('click',()=>{inStock=!inStock;limit=6;render();});
+    clear?.addEventListener('click',()=>{filter='all';category='all';inStock=false;limit=6;render();tabs[0]?.focus({preventScroll:true});});
+    tabs.forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;limit=6;render();}));
+    more.addEventListener('click',()=>{const previous=limit,focused=d.activeElement===more;limit+=6;render();if(focused&&more.hidden)grid.children[previous]?.focus({preventScroll:true});});
+    new MutationObserver(()=>{render();if(dialog?.open){detailTrigger=visibleCards.get(detailItem?.id)||detailTrigger;renderDetail();}}).observe(d.documentElement,{attributes:true,attributeFilter:['lang']});
     if('IntersectionObserver'in w){
       const observer=new w.IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();load();}},{rootMargin:'240px'});
       observer.observe(section);

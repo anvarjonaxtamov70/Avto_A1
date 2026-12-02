@@ -8,8 +8,6 @@
   if(island&&toggle&&panel){
     let closeTimer=0;
     let revision=0;
-    const search=document.getElementById('showcase-query');
-    const touch=matchMedia('(hover: none) and (pointer: coarse)');
     const isOpen=()=>toggle.getAttribute('aria-expanded')==='true';
     const settled='translate3d(-50%,0,0) scale(1)';
     const collapsed='translate3d(-50%,7px,0) scale(.98)';
@@ -53,27 +51,14 @@
     document.addEventListener('keydown',event=>{
       if(event.key==='Escape'&&isOpen()){event.preventDefault();setOpen(false,true);}
     });
-    // The keyboard and the fixed bottom bar must never compete for space.
-    // No visualViewport polling or scroll listeners; desktop stays unchanged.
-    function syncEditing(){
-      const editing=touch.matches&&document.activeElement===search;
-      if(editing&&isOpen())setOpen(false);
-      island.classList.toggle('is-editing',editing);
-      island.inert=editing;
-    }
-    document.addEventListener('focusin',syncEditing);
-    document.addEventListener('focusout',()=>queueMicrotask(syncEditing));
-    if(touch.addEventListener)touch.addEventListener('change',syncEditing);
-    else touch.addListener?.(syncEditing);
     window.addEventListener('pagehide',()=>{
       if(isOpen())setOpen(false);
       clearTimeout(closeTimer);revision++;
       panel.getAnimations?.().forEach(a=>a.cancel());
       panel.hidden=true;panel.inert=true;
       toggle.setAttribute('aria-expanded','false');
-      island.classList.remove('is-open','is-editing');island.inert=false;
+      island.classList.remove('is-open');
     });
-    window.addEventListener('pageshow',syncEditing);
     const onReduce=()=>{
       if(!reduce.matches)return;
       clearTimeout(closeTimer);revision++;
