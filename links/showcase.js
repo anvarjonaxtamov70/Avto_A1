@@ -69,7 +69,7 @@
   const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[’‘ʻʼ\`']/g,'').replace(/\s+/g,' ').trim();
   function select(items,filter,query,category='all'){
     const words=normalize(query).split(' ').filter(Boolean);
-    return items.filter(p=>(category==='all'||p.categories?.includes(category))&&(filter==='all'||p[filter]===true)&&words.every(w=>normalize(p.name+' '+p.code).includes(w)));
+    return items.filter(p=>(category==='all'||p.categories?.includes(category))&&(filter==='all'||p[filter]===true)&&words.every(w=>normalize(p.name+' '+p.code+' '+(p.categories||[]).map(x=>MODELS[x]||'').join(' ')).includes(w)));
   }
   async function boundedJSON(response){
     if(!response.ok)throw Error('catalog unavailable');
@@ -92,29 +92,62 @@
   function mount(w){
     const d=w.document,section=d.getElementById('showcase'),grid=d.getElementById('showcase-grid'),status=d.getElementById('showcase-status'),controls=d.getElementById('showcase-controls'),query=d.getElementById('showcase-query'),more=d.getElementById('showcase-more'),models=d.getElementById('showcase-models'),retry=d.getElementById('showcase-retry');
     if(!section||!grid||!status||!controls||!query||!more||!models||!retry)return;
+    const dialog=d.getElementById('showcase-detail'),detailBody=d.getElementById('showcase-detail-body'),detailClose=d.getElementById('showcase-detail-close');
+    let detailItem=null,detailTrigger=null;
     const tabs=[...controls.querySelectorAll('[data-filter]')];
     const dict={
-      uz:{idle:'Katalogni ko‘rish uchun do‘konni oching.',loading:'Mahsulotlar yuklanmoqda…',error:'Hozir vitrina yuklanmadi. To‘liq katalogni Telegramda oching.',empty:'Ushbu tanlovda mahsulot topilmadi.',unavailable:'Vitrina hozir bo‘sh. To‘liq katalogni Telegramda ko‘ring.',allModels:'Barcha modellar',retry:'Qayta yuklash',found:n=>n+' ta mahsulot tanlovda',available:'Mavjud',missing:'Tugagan',unknown:'Mavjudligini aniqlang',price:'Narxini do‘konda aniqlang',money:' so‘m',open:'Do‘konni ochish',search:'Nomi yoki artikuli',image:'Rasm mavjud emas'},
-      ru:{idle:'Откройте магазин для просмотра каталога.',loading:'Загрузка товаров…',error:'Витрина сейчас недоступна. Откройте полный каталог в Telegram.',empty:'В этой подборке ничего не найдено.',unavailable:'Витрина пока пуста. Полный каталог в Telegram.',allModels:'Все модели',retry:'Повторить загрузку',found:n=>'Товаров в подборке: '+n,available:'В наличии',missing:'Нет в наличии',unknown:'Уточните наличие',price:'Уточните цену в магазине',money:' сум',open:'Открыть магазин',search:'Название или артикул',image:'Нет фото'}
+      uz:{idle:'Katalogni ko‘rish uchun do‘konni oching.',loading:'Mahsulotlar yuklanmoqda…',error:'Hozir vitrina yuklanmadi. To‘liq katalogni Telegramda oching.',empty:'Ushbu tanlovda mahsulot topilmadi.',unavailable:'Vitrina hozir bo‘sh. To‘liq katalogni Telegramda ko‘ring.',allModels:'Barcha modellar',retry:'Qayta yuklash',found:n=>n+' ta mahsulot tanlovda',available:'Mavjud',missing:'Tugagan',unknown:'Mavjudligini aniqlang',price:'Narxini do‘konda aniqlang',money:' so‘m',open:'Batafsil',models:'Avtomobil modellari',article:'Artikul',search:'Nomi, modeli yoki artikuli',image:'Rasm mavjud emas'},
+      ru:{idle:'Откройте магазин для просмотра каталога.',loading:'Загрузка товаров…',error:'Витрина сейчас недоступна. Откройте полный каталог в Telegram.',empty:'В этой подборке ничего не найдено.',unavailable:'Витрина пока пуста. Полный каталог в Telegram.',allModels:'Все модели',retry:'Повторить загрузку',found:n=>'Товаров в подборке: '+n,available:'В наличии',missing:'Нет в наличии',unknown:'Уточните наличие',price:'Уточните цену в магазине',money:' сум',open:'Подробнее',models:'Модели автомобилей',article:'Артикул',search:'Название, модель или артикул',image:'Нет фото'}
     };
     let items=[],phase='idle',filter='all',category='all',limit=6,started=false;
     const locale=()=>d.documentElement.lang==='ru'?'ru':'uz';
     function node(tag,cls,text){const el=d.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
-    function card(p,t){
-      const a=node('a','showcase-card');a.href=BOT;
-      const media=node('div','showcase-media');
+    function stockText(p,t){return p.available===true?t.available:p.available===false?t.missing:t.unknown;}
+    function priceText(p,t){return p.price===null?t.price:new Intl.NumberFormat(locale()==='ru'?'ru-RU':'uz-UZ',{maximumFractionDigits:2}).format(p.price)+t.money;}
+    function mediaFor(p,t,detail=false){
+      const media=node('div',detail?'detail-media':'showcase-media');
       const fallback=node('span','showcase-image-fallback',t.image);media.append(fallback);
       if(p.image){
-        const img=node('img');img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
+        const img=node('img');img.alt='';img.loading=detail?'eager':'lazy';img.decoding='async';img.referrerPolicy='no-referrer';
         img.addEventListener('load',()=>{fallback.hidden=true;},{once:true});
         img.addEventListener('error',()=>img.remove(),{once:true});img.src=p.image;media.append(img);
       }
+      return media;
+    }
+    function renderDetail(){
+      if(!detailItem||!detailBody)return;
+      const p=detailItem,t=dict[locale()],title=node('h3','',p.name);title.id='showcase-detail-title';
+      const info=node('div','detail-info');
+      info.append(title);
+      if(p.code)info.append(node('p','detail-code',t.article+': '+p.code));
+      info.append(node('strong','detail-price',priceText(p,t)),node('p','detail-stock',stockText(p,t)));
+      if(p.categories.length)info.append(node('p','detail-models',t.models+': '+p.categories.map(x=>MODELS[x]).join(', ')));
+      detailBody.replaceChildren(mediaFor(p,t,true),info);
+    }
+    function card(p,t){
+      const a=node('a','showcase-card');a.href=BOT;
       const body=node('div','showcase-info');body.append(node('h3','',p.name));
       if(p.code)body.append(node('small','showcase-code',p.code));
-      body.append(node('span','showcase-stock',p.available===true?t.available:p.available===false?t.missing:t.unknown));
-      const price=p.price===null?t.price:new Intl.NumberFormat(locale()==='ru'?'ru-RU':'uz-UZ',{maximumFractionDigits:2}).format(p.price)+t.money;
-      body.append(node('strong','showcase-price',price),node('span','showcase-cta',t.open+' →'));
-      a.append(media,body);return a;
+      body.append(node('span','showcase-stock',stockText(p,t)));
+      body.append(node('strong','showcase-price',priceText(p,t)),node('span','showcase-cta',t.open+' →'));
+      a.append(mediaFor(p,t),body);
+      if(dialog&&detailBody&&detailClose&&typeof dialog.showModal==='function'){
+        a.setAttribute('aria-haspopup','dialog');
+        a.addEventListener('click',event=>{
+          if(event.button!==0||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey||dialog.open)return;
+          detailItem=p;detailTrigger=a;renderDetail();
+          try{dialog.showModal();event.preventDefault();}catch(_){detailItem=null;detailTrigger=null;}
+        });
+      }
+      return a;
+    }
+    if(dialog&&detailClose){
+      detailClose.addEventListener('click',()=>dialog.close());
+      dialog.addEventListener('close',()=>{
+        if(detailTrigger?.isConnected)detailTrigger.focus({preventScroll:true});
+        else query.focus({preventScroll:true});
+        detailItem=null;detailTrigger=null;detailBody?.replaceChildren();
+      });
     }
     function renderModels(t){
       const options=groups(items);
@@ -156,7 +189,7 @@
     let inputTimer;
     query.addEventListener('input',()=>{w.clearTimeout(inputTimer);inputTimer=w.setTimeout(()=>{limit=6;render();},100);});
     more.addEventListener('click',()=>{limit+=6;render();});
-    new MutationObserver(render).observe(d.documentElement,{attributes:true,attributeFilter:['lang']});
+    new MutationObserver(()=>{if(dialog?.open)renderDetail();else render();}).observe(d.documentElement,{attributes:true,attributeFilter:['lang']});
     if('IntersectionObserver'in w){
       const observer=new w.IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();load();}},{rootMargin:'240px'});
       observer.observe(section);
