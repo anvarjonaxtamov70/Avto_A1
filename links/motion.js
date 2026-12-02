@@ -2,7 +2,6 @@
 (() => {
   const root = document.documentElement;
   const hero = document.querySelector('.hero');
-  const art = document.querySelector('.hero-art');
   const scene = document.querySelector('.ambient-scene');
   const reveals = Array.from(document.querySelectorAll('.reveal'));
   const controls = Array.from(document.querySelectorAll('.shop-card,.contact-row,.map-button'));
@@ -11,52 +10,44 @@
   let observer = null;
   let frame = 0;
   let listening = false;
-  let heroVisible = true;
+  let resizeObserver = null;
+  let scrollRange = 1;
+  let previousProgress = -1;
+  const parts = scene ? ['rotor','piston','bearing'].map(name=>scene.querySelector('.'+name)) : [];
+  const last = new WeakMap();
 
-  const sceneProperties = ['--scene-rotor','--scene-bearing','--scene-halo','--rotor-turn','--bearing-turn','--rotor-opacity','--rotor-x','--rotor-scale','--piston-opacity','--piston-x','--piston-y','--piston-turn','--piston-scale','--bearing-opacity','--bearing-x','--bearing-scale','--ribbon-x','--ribbon-y'];
   const clamp = value => Math.max(0,Math.min(1,value));
   function smooth(a,b,p) {
     const t=clamp((p-a)/(b-a));
     return t*t*(3-2*t);
   }
-
+  function measure(){
+    scrollRange=Math.max(1,root.scrollHeight-window.innerHeight);
+    previousProgress=-1;
+    onScroll();
+  }
+  function setPart(el,opacity,x,y,turn,tilt,scale){
+    if(!el)return;
+    const alpha=opacity.toFixed(3);
+    const transform='translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0) rotateZ('+turn.toFixed(1)+'deg) rotateY('+tilt.toFixed(1)+'deg) scale('+scale.toFixed(3)+')';
+    const old=last.get(el);
+    if(!old||old.alpha!==alpha)el.style.opacity=alpha;
+    if(opacity>.003&&(!old||old.transform!==transform))el.style.transform=transform;
+    last.set(el,{alpha,transform:opacity>.003?transform:old?.transform});
+  }
   function renderParallax() {
     frame = 0;
-    if (reduce.matches || document.hidden) return;
-    const y = Math.max(0,window.scrollY || 0);
-    if (heroVisible && hero && art) {
-      const offset = Math.min(44, Math.max(0, -hero.getBoundingClientRect().top * 0.12));
-      art.style.setProperty('--hero-y', offset.toFixed(1) + 'px');
-    }
-    if (scene) {
-      const progress = clamp(y / Math.max(1,document.documentElement.scrollHeight-window.innerHeight));
-      // Crossfade three compositions with continuous, reversible scroll progress.
-      const rotorExit=smooth(.12,.43,progress);
-      const pistonEnter=smooth(.10,.42,progress);
-      const pistonExit=smooth(.54,.85,progress);
-      const bearingEnter=smooth(.52,.86,progress);
-      const values={
-        '--scene-rotor':(-100*progress).toFixed(1)+'px',
-        '--scene-bearing':(-66*bearingEnter).toFixed(1)+'px',
-        '--scene-halo':(-58*progress).toFixed(1)+'px',
-        '--rotor-turn':(-20+progress*95).toFixed(1)+'deg',
-        '--bearing-turn':(15-progress*75).toFixed(1)+'deg',
-        '--rotor-opacity':(.48*(1-rotorExit)).toFixed(3),
-        '--rotor-x':(90*rotorExit).toFixed(1)+'px',
-        '--rotor-scale':(1+.12*rotorExit).toFixed(3),
-        '--piston-opacity':(.55*pistonEnter*(1-pistonExit)).toFixed(3),
-        '--piston-x':(-35*(1-pistonEnter)-75*pistonExit).toFixed(1)+'px',
-        '--piston-y':(42-95*progress).toFixed(1)+'px',
-        '--piston-turn':(-16+progress*44).toFixed(1)+'deg',
-        '--piston-scale':(.88+.16*pistonEnter).toFixed(3),
-        '--bearing-opacity':(.49*bearingEnter).toFixed(3),
-        '--bearing-x':(65*(1-bearingEnter)).toFixed(1)+'px',
-        '--bearing-scale':(.89+.17*bearingEnter).toFixed(3),
-        '--ribbon-x':(100*progress).toFixed(1)+'px',
-        '--ribbon-y':(-140*progress).toFixed(1)+'px'
-      };
-      for(const [name,value] of Object.entries(values)) scene.style.setProperty(name,value);
-    }
+    if (reduce.matches || document.hidden || !scene) return;
+    const progress=clamp(Math.max(0,window.scrollY||0)/scrollRange);
+    if(Math.abs(progress-previousProgress)<.0004)return;
+    previousProgress=progress;
+    const rotorExit=smooth(.12,.43,progress);
+    const pistonEnter=smooth(.10,.42,progress);
+    const pistonExit=smooth(.54,.85,progress);
+    const bearingEnter=smooth(.52,.86,progress);
+    setPart(parts[0],.48*(1-rotorExit),90*rotorExit,-100*progress,-20+progress*95,8+progress*24,1+.12*rotorExit);
+    setPart(parts[1],.55*pistonEnter*(1-pistonExit),-35*(1-pistonEnter)-75*pistonExit,42-95*progress,-16+progress*44,-16+progress*38,.88+.16*pistonEnter);
+    setPart(parts[2],.49*bearingEnter,65*(1-bearingEnter),-66*bearingEnter,15-progress*75,24-progress*16,.89+.17*bearingEnter);
   }
   function onScroll() {
     if (!frame && !document.hidden) frame = requestAnimationFrame(renderParallax);
@@ -68,16 +59,17 @@
   }
   function stopMotion() {
     if (observer) { observer.disconnect(); observer = null; }
+    if(resizeObserver){resizeObserver.disconnect();resizeObserver=null;}
     if (listening) {
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('resize', measure);
       listening = false;
     }
     if (frame) cancelAnimationFrame(frame);
     frame = 0;
     root.classList.remove('motion-on','motion-paused');
-    if (art) art.style.removeProperty('--hero-y');
-    if (scene) for (const name of sceneProperties) scene.style.removeProperty(name);
+    previousProgress=-1;
+    for(const part of parts){if(part){part.style.removeProperty('transform');part.style.removeProperty('opacity');last.delete(part);}}
     for (const item of reveals) item.classList.remove('motion-pending','motion-visible');
     for (const item of controls) item.classList.remove('in-view');
     for (const item of depthControls) resetDepth(item);
@@ -89,7 +81,7 @@
       observer = new IntersectionObserver(entries => {
         for (const entry of entries) {
           const el=entry.target;
-          if (el === hero) { heroVisible = entry.isIntersecting; if (heroVisible) onScroll(); continue; }
+          if (el === hero) continue;
           if (controls.includes(el)) el.classList.toggle('in-view',entry.isIntersecting);
           if (reveals.includes(el) && entry.isIntersecting) {
             el.classList.add('motion-visible');
@@ -105,13 +97,12 @@
         }
       }
       for (const item of controls) observer.observe(item);
-      if (hero) {
-        heroVisible=hero.getBoundingClientRect().bottom>0;
-        observer.observe(hero);
-      }
+
       root.classList.add('motion-on');
       window.addEventListener('scroll',onScroll,{passive:true});
-      window.addEventListener('resize',onScroll,{passive:true});
+      window.addEventListener('resize',measure,{passive:true});
+      if(typeof ResizeObserver==='function'){resizeObserver=new ResizeObserver(measure);resizeObserver.observe(document.body);}
+      measure();
       listening=true;
       onVisibility();
     } catch (_) { stopMotion(); }
