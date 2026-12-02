@@ -1,11 +1,11 @@
 'use strict';
 // Read-only diagnostic. Never print product records, names, image URLs,
 // credentials, upstream error bodies or personal information.
-const {project,ENDPOINT}=require('../links/showcase.js');
+const {project,summarize,ENDPOINT,FALLBACK_ENDPOINT}=require('../links/showcase.js');
 const WORKER='https://avtoa1bot.anvaraxtamov70.workers.dev/public-catalog';
 async function probe(url,api){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
-  const result={source:api?'worker':'firebase',state:'unreachable'};
+  const result={source:api?'worker':url===FALLBACK_ENDPOINT?'firebase-oldest':'firebase',state:'unreachable'};
   try{
     const response=await fetch(url,{method:'GET',redirect:'error',signal:controller.signal,headers:{Origin:'https://anvarjonaxtamov70.github.io'}});
     result.http=response.status;
@@ -31,7 +31,7 @@ async function probe(url,api){
       result.visible=raw.items.length;
     }else{
       if(raw!==null&&typeof raw!=='object'){result.state='invalid_shape';return result;}
-      result.rows=raw===null?0:Object.values(raw).filter(v=>v&&typeof v==='object').length;
+      Object.assign(result,summarize(raw));
       result.visible=project(raw).length;
     }
     result.state=result.visible?'ready':'empty';
@@ -41,6 +41,7 @@ async function probe(url,api){
 }
 (async()=>{
   const results=await Promise.all([probe(ENDPOINT,false),probe(WORKER,true)]);
+  if(results[0].state==='empty'&&results[0].rows>=60)results.push(await probe(FALLBACK_ENDPOINT,false));
   const report=results.map(r=>JSON.stringify(r)).join('\n');
   console.log(report);
   if(process.env.GITHUB_STEP_SUMMARY)require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Live read-only catalog diagnostic\n\n\`\`\`json\n'+report+'\n\`\`\`\n\nDiagnostic only; no production activation or deployment.\n');
