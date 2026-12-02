@@ -7,9 +7,9 @@ const { chromium, webkit } = require('playwright');
 
 const showcaseCore=require('../links/showcase.js');
 const fixture=[
- {id:1,name:'Test filtr',code:'A-123',stock:4,price:120000,badge:'new',img:'https://i.ibb.co/test/photo.jpg'},
- {id:2,name:'Test disk',stock:0,price:80000,badge:'hot',oldPrice:100000},
- {id:3,name:'SECRET DRAFT',is_draft:true,price:1,stock:9},
+ {id:1,name:'Test filtr',category:'gazel-next',categories:['gazel-next','chevy-cobalt','unknown'],code:'A-123',stock:4,price:120000,badge:'new',img:'https://i.ibb.co/test/photo.jpg'},
+ {id:2,name:'Test disk',category:'gazel-next',stock:0,price:80000,badge:'hot',oldPrice:100000},
+ {id:3,name:'SECRET DRAFT',category:'sobol',is_draft:true,price:1,stock:9},
  {id:4,name:'Test bearing',price:10000,stock:1,flashUntil:1},
  {id:5,name:'Test sizes',product_type:'razmerli',sizes:{a:{stock:0},b:{stock:2}},price:15000},
  {id:6,name:'Test unknown',img:'javascript:alert(1)'},
@@ -25,6 +25,10 @@ assert.equal(projection.find(p=>p.id===6).available,null);
 assert.equal(showcaseCore.select(projection,'new','a-123').length,1);
 assert.equal(showcaseCore.select(projection,'promo','disk').length,1);
 assert.equal(showcaseCore.photo('https://evil.example/test.jpg'),'');
+assert.deepEqual(showcaseCore.groups(projection).map(g=>[g.slug,g.count]),[['gazel-next',2],['chevy-cobalt',1]]);
+assert.equal(showcaseCore.select(projection,'all','','chevy-cobalt').length,1);
+assert.equal(showcaseCore.select(projection,'hot','','chevy-cobalt').length,0);
+assert.equal(showcaseCore.groups(showcaseCore.project(null)).length,0);
 async function mockCatalog(context,fail=false){
  await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
    assert.equal(route.request().url(),showcaseCore.ENDPOINT);
@@ -282,6 +286,12 @@ async function verifyShowcase(browser,base,fail=false){
     }else{
       await page.locator('.showcase-card').first().waitFor({state:'visible'});
       assert.equal(await page.locator('.showcase-card').count(),6);
+      await page.locator('[data-model="chevy-cobalt"]').click();
+      assert.equal(await page.locator('.showcase-card').count(),1);
+      assert.equal(await page.locator('[data-model="chevy-cobalt"]').getAttribute('aria-pressed'),'true');
+      assert.equal(await page.locator('[data-model="sobol"],[data-model="unknown"]').count(),0);
+      await page.locator('[data-model="all"]').click();
+      assert.equal(await page.locator('.showcase-card').count(),6);
       await page.locator('#showcase-more').click();
       assert.equal(await page.locator('.showcase-card').count(),10);
       assert.equal(await page.getByText('SECRET DRAFT').count(),0);
@@ -467,6 +477,31 @@ async function verifyShopCards(browser,base){
   console.log('PASS cinematic shop card hover, geometry, keyboard and no-source fallback');
  }finally{await context.close();}
 }
+async function verifyEmptyCatalog(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ try{
+  let calls=0;
+  await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
+   calls++;return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(calls===1?null:fixture)});
+  });
+  await context.route('https://i.ibb.co/**',route=>route.abort());
+  const page=await context.newPage();
+  await page.goto(base+'/links/');
+  await page.locator('#showcase').scrollIntoViewIfNeeded();
+  await page.locator('#showcase-retry').waitFor({state:'visible'});
+  assert.equal(await page.locator('#showcase-controls').isVisible(),false);
+  assert.equal(await page.locator('.showcase-card').count(),0);
+  assert.equal(await page.locator('.showcase-all').isVisible(),true);
+  assert.ok((await page.locator('#showcase-status').textContent()).includes('bo‘sh'));
+  await page.locator('#showcase-retry').click();
+  await page.locator('.showcase-card').first().waitFor({state:'visible'});
+  assert.equal(calls,2);
+  assert.equal(await page.locator('#showcase-controls').isVisible(),true);
+  assert.equal(await page.locator('#showcase-retry').isVisible(),false);
+  assert.equal(await page.locator('[data-model="gazel-next"]').count(),1);
+  console.log('PASS empty source, retry recovery and real catalog model filtering');
+ }finally{await context.close();}
+}
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
@@ -485,6 +520,7 @@ async function verifyShopCards(browser,base){
         await verifyAnalytics(browser,base);
         await verifyShowcase(browser,base);
         await verifyShowcase(browser,base,true);
+        await verifyEmptyCatalog(browser,base);
         await verifyFluid(browser,base);
         await verifyCinematic(browser,base);
         await verifyScenes(browser,base);
