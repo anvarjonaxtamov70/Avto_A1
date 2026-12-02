@@ -301,6 +301,15 @@ async function verifyShowcase(browser,base,fail=false){
       assert.equal(await page.locator('.showcase-card').count(),1);
       assert.equal(await page.locator('.showcase-card').first().getAttribute('href'),'https://t.me/AvtoA1_bot');
       await page.locator('[data-filter="all"]').click();
+      await page.locator('#showcase-query').fill('Test disk');
+      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1);
+      await page.locator('#showcase-instock').click();
+      assert.equal(await page.locator('.showcase-card').count(),0);
+      assert.equal(await page.locator('#showcase-hint').isVisible(),true);
+      assert.equal(await page.locator('#showcase-clear').isVisible(),true);
+      await page.locator('#showcase-clear').click();
+      assert.equal(await page.locator('.showcase-card').count(),1);
+      assert.equal(await page.locator('#showcase-instock').getAttribute('aria-pressed'),'false');
       await page.locator('#showcase-query').fill('A-123');
       await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1);
       assert.ok((await page.locator('.showcase-card').textContent()).includes('Test filtr'));

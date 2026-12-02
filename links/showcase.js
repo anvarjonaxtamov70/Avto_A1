@@ -96,9 +96,9 @@
     return out;
   }
   const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[’‘ʻʼ\`']/g,'').replace(/\s+/g,' ').trim();
-  function select(items,filter,query,category='all'){
+  function select(items,filter,query,category='all',inStock=false){
     const words=normalize(query).split(' ').filter(Boolean);
-    return items.filter(p=>(category==='all'||p.categories?.includes(category))&&(filter==='all'||p[filter]===true)&&words.every(w=>normalize(p.name+' '+p.code+' '+(p.categories||[]).map(x=>MODELS[x]||'').join(' ')).includes(w)));
+    return items.filter(p=>(!inStock||p.available===true)&&(category==='all'||p.categories?.includes(category))&&(filter==='all'||p[filter]===true)&&words.every(w=>normalize(p.name+' '+p.code+' '+(p.categories||[]).map(x=>MODELS[x]||'').join(' ')).includes(w)));
   }
   async function boundedJSON(response){
     if(!response.ok)throw Error('catalog unavailable');
@@ -125,10 +125,11 @@
     let detailItem=null,detailTrigger=null;
     const tabs=[...controls.querySelectorAll('[data-filter]')];
     const dict={
-      uz:{idle:'Katalogni ko‘rish uchun do‘konni oching.',loading:'Mahsulotlar yuklanmoqda…',error:'Hozir vitrina yuklanmadi. To‘liq katalogni Telegramda oching.',empty:'Ushbu tanlovda mahsulot topilmadi.',unavailable:'Vitrina hozir bo‘sh. To‘liq katalogni Telegramda ko‘ring.',allModels:'Barcha modellar',retry:'Qayta yuklash',found:n=>n+' ta mahsulot tanlovda',available:'Mavjud',missing:'Tugagan',unknown:'Mavjudligini aniqlang',price:'Narxini do‘konda aniqlang',money:' so‘m',open:'Batafsil',models:'Avtomobil modellari',article:'Artikul',search:'Nomi, modeli yoki artikuli',image:'Rasm mavjud emas'},
-      ru:{idle:'Откройте магазин для просмотра каталога.',loading:'Загрузка товаров…',error:'Витрина сейчас недоступна. Откройте полный каталог в Telegram.',empty:'В этой подборке ничего не найдено.',unavailable:'Витрина пока пуста. Полный каталог в Telegram.',allModels:'Все модели',retry:'Повторить загрузку',found:n=>'Товаров в подборке: '+n,available:'В наличии',missing:'Нет в наличии',unknown:'Уточните наличие',price:'Уточните цену в магазине',money:' сум',open:'Подробнее',models:'Модели автомобилей',article:'Артикул',search:'Название, модель или артикул',image:'Нет фото'}
+      uz:{idle:'Katalogni ko‘rish uchun do‘konni oching.',loading:'Mahsulotlar yuklanmoqda…',error:'Hozir vitrina yuklanmadi. To‘liq katalogni Telegramda oching.',empty:'Ushbu tanlovda mahsulot topilmadi.',unavailable:'Vitrina hozir bo‘sh. To‘liq katalogni Telegramda ko‘ring.',allModels:'Barcha modellar',hint:n=>'Boshqa filtrlarda '+n+' ta mos mahsulot bor.',retry:'Qayta yuklash',found:n=>n+' ta mahsulot tanlovda',available:'Mavjud',missing:'Tugagan',unknown:'Mavjudligini aniqlang',price:'Narxini do‘konda aniqlang',money:' so‘m',open:'Batafsil',models:'Avtomobil modellari',article:'Artikul',search:'Nomi, modeli yoki artikuli',image:'Rasm mavjud emas'},
+      ru:{idle:'Откройте магазин для просмотра каталога.',loading:'Загрузка товаров…',error:'Витрина сейчас недоступна. Откройте полный каталог в Telegram.',empty:'В этой подборке ничего не найдено.',unavailable:'Витрина пока пуста. Полный каталог в Telegram.',allModels:'Все модели',hint:n=>'В других фильтрах найдено: '+n+'.',retry:'Повторить загрузку',found:n=>'Товаров в подборке: '+n,available:'В наличии',missing:'Нет в наличии',unknown:'Уточните наличие',price:'Уточните цену в магазине',money:' сум',open:'Подробнее',models:'Модели автомобилей',article:'Артикул',search:'Название, модель или артикул',image:'Нет фото'}
     };
-    let items=[],phase='idle',filter='all',category='all',limit=6,started=false;
+    const stockOnly=d.getElementById('showcase-instock'),hint=d.getElementById('showcase-hint'),clear=d.getElementById('showcase-clear');
+    let items=[],phase='idle',filter='all',category='all',limit=6,started=false,inStock=false;
     const locale=()=>d.documentElement.lang==='ru'?'ru':'uz';
     function node(tag,cls,text){const el=d.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;}
     function stockText(p,t){return p.available===true?t.available:p.available===false?t.missing:t.unknown;}
@@ -187,6 +188,9 @@
     }
     function render(){
       const t=dict[locale()];query.placeholder=t.search;
+      if(stockOnly)stockOnly.setAttribute('aria-pressed',String(inStock));
+      if(hint){hint.hidden=true;hint.textContent='';}
+      if(clear)clear.hidden=true;
       retry.textContent=t.retry;retry.hidden=phase!=='error'&&!(phase==='ready'&&items.length===0);
       tabs.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
       if(phase!=='ready'){
@@ -196,7 +200,13 @@
       controls.hidden=items.length===0;
       if(!items.length){status.textContent=t.unavailable;grid.replaceChildren();more.hidden=true;return;}
       renderModels(t);
-      const found=select(items,filter,query.value,category);
+      const found=select(items,filter,query.value,category,inStock);
+      const filtered=filter!=='all'||category!=='all'||inStock;
+      if(!found.length&&filtered){
+        const broader=select(items,'all',query.value);
+        if(hint&&broader.length){hint.hidden=false;hint.textContent=t.hint(broader.length);}
+        if(clear)clear.hidden=false;
+      }
       status.textContent=found.length?t.found(found.length):t.empty;
       const fragment=d.createDocumentFragment();
       found.slice(0,limit).forEach(p=>fragment.append(card(p,t)));
@@ -212,7 +222,9 @@
       finally{w.clearTimeout(timeout);render();}
     }
     models.addEventListener('click',event=>{const b=event.target.closest('button[data-model]');if(!b||!models.contains(b))return;category=b.dataset.model;limit=6;render();const next=[...models.children].find(x=>x.dataset.model===category);next?.focus();});
-    retry.addEventListener('click',()=>{if(phase==='loading')return;started=false;filter='all';category='all';limit=6;query.value='';load();});
+    retry.addEventListener('click',()=>{if(phase==='loading')return;started=false;filter='all';category='all';inStock=false;limit=6;query.value='';load();});
+    stockOnly?.addEventListener('click',()=>{inStock=!inStock;limit=6;render();});
+    clear?.addEventListener('click',()=>{filter='all';category='all';inStock=false;limit=6;render();query.focus({preventScroll:true});});
     tabs.forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;limit=6;render();}));
     let inputTimer;
     query.addEventListener('input',()=>{w.clearTimeout(inputTimer);inputTimer=w.setTimeout(()=>{limit=6;render();},100);});

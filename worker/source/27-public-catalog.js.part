@@ -87,8 +87,14 @@ async function handlePublicCatalog(request, env) {
         endpoint.pathname !== "/products.json") throw Error("configuration");
     endpoint.searchParams.set("orderBy", '"$key"');
     endpoint.searchParams.set("limitToLast", String(PUBLIC_CATALOG_LIMIT));
-    const upstream = await fetch(endpoint.toString(), {method:"GET",signal:controller.signal,redirect:"error"});
-    const items = publicCatalogProject(await publicCatalogRead(upstream));
+    const read = async () => publicCatalogRead(await fetch(endpoint.toString(), {method:"GET",signal:controller.signal,redirect:"error"}));
+    const recent = await read();
+    let items = publicCatalogProject(recent);
+    if (!items.length && publicCatalogRows(recent).filter(p=>p && typeof p==="object" && !Array.isArray(p)).length >= PUBLIC_CATALOG_LIMIT) {
+      endpoint.searchParams.delete("limitToLast");
+      endpoint.searchParams.set("limitToFirst", String(PUBLIC_CATALOG_LIMIT));
+      items = publicCatalogProject(await read());
+    }
     return reply({ok:true,version:1,scope:"selection",items});
   } catch (_) {
     return reply({ok:false,error:"catalog_unavailable"},controller.signal.aborted?504:502);

@@ -8,6 +8,7 @@ let calls=[],payload={},mode='ok';
 const original=global.fetch;
 global.fetch=async(url,opts)=>{
   calls.push({url,opts});
+  if(mode==='draft-window')return new Response(JSON.stringify(new URL(url).searchParams.has('limitToLast')?Array.from({length:60},(_,i)=>({id:i+1,name:'Draft',is_draft:true})):[{id:100,name:'Visible',price:1000,stock:1}]));
   if(mode==='network')throw Error('internal upstream details');
   if(mode==='huge')return new Response('{}',{headers:{'Content-Length':String(3*1024*1024)}});
   if(mode==='stream')return new Response(' '.repeat(2*1024*1024+1));
@@ -42,6 +43,14 @@ const request=(suffix='',method='GET',env=enabled)=>worker.fetch(new Request('ht
     assert.equal(calls[0].opts.method,'GET');assert.equal(calls[0].opts.headers,undefined);assert.equal(calls[0].opts.redirect,'error');
     payload=Array.from({length:100},(_,i)=>({id:i+1,name:'Part '+i}));
     assert.equal((await (await request()).json()).items.length,60);
+    mode='draft-window';
+    const start=calls.length;
+    const fallback=await (await request()).json();
+    assert.deepEqual(fallback.items.map(p=>p.id),[100]);
+    assert.equal(calls.length-start,2);
+    assert.equal(new URL(calls[start+1].url).searchParams.get('limitToFirst'),'60');
+    assert.equal(calls[start].opts.signal,calls[start+1].opts.signal);
+    mode='ok';
     payload=null;assert.deepEqual((await (await request()).json()).items,[]);
     payload='unexpected';assert.equal((await request()).status,502);
     for(const kind of ['network','huge','stream','bad','denied']){
