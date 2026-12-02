@@ -8,7 +8,7 @@ const { chromium, webkit } = require('playwright');
 
 const showcaseCore=require('../links/showcase.js');
 const fixture=[
- {id:1,name:'Test filtr',category:'gazel-next',categories:['gazel-next','chevy-cobalt','unknown'],code:'A-123',stock:4,price:120000,badge:'new',img:'https://i.ibb.co/test/photo.jpg'},
+ {id:1,name:'Test filtr',category:'gazel-next',categories:['gazel-next','chevy-cobalt','unknown'],code:'A-123',stock:4,price:120000,badge:'new',img:'https://i.ibb.co/test/photo.jpg',images:['https://i.ibb.co/test/photo.jpg','javascript:alert(1)','https://i.ibb.co/test/backup.png']},
  {id:2,name:'Test disk',category:'gazel-next',stock:0,price:80000,badge:'hot',oldPrice:100000},
  {id:3,name:'SECRET DRAFT',category:'sobol',is_draft:true,price:1,stock:9},
  {id:4,name:'Test bearing',price:10000,stock:1,flashUntil:1},
@@ -22,6 +22,7 @@ assert.ok(!projection.some(p=>p.id===3));
 assert.equal(projection.find(p=>p.id===4).price,null);
 assert.equal(projection.find(p=>p.id===5).available,true);
 assert.equal(projection.find(p=>p.id===6).image,'');
+assert.deepEqual(projection.find(p=>p.id===1).images,['https://i.ibb.co/test/photo.jpg','https://i.ibb.co/test/backup.png']);
 assert.equal(projection.find(p=>p.id===6).available,null);
 assert.equal(showcaseCore.select(projection,'new','a-123').length,1);
 assert.equal(showcaseCore.select(projection,'promo','disk').length,1);
@@ -37,7 +38,7 @@ async function mockCatalog(context,fail=false){
    assert.equal(route.request().url(),showcaseCore.ENDPOINT);
    return route.fulfill({status:fail?503:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(fail?{}:fixture)});
  });
- await context.route('https://i.ibb.co/**',route=>route.abort());
+ await context.route('https://i.ibb.co/**',route=>route.request().url().endsWith('/backup.png')?route.fulfill({path:join(root,'icons/icon-192.png'),contentType:'image/png'}):route.abort());
 }
 
 const root = join(__dirname, '..');
@@ -344,6 +345,9 @@ async function verifyShowcase(browser,base,fail=false){
       await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===1&&document.querySelector('.showcase-card h3')?.textContent==='Test filtr'&&document.querySelector('.showcase-card .showcase-code')?.textContent==='A-123');
       assert.ok((await page.locator('.showcase-card').textContent()).includes('Test filtr'));
       const product=page.locator('.showcase-card').first(),dialog=page.locator('#showcase-detail');
+      await product.scrollIntoViewIfNeeded();
+      await page.waitForFunction(()=>{const img=document.querySelector('.showcase-card img');return img?.src.endsWith('/backup.png')&&img.complete&&img.naturalWidth>0&&!img.parentElement.classList.contains('image-pending');});
+      assert.equal(await product.locator('.showcase-image-fallback').isVisible(),false);
       await product.click();
       await dialog.waitFor({state:'visible'});
       assert.equal(await dialog.locator('#showcase-detail-title').textContent(),'Test filtr');
@@ -352,6 +356,7 @@ async function verifyShowcase(browser,base,fail=false){
       assert.ok((await dialog.locator('.detail-models').textContent()).includes('Gazel Next'));
       assert.equal(await dialog.locator('.detail-open').getAttribute('href'),'https://t.me/AvtoA1_bot');
       assert.equal(await page.locator('#showcase-detail-close').evaluate(el=>el===document.activeElement),true);
+      await page.waitForFunction(()=>{const img=document.querySelector('.detail-media img');return img?.src.endsWith('/backup.png')&&img.complete&&img.naturalWidth>0;});
       await page.keyboard.press('Escape');
       await dialog.waitFor({state:'hidden'});
       await page.waitForFunction(()=>document.activeElement?.classList.contains('showcase-card'));
@@ -371,6 +376,15 @@ async function verifyShowcase(browser,base,fail=false){
       await page.locator('#showcase-query').fill('missing');
       await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===0);
       assert.ok((await page.locator('#showcase-status').textContent()).includes('topilmadi'));
+      const search=page.locator('#showcase-query');
+      await search.evaluate(el=>{el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));el.value='';el.dispatchEvent(new Event('input',{bubbles:true}));});
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator('.showcase-card').count(),0);
+      await search.evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true})));
+      await page.waitForFunction(()=>document.querySelectorAll('.showcase-card').length===6);
+      await page.evaluate(()=>{const el=document.getElementById('showcase-query');el.dispatchEvent(new Event('input',{bubbles:true}));document.getElementById('showcase-more').click();});
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator('.showcase-card').count(),10);
     }
     assert.ok(await page.locator('.showcase-all').isVisible());
     assert.deepEqual(errors,[]);
