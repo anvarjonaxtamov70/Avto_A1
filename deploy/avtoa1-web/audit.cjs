@@ -74,6 +74,35 @@ async function get(url,kind){
   inspect(res,await res.text(),kind);
   console.log('PASS '+kind+' '+url);
 }
+
+// Strict release verification is opt-in: marker checks alone cannot detect stale assets.
+const {createHash}=require('node:crypto');
+const fs=require('node:fs'),path=require('node:path');
+const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+function releaseAssets(html){
+  const expected=['style.css','signature.css','motion.js','analytics.js','experience.js','showcase.js','cinematic.js','studio.js'];
+  const found=[...html.matchAll(/(?:src|href)="\.\/([a-z-]+\.(?:js|css))\?v=(\d+)"/g)].map(m=>({file:m[1],url:'/'+m[1]+'?v='+m[2]}));
+  assert.deepEqual(found.map(x=>x.file).sort(),expected.sort(),'Missing, duplicate or unversioned release asset');
+  return [{file:'index.html',url:'/'},...found];
+}
+function verifyBytes(expected,actual,label){
+  assert.equal(digest(actual),digest(expected),'Release mismatch: '+label);
+}
+async function verifyRelease(){
+  const source=path.resolve(__dirname,'../../links');
+  const html=fs.readFileSync(path.join(source,'index.html'),'utf8');
+  const assets=releaseAssets(html);
+  for(const origin of [OFFICIAL,FALLBACK]){
+    for(const asset of assets){
+      const res=await fetch(origin+asset.url,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Cache-Control':'no-cache'}});
+      assert.equal(res.status,200,asset.url+' HTTP status');
+      const actual=Buffer.from(await res.arrayBuffer());
+      verifyBytes(fs.readFileSync(path.join(source,asset.file)),actual,origin+asset.url);
+      console.log('PASS release bytes '+origin+asset.url);
+    }
+  }
+}
+
 async function main(){
   await Promise.all([[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/showcase.js','script'],[OFFICIAL+'/studio.js','studio'],[OFFICIAL+'/signature.css','style'],[FALLBACK+'/','fallback']].map(([url,kind])=>get(url,kind)));
   for(const path of ['/.env','/backend/index.js','/_headers','/media.cjs','/media/unapproved.mp4']){
@@ -83,5 +112,5 @@ async function main(){
     console.log('PASS isolated path '+path);
   }
 }
-module.exports={inspect,googlebotAllowed};
-if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1;});
+module.exports={inspect,googlebotAllowed,releaseAssets,verifyBytes};
+if(require.main===module)main().then(()=>process.argv.includes('--verify-release')?verifyRelease():undefined).catch(e=>{console.error(e.message);process.exitCode=1;});
