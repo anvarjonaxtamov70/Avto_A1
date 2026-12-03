@@ -95,6 +95,15 @@
     track();
   }
 
+  if('IntersectionObserver'in window&&!reduce.matches){
+    const reveal=new IntersectionObserver(entries=>{
+      for(const entry of entries)if(entry.isIntersecting){
+        if(!reduce.matches)entry.target.classList.add('scene-enter');
+        reveal.unobserve(entry.target);
+      }
+    },{threshold:.2});
+    document.querySelectorAll('main>[data-scene]:not(.hero) h2').forEach(el=>reveal.observe(el));
+  }
   // A visible, nonblocking brand introduction on each full navigation.
   // No storage flag, external asset wait, or artificial loading delay.
   const intro=document.getElementById('brand-intro');
