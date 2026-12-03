@@ -46,3 +46,6 @@ Extend strict byte verification to both public icons and validate MIME for HTML,
 
 ## V15 — isolated content security enforcement
 Enforce a default-deny CSP on the isolated Cloudflare landing after removal of public product fetching. Allow local assets and narrowly listed optional analytics origins; no inline executable scripts or arbitrary external scripts. Browser test server applies the real header to normal and mocked-media/analytics documents. Regression tests cover normal navigation, blocked injection, and weakened/duplicate policy detection. No changes to bot, Mini App, client visuals or analytics activation. Real Cloudflare response and optional analytics collection remain unverified.
+
+## V16 — automatic production release verification
+Trigger the existing read-only production audit for relevant main pushes. Verify the exact checked-out revision, cancel superseded audits, allow three bounded attempts for independent Cloudflare deployment, and report success/failure with the expected SHA. Preserve manual strict/basic modes. No runtime, deployment permissions, secrets, paid runner, bot or Mini App changes. Actual live verification must be confirmed from the workflow result after merge; physical-device review and original media remain separate.
