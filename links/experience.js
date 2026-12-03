@@ -67,8 +67,32 @@
     };
     if(reduce.addEventListener)reduce.addEventListener('change',onReduce);
     else if(reduce.addListener)reduce.addListener(onReduce);
+    // One thin viewport band identifies the current section without scroll polling.
+    const links=[...island.querySelectorAll('a[href^="#"]')];
+    const sections=[...document.querySelectorAll('main>[data-scene]')];
+    let sectionObserver;
+    function mark(id){
+      for(const link of links){
+        if(link.getAttribute('href')==='#'+id)link.setAttribute('aria-current','location');
+        else link.removeAttribute('aria-current');
+      }
+    }
+    function track(){
+      sectionObserver?.disconnect();
+      if(!('IntersectionObserver'in window))return;
+      const height=document.documentElement.clientHeight,y=Math.min(height-2,Math.max(70,Math.round(height*.24)));
+      sectionObserver=new IntersectionObserver(entries=>{
+        const hit=entries.find(entry=>entry.isIntersecting);
+        if(hit)mark(hit.target.id);
+        else if(entries.some(entry=>links.some(link=>link.getAttribute('href')==='#'+entry.target.id)))mark('');
+      },{rootMargin:'-'+y+'px 0px -'+Math.max(0,height-y-2)+'px 0px'});
+      sections.forEach(section=>sectionObserver.observe(section));
+    }
+    window.addEventListener('resize',track,{passive:true});
+    window.addEventListener('pageshow',track);
     island.hidden=false;
     root.classList.add('island-enabled');
+    track();
   }
 
   // A visible, nonblocking brand introduction on each full navigation.

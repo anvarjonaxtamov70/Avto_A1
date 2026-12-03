@@ -554,6 +554,12 @@ async function verifyShopCards(browser,base){
   assert.deepEqual(await page.evaluate(()=>({x:scrollX,y:scrollY})),scrollBefore,'Hover does not move document scroll');
   assert.deepEqual(await card.boundingBox(),before,'Hover preserves card geometry');
   assert.deepEqual(await page.locator('.shop-card.wholesale').boundingBox(),otherBefore,'Hover preserves neighbouring geometry');
+  const action=await card.locator('.shop-action').boundingBox();
+  assert.ok(action&&action.width>before.width*.75,'Single spacious shop action');
+  await page.setViewportSize({width:390,height:844});
+  const mobile=await page.locator('.shop-card.retail').boundingBox(),mobileOther=await page.locator('.shop-card.wholesale').boundingBox();
+  assert.ok(mobile&&mobileOther&&mobileOther.y>=mobile.y+mobile.height,'Portrait shops stack');
+  await page.setViewportSize({width:1440,height:1000});
   await page.locator('.header').hover();
   await page.keyboard.press('Tab');
   await card.focus();
@@ -633,6 +639,12 @@ async function verifyCompactNavigation(browser,base){
   assert.equal(await page.locator('#showcase-query,.showcase-search,input[type="search"]').count(),0);
   assert.equal(await island.isVisible(),true);
   assert.equal(await island.evaluate(el=>el.inert),false);
+  await page.waitForFunction(()=>document.querySelector('.island-catalog').getAttribute('aria-current')==='location');
+  await toggle.click();
+  assert.equal(await panel.locator('a[href="#showcase"]').getAttribute('aria-current'),'location');
+  await panel.locator('a[href="#contact"]').click();
+  await page.waitForFunction(()=>document.querySelector('#island-panel a[href="#contact"]').getAttribute('aria-current')==='location');
+  assert.equal(await page.locator('.island-catalog').getAttribute('aria-current'),null);
   await page.setViewportSize({width:844,height:390});
   await toggle.click();
   const rect=await panel.boundingBox();
