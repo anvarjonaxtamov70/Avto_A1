@@ -4,7 +4,7 @@
   const button=document.getElementById('cinematic-toggle');
   const slots=Array.from(document.querySelectorAll('video[data-cinematic-src]')).map(video=>({
     video, host:video.closest('[data-cinematic]'), source:video.dataset.cinematicSrc||'',
-    visible:false, hovered:false, failed:false
+    visible:false, hovered:false, failed:false, frame:null
   })).filter(s=>s.host&&/^media\/[a-z0-9][a-z0-9-]{0,79}\.mp4$/.test(s.source));
   // No approved media means a completely static site, with no media requests.
   if(!button||!slots.length||typeof IntersectionObserver!=='function')return;
@@ -27,7 +27,13 @@
     button.textContent=userPaused?(ru?'Включить видео':'Videoni yoqish'):(ru?'Остановить видео':'Videoni to‘xtatish');
     button.setAttribute('aria-pressed',String(userPaused));
   }
-  function showArtwork(slot){slot.host.classList.remove('media-playing');}
+  function showArtwork(slot){
+    if(slot.frame!==null){
+      slot.video.cancelVideoFrameCallback(slot.frame);
+      slot.frame=null;
+    }
+    slot.host.classList.remove('media-playing');
+  }
   function showVideo(slot){
     if(active!==slot||!allowed()||!slot.visible||slot.failed)return;
     // The hidden 3D controls must never retain keyboard focus.
@@ -35,6 +41,21 @@
       button.focus({preventScroll:true});
     }
     slot.host.classList.add('media-playing');
+  }
+  function revealOnFrame(slot){
+    const video=slot.video;
+    if(active!==slot||slot.frame!==null||slot.host.classList.contains('media-playing'))return;
+    if(video.paused||video.readyState<video.HAVE_CURRENT_DATA)return;
+    if(typeof video.requestVideoFrameCallback!=='function'){
+      showVideo(slot);
+      return;
+    }
+    const frame=video.requestVideoFrameCallback(()=>{
+      if(slot.frame!==frame)return;
+      slot.frame=null;
+      showVideo(slot);
+    });
+    slot.frame=frame;
   }
   function stop(){
     generation++;
@@ -60,8 +81,7 @@
     }
     try{
       Promise.resolve(v.play()).then(()=>{
-        if(token===generation&&active===next&&allowed()){showVideo(next);}
-        else if(active!==next)v.pause();
+        if(active!==next)v.pause();
       },reject);
     }catch(_){reject();}
   }
@@ -89,7 +109,9 @@
     observer.observe(slot.host);
     // A waiting/stalled decoder must leave the original artwork visible.
     for(const name of ['waiting','stalled','emptied'])v.addEventListener(name,()=>{if(active===slot)showArtwork(slot);});
-    v.addEventListener('playing',()=>showVideo(slot));
+    v.addEventListener('playing',()=>revealOnFrame(slot));
+    // A network stall may clear without another playing event if data stayed buffered.
+    v.addEventListener('timeupdate',()=>revealOnFrame(slot));
     v.addEventListener('error',()=>{slot.failed=true;if(active===slot)stop();reconcile();});
     if(slot.host.dataset.cinematic!=='hover')continue;
     slot.host.addEventListener('pointerenter',event=>{
