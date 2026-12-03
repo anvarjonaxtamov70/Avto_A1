@@ -16,3 +16,6 @@ Retain owned illustrative SVGs (not photos), neutralize blue strokes, simplify c
 
 ## V5 — graphite continuity and material lighting
 All scenes use dark neutral surfaces with distinct levels of contrast. The shop focus outline remains visible on dark. A restrained, one-shot heading entrance is an optional enhancement; reduced motion and unsupported observers retain full content. The procedural shader separates broad fill, narrow metal highlights and ceramic shading with tone compression. Rotor slots are combined into one equivalent rounded vector path and superseded styling removed. Pixel tests verify tonal range, not photorealism; real visual review and approved photography remain pending.
+
+## V6 — responsive touch and finite rotation
+Tap rotation now eases over 280 ms and coalesces rapid taps toward the intended final orientation; horizontal drag cancels the turn, vertical scrolling stays native, reduced motion settles immediately. Full-width mobile CTA and restrained control press feedback. Context loss restores static artwork and moves keyboard focus to the shop CTA if needed. Synthetic touch direction, visible pixel change and simulated GPU loss are covered; actual iPhone touch/thermal performance remains unmeasured.

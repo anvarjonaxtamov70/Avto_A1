@@ -119,14 +119,15 @@
     if(w.navigator.connection?.saveData)return;
     const canvas=d.createElement('canvas');canvas.className='studio-canvas';canvas.setAttribute('aria-hidden','true');
     let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null,mediaObserver=null;
-    let separation=0,target=0,tween=null,last=null;
+    let separation=0,target=0,tween=null,last=null,turning=null;
     function fallback(){
       if(frame)w.cancelAnimationFrame(frame);frame=0;
       observer?.disconnect();resize?.disconnect();mediaObserver?.disconnect();
       w.removeEventListener('resize',request);w.removeEventListener('scroll',onScroll);d.removeEventListener('visibilitychange',request);
       if(reduce.removeEventListener)reduce.removeEventListener('change',settleMotion);else reduce.removeListener?.(settleMotion);
       if(view&&!gl.isContextLost())view.dispose();view=null;
-      host.classList.remove('studio-ready');canvas.remove();controls.hidden=true;tween=null;
+      if(controls.contains(d.activeElement))hero.querySelector('.signature-hero-cta')?.focus({preventScroll:true});
+      host.classList.remove('studio-ready');canvas.remove();controls.hidden=true;tween=turning=drag=null;
     }
     function draw(now){
       frame=0;if(!view||!visible||d.hidden||host.closest('.media-playing'))return;
@@ -135,15 +136,16 @@
       const width=Math.max(1,Math.round(r.width*ratio)),height=Math.max(1,Math.round(r.height*ratio));
       if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
       if(tween){const t=reduce.matches?1:Math.min(1,Math.max(0,(now-tween.start)/420));separation=tween.from+(target-tween.from)*(1-Math.pow(1-t,3));if(t===1)tween=null;}
+      if(turning){const t=reduce.matches?1:Math.min(1,Math.max(0,(now-turning.start)/280));yaw=turning.from+(turning.to-turning.from)*(1-Math.pow(1-t,3));if(t===1){yaw%=2*Math.PI;turning=null;}}
       const scene=hero.getBoundingClientRect(),pose=reduce.matches?0:scrollPose(scene.top,scene.height);
       const next=[width,height,yaw+pose,separation];
-      if(last&&next.every((value,i)=>value===last[i])){if(tween)request();return;}
-      try{view.draw(...next);last=next;if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(tween)request();}
+      if(last&&next.every((value,i)=>value===last[i])){if(tween||turning)request();return;}
+      try{view.draw(...next);last=next;if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(tween||turning)request();}
       catch(_){fallback();}
     }
     function request(){if(view&&!frame&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
     function onScroll(){if(!reduce.matches)request();}
-    function settleMotion(){if(reduce.matches&&tween){separation=target;tween=null;}request();}
+    function settleMotion(){if(reduce.matches){if(tween){separation=target;tween=null;}if(turning){yaw=turning.to%(2*Math.PI);turning=null;}}request();}
     try{
       gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true});
       if(!gl)return;
@@ -156,13 +158,13 @@
       const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
       if(!drag.active){
         if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>8){drag=null;return;}
-        if(Math.abs(dx)<8)return;drag.active=true;
+        if(Math.abs(dx)<8)return;drag.active=true;turning=null;
         try{canvas.setPointerCapture(event.pointerId);}catch(_){}
       }
       yaw=(yaw+dx*.012)%(2*Math.PI);drag.x=event.clientX;drag.y=event.clientY;request();
     });
     for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleave'])canvas.addEventListener(name,event=>{if(drag?.id===event.pointerId)drag=null;});
-    turn.addEventListener('click',()=>{yaw=(yaw+Math.PI/4)%(2*Math.PI);request();});
+    turn.addEventListener('click',()=>{const to=(turning?.to??yaw)+Math.PI/4;if(reduce.matches){yaw=to%(2*Math.PI);turning=null;}else turning={from:yaw,to,start:w.performance.now()};request();});
     split.addEventListener('click',()=>{target=target?0:1;split.setAttribute('aria-pressed',String(!!target));if(reduce.matches){separation=target;tween=null;}else tween={from:separation,start:w.performance.now()};request();});
     if(reduce.addEventListener)reduce.addEventListener('change',settleMotion);else reduce.addListener?.(settleMotion);
     if('ResizeObserver'in w){resize=new w.ResizeObserver(request);resize.observe(host);}
@@ -171,7 +173,7 @@
     mediaObserver=new w.MutationObserver(request);mediaObserver.observe(hero,{attributes:true,attributeFilter:['class']});
     w.addEventListener('scroll',onScroll,{passive:true});
     d.addEventListener('visibilitychange',request);
-    w.addEventListener('pagehide',()=>{if(frame)w.cancelAnimationFrame(frame);frame=0;drag=null;if(tween){separation=target;tween=null;}});
+    w.addEventListener('pagehide',()=>{if(frame)w.cancelAnimationFrame(frame);frame=0;drag=null;if(tween){separation=target;tween=null;}if(turning){yaw=turning.to%(2*Math.PI);turning=null;}});
     w.addEventListener('pageshow',()=>{last=null;request();});
     request();
   }

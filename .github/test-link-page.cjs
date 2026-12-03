@@ -695,7 +695,7 @@ async function verifyStudio(browser,base){
   assert.equal(await page.locator('.hero-spark').evaluate(el=>Number(getComputedStyle(el).opacity)>.8),true);
   assert.deepEqual(errors,[]);
  }finally{await context.close();}
- const real=await browser.newContext({viewport:{width:1024,height:768}});
+ const real=await browser.newContext({viewport:{width:1024,height:768},hasTouch:true});
  try{
   await mockCatalog(real);
   // Software rendering is permitted only for this test; production keeps its GPU guard.
@@ -731,7 +731,7 @@ async function verifyStudio(browser,base){
     const before=await page.evaluate(()=>window.__studioDraws);
     await page.locator('#studio-turn').click();
     await page.waitForFunction(n=>window.__studioDraws>n,before);
-    await page.waitForTimeout(180);
+    await page.waitForTimeout(400);
     const settled=await page.evaluate(()=>window.__studioDraws);
     await page.waitForTimeout(180);
     assert.equal(await page.evaluate(()=>window.__studioDraws),settled,'No continuous render loop');
@@ -783,7 +783,35 @@ async function verifyStudio(browser,base){
     checkPixels(await pixels());
     await page.screenshot({path:join(dir,tag+'-mobile.png'),animations:'disabled'});
     assert.equal(await page.locator('.studio-canvas').count(),1);
-    console.log('PASS studio WebGL: nonblank pixels, split/reassemble, reversible scroll, reduced motion, offscreen idle, responsive screenshots');
+    const canvas=page.locator('.studio-canvas'),bounds=await canvas.boundingBox();
+    assert.equal(await canvas.evaluate(el=>getComputedStyle(el).touchAction),'pan-y');
+    assert.ok(bounds&&bounds.width>140&&bounds.height>150);
+    const touch=(dx,dy)=>canvas.evaluate((el,[dx,dy])=>{
+      const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+      for(const [type,offset] of [['pointerdown',0],['pointermove',1],['pointerup',1]]){
+        el.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:42,pointerType:'touch',isPrimary:true,button:0,buttons:type==='pointerup'?0:1,clientX:x+dx*offset,clientY:y+dy*offset}));
+      }
+    },[dx,dy]);
+    const prior=await pixels();
+    await touch(0,45);
+    await page.waitForTimeout(100);
+    assert.equal((await pixels()).hash,prior.hash,'Vertical gesture does not rotate model');
+    const touchDraws=await page.evaluate(()=>window.__studioDraws);
+    await touch(70,3);
+    await page.waitForFunction(n=>window.__studioDraws>n,touchDraws);
+    const rotated=await pixels();checkPixels(rotated);
+    assert.notEqual(rotated.hash,prior.hash,'Horizontal touch changes actual pose');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    const turn=page.locator('#studio-turn');
+    await turn.focus();
+    const loss=await page.evaluate(()=>{const ext=window.__studioGL.getExtension('WEBGL_lose_context');if(!ext)return false;ext.loseContext();return true;});
+    if(loss){
+      await canvas.waitFor({state:'detached'});
+      assert.equal(await turn.isVisible(),false);
+      assert.equal(await page.locator('.hero-spark').evaluate(el=>Number(getComputedStyle(el).opacity)>.8),true);
+      assert.equal(await page.locator('.signature-hero-cta').evaluate(el=>document.activeElement===el),true);
+    }
+    console.log('PASS studio WebGL: pixel bounds, finite turn, split/reassemble, native scroll, touch direction, fallback and responsive screenshots');
   }else console.log('Studio WebGL unavailable on runner; static fallback verified');
   assert.deepEqual(errors,[]);
  }finally{await real.close();}
