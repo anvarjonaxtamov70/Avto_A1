@@ -703,6 +703,36 @@ async function verifyStudio(browser,base){
   assert.deepEqual(errors,[]);
  }finally{await real.close();}
 }
+async function verifyShortLandscape(browser,base){
+ const context=await browser.newContext({viewport:{width:568,height:320},hasTouch:true,reducedMotion:'reduce'});
+ try{
+  const page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/');
+  for(const [width,height] of [[568,320],[667,375],[844,390],[932,430]]){
+   await page.setViewportSize({width,height});
+   for(const locale of ['uz','ru']){
+    if(await page.locator('html').getAttribute('lang')!==locale)await page.locator('#lang-toggle').click();
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    const layout=await page.evaluate(()=>{
+     const rect=selector=>{const r=document.querySelector(selector).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
+     return {art:rect('.hero-art'),copy:rect('.hero-copy'),action:rect('.signature-hero-cta'),header:rect('.header'),overflow:document.documentElement.scrollWidth>innerWidth+1};
+    });
+    assert.equal(layout.overflow,false,'Landscape page overflow '+width+' '+locale);
+    assert.ok(layout.copy.right<=layout.art.left+1,'Landscape art and copy separate '+width+' '+locale);
+    assert.ok(layout.action.height>=44&&layout.action.top>=layout.header.bottom-1&&layout.action.bottom<=height,'Landscape CTA on first screen '+width+' '+locale);
+    assert.ok(layout.art.width>=140&&layout.art.height>=168,'Landscape artwork readable');
+   }
+  }
+  await page.setViewportSize({width:390,height:844});
+  await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  const portrait=await page.evaluate(()=>({art:document.querySelector('.hero-art').getBoundingClientRect().bottom,copy:document.querySelector('.hero-copy').getBoundingClientRect().top}));
+  assert.ok(portrait.art<=portrait.copy+1,'Return to stacked portrait');
+  assert.deepEqual(errors,[]);
+  console.log('PASS short landscape and portrait restoration, UZ/RU');
+ }finally{await context.close();}
+}
+
 async function verifyDeployedRoot(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  try{
@@ -761,6 +791,7 @@ async function verifyDeployedRoot(browser,base){
         await verifyShopCards(browser,base);
         await verifyCompactNavigation(browser,base);
         await verifyStudio(browser,base);
+        await verifyShortLandscape(browser,base);
         await verifyDeployedRoot(browser,base);
       }finally{await browser.close();}
     }
