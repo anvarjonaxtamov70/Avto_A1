@@ -335,9 +335,14 @@ async function verifyFluid(browser,base){
   const page=await context.newPage();
   await page.goto(base+'/links/');
   await page.waitForFunction(()=>window.__introObserved);
+  assert.equal(await page.locator('#brand-intro').evaluate(el=>el.parentElement.classList.contains('hero-art')),true,'Opening title belongs to stage');
+  assert.equal(await page.locator('#brand-intro').evaluate(el=>getComputedStyle(el).pointerEvents),'none','Opening does not block interaction');
+  assert.ok(await page.locator('.signature-hero-cta').isVisible());
   assert.ok(await page.locator('#brand-intro').evaluate(el=>parseFloat(getComputedStyle(el).animationDuration)<=1.1),'Intro duration budget');
   await page.locator('#brand-intro').waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>window.__introSurvivedScroll),true,'Restoration scroll does not cancel intro');
+  assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('film-opening')),false,'Opening class released');
+  assert.equal(await page.locator('.hero-line').first().evaluate(el=>getComputedStyle(el).opacity),'1');
   await page.waitForFunction(()=>window.__studioAttempts.length>0);
   const attempts=await page.evaluate(()=>window.__studioAttempts);
   assert.ok(attempts.length>=1&&attempts.length<=2&&attempts.every(x=>x.introHidden),'WebGL initialization begins after intro, at most one retry');

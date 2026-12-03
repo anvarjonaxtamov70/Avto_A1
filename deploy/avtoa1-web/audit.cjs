@@ -82,7 +82,9 @@ function inspect(response,body,kind){
 }
 async function get(url,kind){
   const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Cache-Control':'no-cache'}});
-  inspect(res,await res.text(),kind);
+  const body=await res.text();
+  inspect(res,body,kind);
+  if(kind==='home'||kind==='fallback')console.log('LIVE asset versions '+url+' '+assetVersions(body)+' '+cacheEvidence(res));
   console.log('PASS '+kind+' '+url);
 }
 
@@ -90,6 +92,12 @@ async function get(url,kind){
 const {createHash}=require('node:crypto');
 const fs=require('node:fs'),path=require('node:path');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
+function assetVersions(html){
+  return [...html.matchAll(/(?:src|href)="\.\/([a-z-]+\.(?:js|css))\?v=(\d+)"/g)].map(m=>m[1]+'@'+m[2]).join(', ')||'(no version tags)';
+}
+function cacheEvidence(res){
+  return ['cf-cache-status','age','etag','cache-control'].map(name=>name+'='+String(res.headers.get(name)||'-').slice(0,160)).join(' ');
+}
 function releaseAssets(html){
   const expected=['style.css','signature.css','motion.js','analytics.js','experience.js','cinematic.js','studio.js'];
   const found=[...html.matchAll(/(?:src|href)="\.\/([a-z-]+\.(?:js|css))([^"]*)"/g)].map(m=>{
@@ -156,7 +164,9 @@ async function verifyRelease(){
   await runChecks(tasks,async({origin,asset})=>{
     const url=origin+asset.url;
     const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Cache-Control':'no-cache'}});
-    await verifyAsset(res,asset,url);
+    try{await verifyAsset(res,asset,url);}catch(error){
+      throw Error(error.message+'; expected_bytes='+asset.bytes.length+'; expected_sha256='+digest(asset.bytes)+'; '+cacheEvidence(res));
+    }
     console.log('PASS release bytes and MIME '+url);
   });
 }
@@ -172,5 +182,5 @@ async function main(){
   });
 }
 
-module.exports={inspect,googlebotAllowed,releaseAssets,verifyBytes,releasePlan,verifyAsset,runChecks};
+module.exports={inspect,googlebotAllowed,releaseAssets,verifyBytes,releasePlan,verifyAsset,runChecks,assetVersions,cacheEvidence};
 if(require.main===module)main().then(()=>process.argv.includes('--verify-release')?verifyRelease():undefined).catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -176,6 +176,7 @@
     ended=true;
     clearTimeout(timer);
     intro.hidden=true;
+    root.classList.remove('film-opening');
     intro.classList.remove('is-playing');
     intro.removeEventListener('animationend',onAnimationEnd);
     intro.removeEventListener('animationcancel',onAnimationEnd);
@@ -188,6 +189,7 @@
   function onAnimationEnd(event){if(event.target===intro)finish();}
   function onVisibility(){if(document.hidden)finish();}
   function onMotionChange(){if(reduce.matches)finish();}
+  root.classList.add('film-opening');
   intro.hidden=false;
   intro.classList.add('is-playing');
   intro.addEventListener('animationend',onAnimationEnd);
