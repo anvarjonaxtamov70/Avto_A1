@@ -513,9 +513,9 @@ async function verifyScenes(browser,base){
   }));
   const before=await snap();
   assert.deepEqual(before.map(s=>s.key),['hero','shops','catalog','contact','visit']);
-  assert.deepEqual(before.slice(1).map(s=>s.bg),['rgb(242, 242, 242)','rgb(20, 23, 27)','rgb(34, 38, 43)','rgb(11, 12, 14)']);
+  assert.deepEqual(before.slice(1).map(s=>s.bg),['rgb(24, 27, 31)','rgb(16, 18, 20)','rgb(29, 32, 36)','rgb(11, 12, 14)']);
   assert.ok(before.every(s=>s.position==='relative'&&Math.abs(s.width-390)<1&&Math.abs(s.left)<1),'Full-bleed scene boundaries');
-  assert.equal(await page.locator('#shops h2').evaluate(el=>getComputedStyle(el).color),'rgb(21, 23, 26)');
+  assert.equal(await page.locator('#shops h2').evaluate(el=>getComputedStyle(el).color),'rgb(245, 245, 245)');
   for(const progress of [.01,.06,.3,.68,1,.3,0]){
     await page.evaluate(p=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*p,behavior:'instant'}),progress);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
@@ -722,11 +722,11 @@ async function verifyStudio(browser,base){
     const pixels=()=>page.evaluate(()=>{
       const gl=window.__studioGL,w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,data=new Uint8Array(w*h*4);
       gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
-      let count=0,hash=0,minX=w,minY=h,maxX=0,maxY=0;
-      for(let i=0;i<data.length;i+=4)if(data[i+3]>80){count++;const x=(i/4)%w,y=Math.floor(i/4/w);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);hash=(Math.imul(hash,31)+data[i]+data[i+1]*3+x+y)>>>0;}
-      return {count,hash,minX,minY,maxX,maxY,w,h,error:gl.getError()};
+      let count=0,hash=0,minX=w,minY=h,maxX=0,maxY=0,low=255,high=0;
+      for(let i=0;i<data.length;i+=4)if(data[i+3]>80){count++;const lum=(data[i]+data[i+1]+data[i+2])/3;low=Math.min(low,lum);high=Math.max(high,lum);const x=(i/4)%w,y=Math.floor(i/4/w);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);hash=(Math.imul(hash,31)+data[i]+data[i+1]*3+x+y)>>>0;}
+      return {count,hash,minX,minY,maxX,maxY,w,h,low,high,error:gl.getError()};
     });
-    const checkPixels=p=>{assert.equal(p.error,0);assert.ok(p.count>500,'Actual visible 3D pixels');assert.ok(p.minX>0&&p.minY>0&&p.maxX<p.w-1&&p.maxY<p.h-1,'Model fits canvas');};
+    const checkPixels=p=>{assert.equal(p.error,0);assert.ok(p.count>500,'Actual visible 3D pixels');assert.ok(p.high-p.low>35,'Material highlights and shadows remain distinct');assert.ok(p.minX>0&&p.minY>0&&p.maxX<p.w-1&&p.maxY<p.h-1,'Model fits canvas');};
     const initial=await pixels();checkPixels(initial);
     const before=await page.evaluate(()=>window.__studioDraws);
     await page.locator('#studio-turn').click();

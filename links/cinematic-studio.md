@@ -13,3 +13,6 @@ Small eased axial turn of at most 0.78 radians as the hero leaves the viewport. 
 
 ## V4 — shop editorial cards and contextual island
 Retain owned illustrative SVGs (not photos), neutralize blue strokes, simplify card layout and use one wide action with stable hover geometry. The compact island now marks the visible local section via an IntersectionObserver band; no extra scroll handler or polling, same keyboard order and reduced-motion behavior. Portrait shop cards stack; desktop keeps two large panels. Original shop footage still required for video cards.
+
+## V5 — graphite continuity and material lighting
+All scenes use dark neutral surfaces with distinct levels of contrast. The shop focus outline remains visible on dark. A restrained, one-shot heading entrance is an optional enhancement; reduced motion and unsupported observers retain full content. The procedural shader separates broad fill, narrow metal highlights and ceramic shading with tone compression. Rotor slots are combined into one equivalent rounded vector path and superseded styling removed. Pixel tests verify tonal range, not photorealism; real visual review and approved photography remain pending.
