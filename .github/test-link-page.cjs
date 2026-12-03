@@ -7,6 +7,12 @@ const { join } = require('node:path');
 const { chromium, webkit } = require('playwright');
 
 const showcaseCore=require('../links/showcase.js');
+const studioCore=require('../links/studio.js');
+const geometry=studioCore.mesh();
+assert.ok(geometry instanceof Float32Array&&geometry.length>10000&&geometry.length<500000);
+assert.equal(geometry.length%21,0);
+assert.ok(geometry.every(Number.isFinite));
+for(let i=0;i<geometry.length;i+=7)assert.ok(Math.abs(Math.hypot(...geometry.slice(i+3,i+6))-1)<.0001,'Unit mesh normal');
 const fixture=[
  {id:1,name:'Test filtr',category:'gazel-next',categories:['gazel-next','chevy-cobalt','unknown'],code:'A-123',stock:4,price:120000,badge:'new',img:'https://i.ibb.co/test/photo.jpg',images:['https://i.ibb.co/test/photo.jpg','javascript:alert(1)','https://i.ibb.co/test/backup.png']},
  {id:2,name:'Test disk',category:'gazel-next',stock:0,price:80000,badge:'hot',oldPrice:100000},
@@ -45,6 +51,7 @@ const dist=join(root,'deploy/avtoa1-web/dist');
 if(!existsSync(join(dist,'index.html')))execFileSync(process.execPath,[join(root,'deploy/avtoa1-web/build.cjs')],{stdio:'inherit'});
 const assets = {
   '/links/': ['links/index.html','text/html; charset=utf-8'],
+  '/links/studio.js': ['links/studio.js','text/javascript; charset=utf-8'],
   '/links/cinematic.js': ['links/cinematic.js','text/javascript; charset=utf-8'],
   '/links/signature.css': ['links/signature.css','text/css; charset=utf-8'],
   '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
@@ -110,6 +117,11 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('#theme-toggle').count(),0);
     const action=await page.locator('.signature-hero-cta').boundingBox();
     assert.ok(action&&action.height>=44&&action.y>=0&&action.y+action.height<=height,'Hero CTA first screen');
+    const art=await page.locator('.hero-art').boundingBox(),copy=await page.locator('.hero-copy').boundingBox();
+    assert.ok(art&&copy&&art.width>140&&art.height>=190);
+    if(width<=720)assert.ok(art.y+art.height<=copy.y+1,'Portrait art above copy');
+    else assert.ok(copy.x+copy.width<=art.x+1,'Landscape text and art separate');
+    assert.equal(await page.locator('input[type="search"]').count(),0);
     for (const b of buttons) {
       assert.ok(b.height>=280 && b.width>=200,'Primary CTA too small at '+width);
       assert.ok(b.top>=0,'Primary CTA reachable in document at '+width);
@@ -408,7 +420,7 @@ async function verifyFluid(browser,base){
   await page.keyboard.press('Escape');
   await page.locator('#island-panel').waitFor({state:'hidden'});
   await page.locator('#brand-intro').waitFor({state:'hidden'});
-  assert.equal(await page.locator('canvas').count(),0);
+  assert.ok(await page.locator('canvas').count()<=1,'At most one studio renderer');
   const before=await page.locator('#shops .section-part').evaluate(el=>el.style.transform);
   await page.waitForTimeout(250);
   assert.equal(await page.locator('#shops .section-part').evaluate(el=>el.style.transform),before,'No idle background mutation');
@@ -647,6 +659,36 @@ async function verifyDraftWindowRecovery(browser,base){
   console.log('PASS recover from full draft-only recent window with bounded older selection');
  }finally{await context.close();}
 }
+async function verifyStudio(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
+ try{
+  await mockCatalog(context);
+  // A blocked GPU must still present the fallback, CTA and navigation.
+  await context.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind==='webgl'?null:original.call(this,kind,...args);};});
+  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/');await page.locator('.signature-hero-cta').waitFor({state:'visible'});
+  assert.equal(await page.locator('.studio-canvas').count(),0);
+  assert.equal(await page.locator('#studio-turn').isVisible(),false);
+  assert.equal(await page.locator('.hero-spark').evaluate(el=>Number(getComputedStyle(el).opacity)>.8),true);
+  assert.deepEqual(errors,[]);
+ }finally{await context.close();}
+ const real=await browser.newContext({viewport:{width:1024,height:768}});
+ try{
+  await mockCatalog(real);const page=await real.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/');await page.locator('.signature-hero-cta').waitFor({state:'visible'});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  if(await page.locator('.studio-canvas').count()){
+    await page.locator('#studio-turn').waitFor({state:'visible'});
+    assert.ok(await page.locator('.studio-canvas').evaluate(el=>el.width>0&&el.height>0&&Math.max(el.width,el.height)<=1000));
+    await page.locator('#studio-turn').click();
+    await page.setViewportSize({width:390,height:844});
+    await page.waitForFunction(()=>document.querySelector('.studio-canvas')?.width<=Math.ceil(innerWidth*1.6));
+    assert.equal(await page.locator('.studio-canvas').count(),1);
+    console.log('PASS studio WebGL context available: rendering, rotation control, resize');
+  }else console.log('Studio WebGL unavailable on runner; static fallback verified');
+  assert.deepEqual(errors,[]);
+ }finally{await real.close();}
+}
 async function verifyDeployedRoot(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  try{
@@ -704,6 +746,7 @@ async function verifyDeployedRoot(browser,base){
         await verifyScenes(browser,base);
         await verifyShopCards(browser,base);
         await verifyCompactNavigation(browser,base);
+        await verifyStudio(browser,base);
         await verifyDeployedRoot(browser,base);
       }finally{await browser.close();}
     }
