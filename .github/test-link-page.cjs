@@ -117,6 +117,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(business.telephone,'+998882893030');
     assert.equal(await page.locator('meta[property="og:image"]').getAttribute('content'),'https://avtoa1.uz/icons/icon-512.png');
     assert.equal(await page.locator('.preferences').isVisible(),javaScriptEnabled);
+    assert.equal(await page.locator('#copy-address').isVisible(),javaScriptEnabled);
     assert.equal(await page.locator('html').getAttribute('lang'),'uz');
     assert.ok(await page.locator('h1').isVisible());
     assert.ok(await page.locator('.shop-card').count()===2);
@@ -644,6 +645,33 @@ async function verifyCompactNavigation(browser,base){
   console.log('PASS compact navigation, touch targets, keyboard focus, outside close and landscape');
  }finally{await context.close();}
 }
+async function verifyAddressCopy(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
+ try{
+  await context.addInitScript(()=>{
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+    async writeText(text){window.copiedAddress=text;}
+   }});
+  });
+  const page=await context.newPage();
+  await page.goto(base+'/#location');
+  const copy=page.locator('#copy-address'),status=page.locator('#copy-address-status');
+  await copy.tap();
+  assert.equal(await page.evaluate(()=>window.copiedAddress),'Yangi Samarqand zapchast bozori, 19-sektor, 2-do‘kon');
+  assert.equal(await status.textContent(),'Manzil nusxalandi.');
+  await page.locator('#lang-toggle').click();
+  assert.equal(await status.textContent(),'');
+  assert.equal(await copy.textContent(),'Скопировать адрес');
+  await copy.focus();await copy.press('Enter');
+  assert.equal(await page.evaluate(()=>window.copiedAddress),'Новый рынок автозапчастей Самарканда, 19-й сектор, магазин № 2');
+  assert.equal(await status.textContent(),'Адрес скопирован.');
+  await page.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw new Error('Denied');};});
+  await copy.tap();
+  assert.equal(await status.textContent(),'Скопируйте адрес вручную.');
+  assert.match(await page.evaluate(()=>getSelection().toString()),/Самарканда[\s\S]+магазин № 2/);
+  console.log('PASS bilingual address copy and manual selection after clipboard denial');
+ }finally{await context.close();}
+}
 async function verifyStudio(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
  try{
@@ -978,6 +1006,7 @@ async function verifyDeployedRoot(browser,base){
         await verifyScenes(browser,base);
         await verifyShopCards(browser,base);
         await verifyCompactNavigation(browser,base);
+        await verifyAddressCopy(browser,base);
         await verifyStudio(browser,base);
         await verifyShortLandscape(browser,base);
         await verifyScrollFilm(browser,base);
