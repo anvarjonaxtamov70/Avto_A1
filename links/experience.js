@@ -117,24 +117,29 @@
   if(!intro||reduce.matches||document.hidden)return;
   let timer=0;
   let ended=false;
-  const triggers=['pointerdown','keydown','wheel','touchstart','scroll'];
+  // Scroll restoration and viewport changes are not deliberate user input.
+  const triggers=['pointerdown','keydown','wheel','touchstart'];
   function finish(){
     if(ended)return;
     ended=true;
     clearTimeout(timer);
     intro.hidden=true;
     intro.classList.remove('is-playing');
+    intro.removeEventListener('animationend',onAnimationEnd);
+    intro.removeEventListener('animationcancel',onAnimationEnd);
     triggers.forEach(type=>window.removeEventListener(type,finish));
     document.removeEventListener('visibilitychange',onVisibility);
     window.removeEventListener('pagehide',finish);
     if(reduce.removeEventListener)reduce.removeEventListener('change',onMotionChange);
     else reduce.removeListener?.(onMotionChange);
   }
+  function onAnimationEnd(event){if(event.target===intro)finish();}
   function onVisibility(){if(document.hidden)finish();}
   function onMotionChange(){if(reduce.matches)finish();}
   intro.hidden=false;
   intro.classList.add('is-playing');
-  intro.addEventListener('animationend',event=>{if(event.target===intro)finish();});
+  intro.addEventListener('animationend',onAnimationEnd);
+  intro.addEventListener('animationcancel',onAnimationEnd);
   triggers.forEach(type=>window.addEventListener(type,finish,{passive:true,once:true}));
   document.addEventListener('visibilitychange',onVisibility);
   window.addEventListener('pagehide',finish,{once:true});

@@ -309,8 +309,20 @@ async function verifyFluid(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
  try{
   await context.addInitScript(()=>{
-    window.__introObserved=false;
-    const watch=new MutationObserver(()=>{const e=document.getElementById('brand-intro');if(e&&!e.hidden&&e.classList.contains('is-playing'))window.__introObserved=true;});
+    window.__introObserved=false;window.__studioAttempts=[];window.__introSurvivedScroll=false;
+    const original=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(kind,...args){
+      if(kind==='webgl')window.__studioAttempts.push({introHidden:document.getElementById('brand-intro').hidden});
+      return original.call(this,kind,...args);
+    };
+    const watch=new MutationObserver(()=>{
+      const e=document.getElementById('brand-intro');
+      if(e&&!e.hidden&&e.classList.contains('is-playing')&&!window.__introObserved){
+        window.__introObserved=true;
+        window.dispatchEvent(new Event('scroll'));
+        window.__introSurvivedScroll=!e.hidden;
+      }
+    });
     watch.observe(document,{subtree:true,attributes:true,childList:true});
   });
   const page=await context.newPage();
@@ -318,6 +330,9 @@ async function verifyFluid(browser,base){
   await page.waitForFunction(()=>window.__introObserved);
   assert.ok(await page.locator('#brand-intro').evaluate(el=>parseFloat(getComputedStyle(el).animationDuration)<=.8),'Intro duration budget');
   await page.locator('#brand-intro').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.__introSurvivedScroll),true,'Restoration scroll does not cancel intro');
+  await page.waitForFunction(()=>window.__studioAttempts.length>0);
+  assert.deepEqual(await page.evaluate(()=>window.__studioAttempts),[{introHidden:true}],'WebGL initialization begins after intro');
   await page.reload();
   await page.waitForFunction(()=>window.__introObserved);
   const toggle=page.locator('#island-toggle');
@@ -577,10 +592,10 @@ async function verifyStudio(browser,base){
   // Software rendering is permitted only for this test; production keeps its GPU guard.
   await real.addInitScript(()=>{
     const original=HTMLCanvasElement.prototype.getContext;
-    window.__studioContext=false;window.__studioDraws=0;
+    window.__studioContext=false;window.__studioDraws=0;window.__studioAttempted=false;
     HTMLCanvasElement.prototype.getContext=function(kind,options,...args){
       const result=original.call(this,kind,kind==='webgl'?{...options,failIfMajorPerformanceCaveat:false}:options,...args);
-      if(kind==='webgl'&&result){window.__studioContext=true;window.__studioGL=result;}
+      if(kind==='webgl'){window.__studioAttempted=true;if(result){window.__studioContext=true;window.__studioGL=result;}}
       return result;
     };
     if(typeof WebGLRenderingContext!=='undefined'){
@@ -590,6 +605,7 @@ async function verifyStudio(browser,base){
   });
   const page=await real.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/');await page.locator('.signature-hero-cta').waitFor({state:'visible'});
+  await page.waitForFunction(()=>window.__studioAttempted);
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   if(await page.evaluate(()=>window.__studioContext)){
     assert.equal(await page.locator('.studio-canvas').count(),1,'Available WebGL must render, not silently fall back');

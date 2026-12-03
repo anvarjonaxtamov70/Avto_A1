@@ -2,7 +2,19 @@
 (function(root,factory){
   const core=factory();
   if(typeof module==='object'&&module.exports)module.exports=core;
-  else if(root.document)core.mount(root);
+  else if(root.document){
+    // Avoid synchronous shader/mesh initialization competing with the first
+    // visible brand frame. Static artwork and navigation stay available.
+    const intro=root.document.getElementById('brand-intro');
+    const start=()=>root.requestAnimationFrame(()=>core.mount(root));
+    if(!root.requestAnimationFrame)core.mount(root);
+    else if(intro&&!intro.hidden&&root.MutationObserver){
+      const observer=new root.MutationObserver(()=>{
+        if(intro.hidden){observer.disconnect();start();}
+      });
+      observer.observe(intro,{attributes:true,attributeFilter:['hidden']});
+    }else start();
+  }
 })(typeof window==='object'?window:globalThis,function(){
   // Original illustrative spark plug geometry, not a specific stocked SKU.
   // Interleaved position, normal and material. No CDN, texture or frame loop.
