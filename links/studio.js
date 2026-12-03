@@ -162,7 +162,9 @@
       if(tween){const t=reduce.matches?1:Math.min(1,Math.max(0,(now-tween.start)/420));separation=tween.from+(target-tween.from)*(1-Math.pow(1-t,3));if(t===1)tween=null;}
       if(turning){const t=reduce.matches?1:Math.min(1,Math.max(0,(now-turning.start)/280));yaw=turning.from+(turning.to-turning.from)*(1-Math.pow(1-t,3));if(t===1){yaw%=2*Math.PI;turning=null;}}
       const scene=hero.getBoundingClientRect(),pose=reduce.matches?0:scrollPose(scene.top,scene.height);
-      const next=[width,height,yaw+pose,separation];
+      // Scroll separates the assembly without overriding manual separation.
+      const cinematic=reduce.matches?0:Math.min(.65,pose/.78*.65);
+      const next=[width,height,yaw+pose,Math.max(separation,cinematic)];
       if(last&&next.every((value,i)=>value===last[i])){if(tween||turning)request();return;}
       try{view.draw(...next);last=next;if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(host.dataset.studioState!=='ready')host.dataset.studioState='ready';if(tween||turning)request();}
       catch(_){fallback();}

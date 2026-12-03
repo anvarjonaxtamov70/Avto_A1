@@ -109,6 +109,7 @@
   const art=hero?.querySelector('.hero-art'),copy=hero?.querySelector('.hero-copy');
   const cards=[...document.querySelectorAll('#shops .shop-card')].map(card=>({card,visual:card.querySelector('.shop-visual')})).filter(x=>x.visual);
   const headings=[...document.querySelectorAll('main>[data-scene]:not(.hero) h2')];
+  const scenes=headings.map(h=>h.closest('[data-scene]'));
   const clamp=n=>Math.max(0,Math.min(1,n));
   const smooth=n=>n*n*(3-2*n);
   let filmFrame=0,filmSuspended=false;
@@ -121,7 +122,7 @@
   }
   function clearFilm(){
     if(filmFrame)cancelAnimationFrame(filmFrame);filmFrame=0;
-    for(const el of [art,copy,...cards.map(c=>c.visual),...headings]){
+    for(const el of [art,copy,...cards.map(c=>c.visual),...headings,...scenes]){
       if(!el)continue;
       for(const key of Object.keys(values.get(el)||{}))el.style.removeProperty(key);
       values.delete(el);
@@ -135,7 +136,8 @@
     const headingRects=headings.map(x=>x.parentElement.getBoundingClientRect());
     if(h){
       const p=smooth(clamp(-h.top/Math.max(1,h.height*.62)));
-      set(art,{'--film-art-y':(-70*p).toFixed(1)+'px','--film-art-yaw':(52*p).toFixed(1)+'deg','--film-art-angle':(-22*p).toFixed(1)+'deg','--film-art-scale':(1+.16*p).toFixed(3),'--film-ring-angle':(115*p).toFixed(1)+'deg','--film-ring-scale':(1+.24*p).toFixed(3),'--film-light-y':(46*p).toFixed(1)+'px','--film-light-scale':(1+.32*p).toFixed(3)});
+      const burst=smooth(clamp(p/.75));
+      set(art,{'--film-art-y':(-70*p).toFixed(1)+'px','--film-art-yaw':(52*p).toFixed(1)+'deg','--film-art-angle':(-22*p).toFixed(1)+'deg','--film-art-scale':(1+.08*p).toFixed(3),'--film-terminal-y':(-20*burst).toFixed(1)+'px','--film-insulator-y':(-7*burst).toFixed(1)+'px','--film-shell-y':(5*burst).toFixed(1)+'px','--film-tip-y':(21*burst).toFixed(1)+'px','--film-axis-opacity':(.7*burst).toFixed(3),'--film-ring-angle':(115*p).toFixed(1)+'deg','--film-ring-scale':(1+.24*p).toFixed(3),'--film-light-y':(46*p).toFixed(1)+'px','--film-light-scale':(1+.32*p).toFixed(3)});
       set(copy,{'--film-copy-y':(-18*p).toFixed(1)+'px','--film-sub-y':(-9*p).toFixed(1)+'px','--film-copy-opacity':(1-.28*p).toFixed(3)});
     }
     cards.forEach(({visual},i)=>{
@@ -145,6 +147,7 @@
     headings.forEach((el,i)=>{
       const p=smooth(clamp((vh-headingRects[i].top)/(vh*.42)));
       set(el,{'--film-heading-y':(28*(1-p)).toFixed(1)+'px','--film-heading-opacity':(.46+.54*p).toFixed(3)});
+      set(scenes[i],{'--film-seam-opacity':(.25+.75*p).toFixed(3)});
     });
   }
   function requestFilm(){
