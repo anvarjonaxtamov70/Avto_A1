@@ -211,3 +211,9 @@ const {verifyAsset,runChecks}=require('./audit.cjs');
   assert.equal(peak,4);assert.equal(visited.length,6);
   console.log('PASS bounded streamed release, MIME, icons and aggregated checks');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+const {assetVersions,cacheEvidence}=require('./audit.cjs');
+assert.equal(assetVersions('<script src="./studio.js?v=11"></script><link href="./signature.css?v=37">'),'studio.js@11, signature.css@37');
+assert.equal(assetVersions('<p>No public tags</p>'),'(no version tags)');
+assert.match(cacheEvidence(new Response('',{headers:{'cf-cache-status':'HIT','age':'123'}})),/cf-cache-status=HIT age=123/);
+console.log('PASS live version and cache diagnostics');

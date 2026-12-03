@@ -61,3 +61,6 @@ Owner rejected the static iPhone experience even though technical CI was green. 
 
 ## V19 — engineering film / reversible exploded assembly
 Replace the single flat fallback icon with four independently drawn, shaded SVG components (terminal, ceramic insulator, threaded shell, tip). Scroll moves each along the model axis while revealing an alignment guide, and the real WebGL model also separates with scroll without overriding the manual split control. Add short bilingual chapter labels, subtle animated section seams and a bounded SVG-to-WebGL crossfade. Preserve existing scene layout, native scrolling, reduced motion, strict CSP and links. Extend blocked-GPU tests to require all four component transforms to change and reverse. Original illustrative geometry, not a real product photo or original footage. CI and physical iPhone acceptance pending.
+
+## V20 — integrated opening title and release evidence
+Move brand introduction into hero artwork instead of covering the page; stagger title and object entry, keep CTA visible and interactive. Clean up the opening class on all dismissal paths. Strict audit logs public asset versions, cache metadata, expected size and SHA-256 on mismatches without relaxing byte equality. CI and production pending. A Cloudflare dashboard build-log review is still required if live versions lag.

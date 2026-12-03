@@ -27,3 +27,6 @@ Strict verification also compares both published PNG icons and validates the act
 
 ### Automatic release verification
 A relevant push to main starts the same strict read-only audit for that exact commit. Independent Cloudflare deployment may lag, so it tries at most three times (30/60-second delays, 150 seconds per attempt), then fails with the expected revision if parity is not established. A newer main audit cancels an older run. No Cloudflare credentials, deployment permissions, new service or paid runner is used. If deployment takes longer, use the manual workflow after it completes. A passing GitHub PR check does not establish live release parity.
+
+### If strict parity fails on both domains
+Inspect the live asset version tags and cache metadata emitted by the audit, then open the avtoa1-web Worker's Deployments → View Build History. Compare the newest successful production build's Git revision to main. In Settings → Build verify repository, production branch main, commands above and inclusion of links/*, deploy/avtoa1-web/* and icons/* in watch paths. Retry the latest intended build if necessary. Do not weaken CSP or change DNS to fix a release mismatch. No Cloudflare credentials are needed for the read-only audit.
