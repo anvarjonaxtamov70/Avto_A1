@@ -95,33 +95,69 @@ function releasePlan(html,source){
   for(const {ref,bytes} of selectMedia(html,source))assets.push({file:ref,url:'/'+ref,bytes,media:true});
   return assets;
 }
+// A matching hash is insufficient if a proxy serves the wrong content type.
+// Bound the decoded stream to the local asset length; compressed wire length
+// is deliberately not used as an equality check.
+async function verifyAsset(res,asset,url){
+  assert.equal(res.status,200,url+' HTTP status');
+  const mime=asset.media?/^video\/mp4\b/i:asset.file.endsWith('.css')?/^text\/css\b/i:asset.file.endsWith('.js')?/^(application|text)\/(javascript|ecmascript)\b/i:asset.file.endsWith('.png')?/^image\/png\b/i:/^text\/html\b/i;
+  try{
+    assert.match(res.headers.get('content-type')||'',mime,url+' content type');
+    assert.ok(res.body,url+' missing body');
+    const reader=res.body.getReader(),hash=createHash('sha256');
+    let bytes=0,done=false;
+    try{
+      while(true){
+        const chunk=await reader.read();
+        if(chunk.done){done=true;break;}
+        bytes+=chunk.value.byteLength;
+        assert.ok(bytes<=asset.bytes.length,url+' exceeds release byte length');
+        hash.update(chunk.value);
+      }
+      assert.equal(bytes,asset.bytes.length,url+' release byte length');
+      assert.equal(hash.digest('hex'),digest(asset.bytes),'Release mismatch: '+url);
+    }finally{
+      if(!done)await reader.cancel().catch(()=>{});
+      reader.releaseLock();
+    }
+  }finally{
+    if(res.body&&!res.body.locked&&!res.bodyUsed)await res.body.cancel().catch(()=>{});
+  }
+}
+async function runChecks(tasks,check){
+  const failures=[];
+  for(let i=0;i<tasks.length;i+=4){
+    const batch=await Promise.allSettled(tasks.slice(i,i+4).map(check));
+    for(const result of batch)if(result.status==='rejected')failures.push(String(result.reason?.message||result.reason));
+  }
+  assert.equal(failures.length,0,'Release checks failed:\n'+failures.join('\n'));
+}
 async function verifyRelease(){
   const source=path.resolve(__dirname,'../../links');
   const html=fs.readFileSync(path.join(source,'index.html'),'utf8');
   const assets=releasePlan(html,source);
-  const tasks=[OFFICIAL,FALLBACK].flatMap(origin=>assets.map(asset=>({origin,asset})));
-  // Bounded parallel requests keep the manual audit within its time budget.
-  for(let i=0;i<tasks.length;i+=4){
-    await Promise.all(tasks.slice(i,i+4).map(async({origin,asset})=>{
-      const url=origin+asset.url;
-      const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Cache-Control':'no-cache'}});
-      assert.equal(res.status,200,url+' HTTP status');
-      if(asset.media)assert.match(res.headers.get('content-type')||'',/^video\/mp4\b/i,url+' content type');
-      const actual=Buffer.from(await res.arrayBuffer());
-      verifyBytes(asset.bytes,actual,url);
-      console.log('PASS release bytes '+url);
-    }));
+  for(const file of ['icon-192.png','icon-512.png']){
+    assets.push({file,url:'/icons/'+file,bytes:fs.readFileSync(path.join(source,'../icons',file))});
   }
+  const tasks=[OFFICIAL,FALLBACK].flatMap(origin=>assets.map(asset=>({origin,asset})));
+  await runChecks(tasks,async({origin,asset})=>{
+    const url=origin+asset.url;
+    const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Cache-Control':'no-cache'}});
+    await verifyAsset(res,asset,url);
+    console.log('PASS release bytes and MIME '+url);
+  });
+}
+async function main(){
+  const publicChecks=[[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/studio.js','studio'],[OFFICIAL+'/signature.css','style'],[FALLBACK+'/','fallback']];
+  await runChecks(publicChecks,async([url,kind])=>get(url,kind));
+  const privatePaths=['/.env','/backend/index.js','/_headers','/media.cjs','/media/unapproved.mp4','/showcase.js'];
+  await runChecks([OFFICIAL,FALLBACK].flatMap(origin=>privatePaths.map(path=>origin+path)),async url=>{
+    const res=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(15000)});
+    await res.body?.cancel();
+    assert.equal(res.status,404,'Private path must not be served: '+url);
+    console.log('PASS isolated path '+url);
+  });
 }
 
-async function main(){
-  await Promise.all([[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/studio.js','studio'],[OFFICIAL+'/signature.css','style'],[FALLBACK+'/','fallback']].map(([url,kind])=>get(url,kind)));
-  for(const path of ['/.env','/backend/index.js','/_headers','/media.cjs','/media/unapproved.mp4','/showcase.js']){
-    const res=await fetch(OFFICIAL+path,{redirect:'manual',signal:AbortSignal.timeout(15000)});
-    await res.body?.cancel();
-    assert.equal(res.status,404,'Private path must not be served: '+path);
-    console.log('PASS isolated path '+path);
-  }
-}
-module.exports={inspect,googlebotAllowed,releaseAssets,verifyBytes,releasePlan};
+module.exports={inspect,googlebotAllowed,releaseAssets,verifyBytes,releasePlan,verifyAsset,runChecks};
 if(require.main===module)main().then(()=>process.argv.includes('--verify-release')?verifyRelease():undefined).catch(e=>{console.error(e.message);process.exitCode=1;});

@@ -181,3 +181,25 @@ try{
   assert.throws(()=>releasePlan(activeHtml,releaseTmp),/ENOENT/);
 }finally{fs.rmSync(releaseTmp,{recursive:true,force:true});}
 console.log('PASS strict release plan with approved media and no unapproved files');
+
+const {verifyAsset,runChecks}=require('./audit.cjs');
+(async()=>{
+  const bytes=Buffer.from('abcd'),asset={file:'studio.js',bytes};
+  const res=(body,type='application/javascript',status=200)=>new Response(body,{status,headers:{'Content-Type':type}});
+  await verifyAsset(res(bytes),asset,'valid JS');
+  await assert.rejects(()=>verifyAsset(res(bytes,'text/html'),asset,'wrong MIME'),/content type/);
+  await assert.rejects(()=>verifyAsset(res('abcde'),asset,'oversize'),/exceeds release byte length/);
+  await assert.rejects(()=>verifyAsset(res('abc'),asset,'short'),/release byte length/);
+  await assert.rejects(()=>verifyAsset(res('abce'),asset,'stale'),/Release mismatch/);
+  await verifyAsset(res(bytes,'image/png'),{file:'icon-192.png',bytes},'icon');
+  await assert.rejects(()=>verifyAsset(res(bytes,'text/plain'),{file:'icon-512.png',bytes},'icon'),/content type/);
+  await verifyAsset(res(bytes,'video/mp4'),{file:'media/hero.mp4',bytes,media:true},'video');
+  let active=0,peak=0,visited=[];
+  await assert.rejects(()=>runChecks([1,2,3,4,5,6],async n=>{
+    active++;peak=Math.max(peak,active);visited.push(n);
+    await Promise.resolve();active--;
+    if(n===2||n===5)throw Error('failed-'+n);
+  }),e=>e.message.includes('failed-2')&&e.message.includes('failed-5'));
+  assert.equal(peak,4);assert.equal(visited.length,6);
+  console.log('PASS bounded streamed release, MIME, icons and aggregated checks');
+})().catch(error=>{console.error(error);process.exitCode=1;});
