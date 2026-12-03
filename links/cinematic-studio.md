@@ -4,3 +4,6 @@ Original procedural spark plug, illustrative geometry, not a catalog SKU or scan
 Portrait: art above copy, CTA remains in first viewport. Landscape/desktop: side-by-side.
 WebGL 1, local code, no dependency or textures; one frame per interaction/resize/visibility event, capped render buffer 1000 px, no persistent animation loop. Unsupported GPU/data saver: existing SVG fallback. Rotation button and horizontal drag; vertical scrolling remains native. No interaction required to open either shop. No text product search.
 Next: evaluate actual real-device aesthetics, performance and original media. Real video slots remain disabled until owner-supplied footage, approved crop and isolated build support. This is an original model prototype, not a photograph or a finished visual design. 
+
+## V2 — visual separation
+The same procedural model now has four independently offset visual groups; the separation is illustrative and not a service/repair diagram. Finite 420 ms interaction, reversible from the current position, immediate reduced-motion transition. Compact two-icon controls; no auto-spin, new requests or scroll capture. CI checks nonblank GPU pixels, bounding box, reassembly and captures portrait/desktop screenshots if a real WebGL context is available. Original photographic material still pending.
