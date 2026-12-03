@@ -17,12 +17,13 @@ assert.deepEqual(alternate,{'x-robots-tag':'noindex'});
 const response=(type,values={},status=200)=>({status,headers:new Headers({'Content-Type':type,...values})});
 const html=fs.readFileSync(path.join(dist,'index.html'),'utf8');
 inspect(response('text/html',general),html,'home');
+assert.throws(()=>inspect(response('text/html',general),html+'<section id="showcase"></section>','home'),/Removed public catalog/);
 inspect(response('text/html',{...general,...alternate}),html,'fallback');
 assert.throws(()=>inspect(response('text/html',{...general,...alternate}),html,'home'));
 assert.throws(()=>inspect(response('text/html',general),html,'fallback'));
 assert.throws(()=>inspect(response('text/html',{}),html,'home'));
 assert.throws(()=>inspect(response('text/html',general,503),html,'home'));
-for(const [file,type,kind] of [['robots.txt','text/plain','robots'],['sitemap.xml','application/xml','sitemap'],['showcase.js','application/javascript','script'],['signature.css','text/css','style'],['studio.js','application/javascript','studio']]){
+for(const [file,type,kind] of [['robots.txt','text/plain','robots'],['sitemap.xml','application/xml','sitemap'],['signature.css','text/css','style'],['studio.js','application/javascript','studio']]){
   inspect(response(type),fs.readFileSync(path.join(dist,file),'utf8'),kind);
 }
 assert.throws(()=>inspect(response('text/html'),'<html>not XML</html>','sitemap'));
@@ -66,7 +67,7 @@ const robotCases=[
   ],
   [
     "User-agent: *\nDisallow: /*.js$",
-    "/showcase.js",
+    "/studio.js",
     false
   ],
   [
@@ -149,7 +150,7 @@ console.log('PASS approved media allowlist, size, MP4 structure and symlink isol
 
 const {releaseAssets,verifyBytes,releasePlan}=require('./audit.cjs');
 const assets=releaseAssets(html);
-assert.equal(assets.length,9);
+assert.equal(assets.length,8);
 assert.ok(assets.some(a=>a.url.startsWith('/studio.js?v=')));
 assert.throws(()=>releaseAssets(html.replace(/studio\.js\?v=\d+/,'studio.js')),/release asset/);
 assert.throws(()=>releaseAssets(html+'<script src="./studio.js?v=99"></script>'),/release asset/);
@@ -164,7 +165,7 @@ try{
   for(const asset of assets)fs.copyFileSync(path.join(dist,asset.file),path.join(releaseTmp,asset.file));
   const emptyHtml=html.replace(/data-cinematic-src="[^"]*"/g,'data-cinematic-src=""');
   const plan=releasePlan(emptyHtml,releaseTmp);
-  assert.equal(plan.length,9);
+  assert.equal(plan.length,8);
   assert.ok(plan.every(asset=>Buffer.isBuffer(asset.bytes)&&!asset.media));
   const box=(type,size)=>{const b=Buffer.alloc(size);b.writeUInt32BE(size);b.write(type,4,'ascii');return b;};
   const bytes=Buffer.concat([box('ftyp',16),box('moov',12),box('mdat',16)]);
@@ -173,9 +174,9 @@ try{
   fs.writeFileSync(path.join(releaseTmp,'media/unapproved.mp4'),bytes);
   const activeHtml=emptyHtml.replace('data-cinematic-src=""','data-cinematic-src="media/hero.mp4"');
   const active=releasePlan(activeHtml,releaseTmp);
-  assert.equal(active.length,10);
+  assert.equal(active.length,9);
   assert.deepEqual(active.filter(a=>a.media).map(a=>a.url),['/media/hero.mp4']);
-  assert.deepEqual(active[9].bytes,bytes);
+  assert.deepEqual(active[8].bytes,bytes);
   fs.unlinkSync(path.join(releaseTmp,'media/hero.mp4'));
   assert.throws(()=>releasePlan(activeHtml,releaseTmp),/ENOENT/);
 }finally{fs.rmSync(releaseTmp,{recursive:true,force:true});}

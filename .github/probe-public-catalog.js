@@ -1,7 +1,7 @@
 'use strict';
 // Read-only diagnostic. Never print product records, names, image URLs,
 // credentials, upstream error bodies or personal information.
-const {project,summarize,ENDPOINT,FALLBACK_ENDPOINT}=require('../links/showcase.js');
+const {project,summarize,ENDPOINT,FALLBACK_ENDPOINT}=require('./catalog-diagnostic-core.cjs');
 const WORKER='https://avtoa1bot.anvaraxtamov70.workers.dev/public-catalog';
 async function probe(url,api){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
