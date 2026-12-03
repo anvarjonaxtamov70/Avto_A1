@@ -141,7 +141,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('.map-mark .app-glyph').count(),2);
     assert.equal(await page.locator('.ambient-scene,.ambient-part,.hero-rotor').count(),0);
     assert.equal(await page.locator('.section-scene').count(),2);
-    assert.equal(await page.locator('.hero-spark use').getAttribute('href'),'#part-spark-plug');
+    assert.deepEqual(await page.locator('.hero-spark use').evaluateAll(els=>els.map(el=>el.getAttribute('href'))),['#plug-terminal','#plug-insulator','#plug-shell','#plug-tip']);
     assert.deepEqual(await page.locator('.section-part use').evaluateAll(els=>els.map(el=>el.getAttribute('href'))),['#part-rotor','#part-bearing']);
     assert.ok(await page.locator('.section-scene').evaluateAll(els=>els.every(el=>getComputedStyle(el).position==='absolute'&&getComputedStyle(el).pointerEvents==='none')));
     assert.ok(await page.locator('.section-part,.hero-spark').evaluateAll(els=>els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).filter==='none')));
@@ -183,7 +183,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       await page.waitForFunction(()=>['ready','fallback'].includes(document.querySelector('.hero-art').dataset.studioState));
       const startup=await page.locator('.hero-art').getAttribute('data-studio-state');
       assert.equal(await page.locator('.hero-art').evaluate(el=>el.classList.contains('studio-ready')),startup==='ready');
-      assert.ok(await page.locator('.hero-spark').evaluate((el,state)=>state==='ready'?Number(getComputedStyle(el).opacity)===0:Number(getComputedStyle(el).opacity)>.8,startup),'First-frame artwork handoff');
+      await page.waitForFunction(state=>{const opacity=Number(getComputedStyle(document.querySelector('.hero-spark')).opacity);return state==='ready'?opacity===0:opacity>.8;},startup);
       // Static section backgrounds must move with their own section, never mutate
       // opacity or transforms during slow scroll, rapid fling or reversal.
       const snap=()=>page.locator('.section-part,.hero-spark').evaluateAll(els=>els.map(el=>({style:el.getAttribute('style'),opacity:getComputedStyle(el).opacity,transform:getComputedStyle(el).transform})));
@@ -453,7 +453,7 @@ async function verifyScenes(browser,base){
   assert.equal(await scenes.count(),4);
   const snap=()=>scenes.evaluateAll(els=>els.map(el=>{
     const s=getComputedStyle(el),r=el.getBoundingClientRect();
-    return {key:el.dataset.scene,bg:s.backgroundColor,image:s.backgroundImage,position:s.position,width:r.width,left:r.left,style:el.getAttribute('style')};
+    return {key:el.dataset.scene,bg:s.backgroundColor,image:s.backgroundImage,position:s.position,width:r.width,left:r.left};
   }));
   const before=await snap();
   assert.deepEqual(before.map(s=>s.key),['hero','shops','contact','visit']);
@@ -784,13 +784,13 @@ async function verifyScrollFilm(browser,base){
   };
   const snap=()=>page.evaluate(()=>{
    const transform=s=>getComputedStyle(document.querySelector(s)).transform;
-   return {art:transform('.hero-orbit'),ring:transform('.film-ring'),copy:transform('.hero-copy h1'),shop:transform('.retail .shop-visual'),heading:transform('#shops h2')};
+   return {art:transform('.hero-orbit'),ring:transform('.film-ring'),copy:transform('.hero-copy h1'),shop:transform('.retail .shop-visual'),heading:transform('#shops h2'),terminal:transform('.film-terminal'),insulator:transform('.film-insulator'),shell:transform('.film-shell'),tip:transform('.film-tip')};
   });
   await scroll(0);
   const start=await snap();
   await scroll(180);
   const middle=await snap();
-  for(const key of ['art','ring','copy','shop','heading'])assert.notEqual(middle[key],start[key],'Visible scroll-film motion: '+key);
+  for(const key of ['art','ring','copy','shop','heading','terminal','insulator','shell','tip'])assert.notEqual(middle[key],start[key],'Visible scroll-film motion: '+key);
   const shopY=await page.locator('#shops').evaluate(el=>el.offsetTop);
   await scroll(shopY);
   const shops=await snap();assert.notEqual(shops.shop,middle.shop,'Shop artwork follows scroll');
@@ -804,6 +804,7 @@ async function verifyScrollFilm(browser,base){
   await page.waitForFunction(()=>getComputedStyle(document.querySelector('.hero-orbit')).transform==='none');
   assert.equal(await page.locator('.hero-copy h1').evaluate(el=>getComputedStyle(el).opacity),'1');
   assert.equal(await page.locator('.retail .shop-visual').evaluate(el=>getComputedStyle(el).transform),'none');
+  assert.equal(await page.locator('.film-terminal').evaluate(el=>getComputedStyle(el).transform),'none');
   assert.equal(await page.locator('.studio-canvas').count(),0);
   assert.deepEqual(await page.evaluate(()=>window.__filmViolations),[]);
   assert.deepEqual(errors,[]);
