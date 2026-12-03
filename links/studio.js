@@ -8,7 +8,8 @@
   // Interleaved position, normal and material. No CDN, texture or frame loop.
   function mesh(){
     const out=[],tau=2*Math.PI;
-    const add=(p,n,m)=>out.push(...p,...n,m);
+    let group=0;
+    const add=(p,n,m)=>out.push(...p,...n,m+3*group);
     const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l);};
     function lathe(profile,segments,material,flat=false){
       for(let j=0;j<profile.length-1;j++){
@@ -48,10 +49,11 @@
       ribs.push([.178,y],[.214,y+.036],[.214,y+.065],[.179,y+.11]);
     }
     ribs.push([.173,1.13],[.145,1.24],[.10,1.27],[0,1.27]);
-    lathe(ribs,64,ceramic);
-    lathe([[0,1.23],[.102,1.23],[.112,1.27],[.112,1.43],[.085,1.47],[0,1.47]],48,steel);
-    lathe([[0,-1.51],[.055,-1.51],[.07,-1.47],[.07,-1.33],[0,-1.33]],32,ceramic);
+    group=1;lathe(ribs,64,ceramic);
+    group=2;lathe([[0,1.23],[.102,1.23],[.112,1.27],[.112,1.43],[.085,1.47],[0,1.47]],48,steel);
+    group=3;lathe([[0,-1.51],[.055,-1.51],[.07,-1.47],[.07,-1.33],[0,-1.33]],32,ceramic);
     lathe([[0,-1.56],[.027,-1.56],[.027,-1.47],[0,-1.47]],24,steel);
+    group=0;
     // Bent ground electrode: a solid rectangular strap with real face normals.
     function box(x,y,z,dx,dy,dz){
       const p=(a,b,c)=>[x+a*dx/2,y+b*dy/2,z+c*dz/2];
@@ -68,7 +70,7 @@
     box(.081,-1.625,0,.23,.08,.095);
     return new Float32Array(out);
   }
-  const vertex='precision mediump float;attribute vec3 p;attribute vec3 n;attribute float m;uniform float angle;uniform vec2 scale;varying vec3 v;varying float mat;varying vec3 pos;vec3 rotate(vec3 a){float c=cos(angle),s=sin(angle);a=vec3(c*a.x+s*a.z,a.y,-s*a.x+c*a.z);float t=.23;a=vec3(a.x,cos(t)*a.y-sin(t)*a.z,sin(t)*a.y+cos(t)*a.z);float k=-.62;return vec3(cos(k)*a.x-sin(k)*a.y,sin(k)*a.x+cos(k)*a.y,a.z);}void main(){vec3 q=rotate(p);v=rotate(n);pos=q;mat=m;gl_Position=vec4(q.xy*scale,-q.z*.22,1.); }';
+  const vertex='precision mediump float;attribute vec3 p;attribute vec3 n;attribute float m;uniform float angle;uniform float explode;uniform vec2 scale;varying vec3 v;varying float mat;varying vec3 pos;vec3 rotate(vec3 a){float c=cos(angle),s=sin(angle);a=vec3(c*a.x+s*a.z,a.y,-s*a.x+c*a.z);float t=.23;a=vec3(a.x,cos(t)*a.y-sin(t)*a.z,sin(t)*a.y+cos(t)*a.z);float k=-.62;return vec3(cos(k)*a.x-sin(k)*a.y,sin(k)*a.x+cos(k)*a.y,a.z);}void main(){float g=floor(m/3.);float offset=g<.5?0.:g<1.5?.62:g<2.5?1.16:-.46;vec3 q=rotate(p+vec3(0.,(offset-.35)*explode,0.));v=rotate(n);pos=q;mat=mod(m,3.);gl_Position=vec4(q.xy*scale,-q.z*.22,1.); }';
   const fragment='precision mediump float;varying vec3 v;varying float mat;varying vec3 pos;void main(){vec3 n=normalize(v);vec3 l=normalize(vec3(-.7,.8,1.));float d=max(dot(n,l),0.);vec3 r=reflect(vec3(0.,0.,-1.),n);float key=pow(max(dot(r,normalize(vec3(-.65,.55,1.))),0.),16.);float a=(r.x+.40)*4.;float b=(r.x-.65)*7.;float strip=exp(-a*a)*.65+exp(-b*b)*.43;float rim=1.-clamp(n.z,0.,1.);rim*=rim;vec3 steel=vec3(.19,.21,.23)+vec3(.36,.38,.40)*d+vec3(.43,.42,.39)*(key+strip)+vec3(.14,.15,.16)*rim;vec3 china=vec3(.52,.53,.54)+vec3(.38,.38,.36)*d+vec3(.10)*key;vec3 shadow=vec3(.11,.12,.13)+vec3(.19)*d+vec3(.19)*strip;vec3 col=mat<.5?steel:mat<1.5?china:shadow;gl_FragColor=vec4(clamp(col,0.,1.),1.);}';
   function renderer(gl){
     const shaders=[];
@@ -91,11 +93,12 @@
         const loc=gl.getAttribLocation(program,name);if(loc<0)throw Error('attribute');
         gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,28,offset);
       }
-      const angle=gl.getUniformLocation(program,'angle'),scale=gl.getUniformLocation(program,'scale');
+      const angle=gl.getUniformLocation(program,'angle'),scale=gl.getUniformLocation(program,'scale'),explode=gl.getUniformLocation(program,'explode');
       gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
-      return {draw(w,h,yaw){
+      return {draw(w,h,yaw,separation){
         gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-        const k=Math.min(w/2.28,h/3.28)*2;
+        const k=Math.min(w/(2.28+separation),h/(3.28+1.62*separation))*2;
+        gl.uniform1f(explode,separation);
         gl.uniform2f(scale,k/w,k/h);gl.uniform1f(angle,yaw);
         gl.drawArrays(gl.TRIANGLES,0,data.length/7);
       },dispose(){gl.deleteBuffer(buffer);gl.deleteProgram(program);}};
@@ -103,26 +106,29 @@
     finally{for(const sh of shaders)gl.deleteShader(sh);}
   }
   function mount(w){
-    const d=w.document,host=d.querySelector('.hero-art'),turn=d.getElementById('studio-turn');
-    if(!host||!turn||!w.requestAnimationFrame)return;
+    const d=w.document,host=d.querySelector('.hero-art'),turn=d.getElementById('studio-turn'),split=d.getElementById('studio-split'),controls=d.querySelector('.studio-controls');
+    if(!host||!turn||!split||!controls||!w.requestAnimationFrame)return;
+    const reduce=w.matchMedia('(prefers-reduced-motion: reduce)');
     // Prefer static fallback on data saver or if WebGL cannot initialize.
     if(w.navigator.connection?.saveData)return;
     const canvas=d.createElement('canvas');canvas.className='studio-canvas';canvas.setAttribute('aria-hidden','true');
     let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null,mediaObserver=null;
+    let separation=0,target=0,tween=null;
     function fallback(){
       if(frame)w.cancelAnimationFrame(frame);frame=0;
       observer?.disconnect();resize?.disconnect();mediaObserver?.disconnect();
       w.removeEventListener('resize',request);d.removeEventListener('visibilitychange',request);
       if(view&&!gl.isContextLost())view.dispose();view=null;
-      host.classList.remove('studio-ready');canvas.remove();turn.hidden=true;
+      host.classList.remove('studio-ready');canvas.remove();controls.hidden=true;tween=null;
     }
-    function draw(){
+    function draw(now){
       frame=0;if(!view||!visible||d.hidden||host.closest('.media-playing'))return;
       const r=host.getBoundingClientRect();if(!r.width||!r.height)return;
       const ratio=Math.min(w.devicePixelRatio||1,1.6,1000/Math.max(r.width,r.height));
       const width=Math.max(1,Math.round(r.width*ratio)),height=Math.max(1,Math.round(r.height*ratio));
       if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
-      try{view.draw(width,height,yaw);if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');turn.hidden=false;}
+      if(tween){const t=reduce.matches?1:Math.min(1,Math.max(0,(now-tween.start)/420));separation=tween.from+(target-tween.from)*(1-Math.pow(1-t,3));if(t===1)tween=null;}
+      try{view.draw(width,height,yaw,separation);if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(tween)request();}
       catch(_){fallback();}
     }
     function request(){if(view&&!frame&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
@@ -145,12 +151,15 @@
     });
     for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleave'])canvas.addEventListener(name,event=>{if(drag?.id===event.pointerId)drag=null;});
     turn.addEventListener('click',()=>{yaw=(yaw+Math.PI/4)%(2*Math.PI);request();});
+    split.addEventListener('click',()=>{target=target?0:1;split.setAttribute('aria-pressed',String(!!target));if(reduce.matches){separation=target;tween=null;}else tween={from:separation,start:w.performance.now()};request();});
+    const settleMotion=()=>{if(reduce.matches&&tween){separation=target;tween=null;request();}};
+    if(reduce.addEventListener)reduce.addEventListener('change',settleMotion);else reduce.addListener?.(settleMotion);
     if('ResizeObserver'in w){resize=new w.ResizeObserver(request);resize.observe(host);}
     else w.addEventListener('resize',request,{passive:true});
     if('IntersectionObserver'in w){observer=new w.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible)request();});observer.observe(host);}
     mediaObserver=new w.MutationObserver(request);mediaObserver.observe(host.closest('.hero'),{attributes:true,attributeFilter:['class']});
     d.addEventListener('visibilitychange',request);
-    w.addEventListener('pagehide',()=>{if(frame)w.cancelAnimationFrame(frame);frame=0;drag=null;});
+    w.addEventListener('pagehide',()=>{if(frame)w.cancelAnimationFrame(frame);frame=0;drag=null;if(tween){separation=target;tween=null;}});
     w.addEventListener('pageshow',request);
     request();
   }

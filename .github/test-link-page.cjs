@@ -12,6 +12,7 @@ const geometry=studioCore.mesh();
 assert.ok(geometry instanceof Float32Array&&geometry.length>10000&&geometry.length<500000);
 assert.equal(geometry.length%21,0);
 assert.ok(geometry.every(Number.isFinite));
+assert.deepEqual([...new Set(Array.from(geometry).filter((_,i)=>i%7===6).map(m=>Math.floor(m/3)))].sort(),[0,1,2,3]);
 for(let i=0;i<geometry.length;i+=7)assert.ok(Math.abs(Math.hypot(...geometry.slice(i+3,i+6))-1)<.0001,'Unit mesh normal');
 const fixture=[
  {id:1,name:'Test filtr',category:'gazel-next',categories:['gazel-next','chevy-cobalt','unknown'],code:'A-123',stock:4,price:120000,badge:'new',img:'https://i.ibb.co/test/photo.jpg',images:['https://i.ibb.co/test/photo.jpg','javascript:alert(1)','https://i.ibb.co/test/backup.png']},
@@ -673,6 +674,7 @@ async function verifyStudio(browser,base){
   await page.goto(base+'/');await page.locator('.signature-hero-cta').waitFor({state:'visible'});
   assert.equal(await page.locator('.studio-canvas').count(),0);
   assert.equal(await page.locator('#studio-turn').isVisible(),false);
+  assert.equal(await page.locator('#studio-split').isVisible(),false);
   assert.equal(await page.locator('.hero-spark').evaluate(el=>Number(getComputedStyle(el).opacity)>.8),true);
   assert.deepEqual(errors,[]);
  }finally{await context.close();}
@@ -685,7 +687,7 @@ async function verifyStudio(browser,base){
     window.__studioContext=false;window.__studioDraws=0;
     HTMLCanvasElement.prototype.getContext=function(kind,options,...args){
       const result=original.call(this,kind,kind==='webgl'?{...options,failIfMajorPerformanceCaveat:false}:options,...args);
-      if(kind==='webgl'&&result)window.__studioContext=true;
+      if(kind==='webgl'&&result){window.__studioContext=true;window.__studioGL=result;}
       return result;
     };
     if(typeof WebGLRenderingContext!=='undefined'){
@@ -700,6 +702,15 @@ async function verifyStudio(browser,base){
     assert.equal(await page.locator('.studio-canvas').count(),1,'Available WebGL must render, not silently fall back');
     await page.locator('#studio-turn').waitFor({state:'visible'});
     assert.ok(await page.locator('.studio-canvas').evaluate(el=>el.width>0&&el.height>0&&Math.max(el.width,el.height)<=1000));
+    const pixels=()=>page.evaluate(()=>{
+      const gl=window.__studioGL,w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,data=new Uint8Array(w*h*4);
+      gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
+      let count=0,hash=0,minX=w,minY=h,maxX=0,maxY=0;
+      for(let i=0;i<data.length;i+=4)if(data[i+3]>80){count++;const x=(i/4)%w,y=Math.floor(i/4/w);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);hash=(Math.imul(hash,31)+data[i]+data[i+1]*3+x+y)>>>0;}
+      return {count,hash,minX,minY,maxX,maxY,w,h,error:gl.getError()};
+    });
+    const checkPixels=p=>{assert.equal(p.error,0);assert.ok(p.count>500,'Actual visible 3D pixels');assert.ok(p.minX>0&&p.minY>0&&p.maxX<p.w-1&&p.maxY<p.h-1,'Model fits canvas');};
+    const initial=await pixels();checkPixels(initial);
     const before=await page.evaluate(()=>window.__studioDraws);
     await page.locator('#studio-turn').click();
     await page.waitForFunction(n=>window.__studioDraws>n,before);
@@ -707,10 +718,27 @@ async function verifyStudio(browser,base){
     const settled=await page.evaluate(()=>window.__studioDraws);
     await page.waitForTimeout(180);
     assert.equal(await page.evaluate(()=>window.__studioDraws),settled,'No continuous render loop');
+    const assembled=await pixels();checkPixels(assembled);
+    const split=page.locator('#studio-split');
+    await split.click();assert.equal(await split.getAttribute('aria-pressed'),'true');
+    await page.waitForTimeout(550);
+    const separated=await pixels();checkPixels(separated);assert.notEqual(separated.hash,assembled.hash,'Separation changes actual rendered pixels');
+    const end=await page.evaluate(()=>window.__studioDraws);
+    await page.waitForTimeout(180);assert.equal(await page.evaluate(()=>window.__studioDraws),end,'Finite separation animation settles');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await split.click();assert.equal(await split.getAttribute('aria-pressed'),'false');
+    await page.waitForFunction(n=>window.__studioDraws>n,end);
+    const returned=await pixels();checkPixels(returned);assert.equal(returned.hash,assembled.hash,'Reassembled identical geometry');
+    const fs=require('node:fs');const dir=join(root,'test-visuals');fs.mkdirSync(dir,{recursive:true});
+    const tag=process.env.AVTOA1_BROWSER||'browser';
+    await page.screenshot({path:join(dir,tag+'-desktop.png'),animations:'disabled'});
     await page.setViewportSize({width:390,height:844});
     await page.waitForFunction(()=>document.querySelector('.studio-canvas')?.width<=Math.ceil(innerWidth*1.6));
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    checkPixels(await pixels());
+    await page.screenshot({path:join(dir,tag+'-mobile.png'),animations:'disabled'});
     assert.equal(await page.locator('.studio-canvas').count(),1);
-    console.log('PASS studio WebGL context available: rendering, rotation control, resize');
+    console.log('PASS studio WebGL: nonblank pixels, split/reassemble, finite animation, responsive screenshots');
   }else console.log('Studio WebGL unavailable on runner; static fallback verified');
   assert.deepEqual(errors,[]);
  }finally{await real.close();}
