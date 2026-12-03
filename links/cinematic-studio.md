@@ -40,3 +40,6 @@ Guard the media owner with an explicit page suspension state so observer/policy 
 
 ## V13 — compact landscape composition
 Use a two-column hero for short landscape viewports from 520px wide, including phones below the portrait width breakpoint. Keep the main CTA in the first viewport, preserve normal portrait composition and add safe-area padding to content/header/footer in landscape. Draw focus outlines inside clipped shop cards. Browser regressions cover 568×320, 667×375, 844×390 and 932×430 in both locales, then portrait restoration. No new assets, dependencies or Mini App changes. Physical iPhone safe-area and live visual review remain pending.
+
+## V14 — production release gate
+Extend strict byte verification to both public icons and validate MIME for HTML, CSS, JS, PNG and enabled MP4. Bound decoded responses to expected local length and aggregate failed checks in groups of four. Check removed/private paths on both origins. Mocked response fixtures cover wrong MIME, short/oversized/stale bodies and bounded concurrency. No client assets changed; real production audit and device review remain required.
