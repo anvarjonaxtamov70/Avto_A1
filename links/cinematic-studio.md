@@ -34,3 +34,6 @@ Owner requested complete removal of the product selection section. Remove the li
 
 ## V11 — navigation and GPU lifecycle
 Resolve active island section from current viewport geometry, discard obsolete observer callbacks after resize/pagehide, and reattach on pageshow. Pause pending GPU frames and settle finite poses on pagehide, hidden tab, offscreen and video playback; redraw on resume and use static artwork when data saver becomes active. Remove lifecycle listeners on GPU fallback. Added reverse-scroll/resize and synthetic page lifecycle browser regressions. No polling, added dependencies, catalog, bot or Mini App changes. Physical iPhone BFCache, battery and live release remain unverified.
+
+## V12 — resilient cinematic media handoff
+Guard the media owner with an explicit page suspension state so observer/policy callbacks cannot restart playback after pagehide. Refresh actual slot visibility on pageshow. Restore artwork on waiting/stalled/emptied and show video on playing only for the current eligible owner. Transfer keyboard focus from disappearing video/3D controls to a visible control. Mocked lifecycle regressions cover suspension, decoder stalls and focus recovery. No media assets, client dependencies, catalog, bot or Mini App changes. Real decoding and physical iPhone testing remain pending.

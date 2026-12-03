@@ -367,6 +367,20 @@ async function verifyCinematic(browser,base){
   await page.reload();
   await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
   assert.equal(await page.evaluate(()=>window.__media.running.size),1);
+  // Synthetic decoder events: artwork remains visible while stalled.
+  const hero=page.locator('.hero'),video=hero.locator('video');
+  await video.dispatchEvent('waiting');
+  assert.equal(await hero.evaluate(el=>el.classList.contains('media-playing')),false);
+  await video.dispatchEvent('playing');
+  assert.equal(await hero.evaluate(el=>el.classList.contains('media-playing')),true);
+  // Pagehide must block even a subsequent policy mutation from restarting playback.
+  await page.evaluate(()=>{window.dispatchEvent(new Event('pagehide'));document.documentElement.lang='ru';});
+  await page.waitForTimeout(120);
+  assert.equal(await page.evaluate(()=>window.__media.running.size),0);
+  await video.dispatchEvent('playing');
+  assert.equal(await hero.evaluate(el=>el.classList.contains('media-playing')),false);
+  await page.evaluate(()=>{document.documentElement.lang='uz';window.dispatchEvent(new Event('pageshow'));});
+  await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
   const card=page.locator('.shop-card.retail');
   await card.hover();
   await page.waitForFunction(()=>document.querySelector('.shop-card.retail').classList.contains('media-playing'));
@@ -388,9 +402,11 @@ async function verifyCinematic(browser,base){
   await page.locator('#cinematic-toggle').click();
   assert.equal(await page.locator('#cinematic-toggle').getAttribute('aria-pressed'),'false');
   await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
+  await page.locator('#cinematic-toggle').focus();
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.waitForFunction(()=>window.__media.running.size===0);
   assert.equal(await page.locator('#cinematic-toggle').isVisible(),false);
+  assert.equal(await page.locator('.signature-hero-cta').evaluate(el=>el===document.activeElement),true);
   await page.emulateMedia({reducedMotion:'no-preference'});
   await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
   await page.locator('#cinematic-toggle').click();
