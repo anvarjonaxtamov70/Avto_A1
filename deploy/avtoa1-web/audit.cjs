@@ -35,6 +35,19 @@ function googlebotAllowed(body,path){
   return allowed;
 }
 const publicPaths=['/','/sitemap.xml','/style.css','/signature.css','/motion.js','/experience.js','/cinematic.js','/analytics.js','/studio.js'];
+const expectedPolicy="default-src 'none'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com; media-src 'self'; font-src 'self'; frame-src 'none'; worker-src 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
+function policyDirectives(value){
+  const entries=value.split(';').map(part=>part.trim().split(/\s+/)).filter(parts=>parts[0]);
+  const result={};
+  for(const [name,...sources] of entries){
+    assert.ok(!Object.prototype.hasOwnProperty.call(result,name),'Duplicate CSP directive: '+name);
+    result[name]=sources.sort();
+  }
+  return result;
+}
+function verifyPolicy(value){
+  assert.deepEqual(policyDirectives(value),policyDirectives(expectedPolicy),'Public content security policy mismatch');
+}
 function inspect(response,body,kind){
   assert.equal(response.status,200,kind+' HTTP status');
   const type=response.headers.get('content-type')||'';
@@ -46,7 +59,7 @@ function inspect(response,body,kind){
     assert.doesNotMatch(body,/id="showcase"|href="#showcase"|showcase\.js/,'Removed public catalog');
     assert.equal(response.headers.get('x-content-type-options'),'nosniff');
     assert.equal(response.headers.get('x-frame-options'),'DENY');
-    assert.match(response.headers.get('content-security-policy')||'',/frame-ancestors 'none'/);
+    verifyPolicy(response.headers.get('content-security-policy')||'');
     assert.match(response.headers.get('permissions-policy')||'',/camera=\(\)/);
     assert.equal(response.headers.get('referrer-policy'),'strict-origin-when-cross-origin');
     if(kind==='fallback')assert.match(robot,/\bnoindex\b/i);

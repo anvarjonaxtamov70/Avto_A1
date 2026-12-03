@@ -64,10 +64,11 @@ for(const [url,[file,mime]] of Object.entries({...assets})){
 assets['/robots.txt']=['deploy/avtoa1-web/dist/robots.txt','text/plain; charset=utf-8'];
 assets['/sitemap.xml']=['deploy/avtoa1-web/dist/sitemap.xml','application/xml; charset=utf-8'];
 assets['/icons/icon-512.png']=['deploy/avtoa1-web/dist/icons/icon-512.png','image/png'];
+const csp=readFileSync(join(dist,'_headers'),'utf8').split('\n').find(line=>line.trim().startsWith('Content-Security-Policy:')).split(':').slice(1).join(':').trim();
 const server = createServer((req,res) => {
   const file = assets[req.url.split('?')[0]];
   if (!file) { res.writeHead(404); res.end(); return; }
-  res.writeHead(200,{'Content-Type':file[1]});
+  res.writeHead(200,{'Content-Type':file[1],...(file[1].startsWith('text/html')?{'Content-Security-Policy':csp}:{})});
   res.end(readFileSync(join(root,file[0])));
 });
 const links = [
@@ -276,7 +277,7 @@ async function verifyAnalytics(browser,base){
     let loads=0;
     await page.route(base+'/links/',async route=>{
       const html=readFileSync(join(root,'links/index.html'),'utf8').replace('name="avtoa1-analytics-id" content=""','name="avtoa1-analytics-id" content="G-TEST123456"');
-      await route.fulfill({contentType:'text/html',body:html});
+      await route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':csp},body:html});
     });
     await page.route('https://www.googletagmanager.com/**',route=>{loads++;return route.fulfill({contentType:'text/javascript',body:''});});
     await page.goto(base+'/links/');
@@ -353,7 +354,7 @@ async function verifyCinematic(browser,base){
   await page.route(base+'/links/',route=>{
    const html=readFileSync(join(root,'links/index.html'),'utf8');
    let i=0;const names=['hero','retail','wholesale'];
-   return route.fulfill({contentType:'text/html',body:html.replace(/data-cinematic-src=""/g,()=> 'data-cinematic-src="media/'+names[i++]+'.mp4"')});
+   return route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':csp},body:html.replace(/data-cinematic-src=""/g,()=> 'data-cinematic-src="media/'+names[i++]+'.mp4"')});
   });
   await context.addInitScript(()=>{
    window.__media={running:new Set(),max:0,requests:[],reject:false};
@@ -733,6 +734,40 @@ async function verifyShortLandscape(browser,base){
  }finally{await context.close();}
 }
 
+async function verifyContentSecurity(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+ try{
+  await context.addInitScript(()=>{
+   window.__cspViolations=[];
+   document.addEventListener('securitypolicyviolation',e=>window.__cspViolations.push({directive:e.effectiveDirective,blocked:e.blockedURI}));
+  });
+  const page=await context.newPage();
+  let externalRequests=0;
+  await page.route('https://example.invalid/**',route=>{externalRequests++;return route.abort();});
+  const response=await page.goto(base+'/');
+  assert.equal(response.headers()['content-security-policy'],csp);
+  await page.locator('#lang-toggle').click();
+  assert.equal(await page.locator('html').getAttribute('lang'),'ru');
+  await page.locator('#island-toggle').click();
+  assert.equal(await page.locator('#island-panel').isVisible(),true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#island-panel').isVisible(),false);
+  assert.deepEqual(await page.evaluate(()=>window.__cspViolations),[],'Normal site must not violate CSP');
+  await page.evaluate(()=>{
+   const inline=document.createElement('script');
+   inline.textContent='window.__injected=true';
+   document.head.append(inline);
+   const external=document.createElement('script');
+   external.src='https://example.invalid/injected.js';
+   document.head.append(external);
+  });
+  await page.waitForFunction(()=>window.__cspViolations.some(x=>x.blocked==='inline')&&window.__cspViolations.some(x=>x.blocked.includes('example.invalid')));
+  assert.equal(await page.evaluate(()=>window.__injected),undefined,'Inline script blocked');
+  assert.equal(externalRequests,0,'Unapproved script never reaches network');
+  console.log('PASS enforced public CSP, normal navigation and blocked script injection');
+ }finally{await context.close();}
+}
+
 async function verifyDeployedRoot(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  try{
@@ -792,6 +827,7 @@ async function verifyDeployedRoot(browser,base){
         await verifyCompactNavigation(browser,base);
         await verifyStudio(browser,base);
         await verifyShortLandscape(browser,base);
+        await verifyContentSecurity(browser,base);
         await verifyDeployedRoot(browser,base);
       }finally{await browser.close();}
     }
