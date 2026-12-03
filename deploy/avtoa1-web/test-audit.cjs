@@ -22,7 +22,7 @@ assert.throws(()=>inspect(response('text/html',{...general,...alternate}),html,'
 assert.throws(()=>inspect(response('text/html',general),html,'fallback'));
 assert.throws(()=>inspect(response('text/html',{}),html,'home'));
 assert.throws(()=>inspect(response('text/html',general,503),html,'home'));
-for(const [file,type,kind] of [['robots.txt','text/plain','robots'],['sitemap.xml','application/xml','sitemap'],['showcase.js','application/javascript','script'],['signature.css','text/css','style']]){
+for(const [file,type,kind] of [['robots.txt','text/plain','robots'],['sitemap.xml','application/xml','sitemap'],['showcase.js','application/javascript','script'],['signature.css','text/css','style'],['studio.js','application/javascript','studio']]){
   inspect(response(type),fs.readFileSync(path.join(dist,file),'utf8'),kind);
 }
 assert.throws(()=>inspect(response('text/html'),'<html>not XML</html>','sitemap'));
@@ -111,3 +111,38 @@ inspect(response('text/plain'),robotCases[0][0]+sitemapLine,'robots');
 assert.throws(()=>inspect(response('text/plain'),robotCases[1][0]+sitemapLine,'robots'),/blocks Googlebot/);
 assert.throws(()=>inspect(response('text/plain'),robotCases[7][0]+sitemapLine,'robots'),/blocks Googlebot/);
 console.log('PASS release configuration and audit contract (fixtures, not live network)');
+
+const {inspectMP4,selectMedia,copyMedia}=require('./media.cjs');
+const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'avtoa1-media-'));
+try{
+  const src=path.join(tmp,'src'),dest=path.join(tmp,'dest');
+  fs.mkdirSync(path.join(src,'media'),{recursive:true});
+  fs.mkdirSync(dest);
+  const box=(type,size)=>{const b=Buffer.alloc(size);b.writeUInt32BE(size);b.write(type,4,'ascii');return b;};
+  // Structural test only, intentionally not a decodable video.
+  const valid=Buffer.concat([box('ftyp',16),box('moov',12),box('mdat',16)]);
+  const slots=(...refs)=>refs.map(ref=>'<video data-cinematic-src="'+ref+'"></video>').join('');
+  assert.deepEqual(selectMedia(slots('','',''),src),[]);
+  copyMedia([],dest);assert.equal(fs.existsSync(path.join(dest,'media')),false);
+  fs.writeFileSync(path.join(src,'media/hero.mp4'),valid);
+  fs.writeFileSync(path.join(src,'media/unapproved.mp4'),valid);
+  fs.writeFileSync(path.join(src,'media/secret.txt'),'private test fixture');
+  const approved=selectMedia(slots('media/hero.mp4','',''),src);
+  copyMedia(approved,dest);
+  assert.deepEqual(fs.readdirSync(path.join(dest,'media')),['hero.mp4']);
+  assert.deepEqual(fs.readFileSync(path.join(dest,'media/hero.mp4')),valid);
+  assert.throws(()=>selectMedia(slots('../hero.mp4','',''),src),/Unapproved/);
+  assert.throws(()=>selectMedia(slots('media/retail.mp4','',''),src),/Unapproved/);
+  assert.throws(()=>selectMedia(slots('','media/retail.mp4',''),src),/ENOENT/);
+  assert.throws(()=>selectMedia(slots('',''),src),/three/);
+  assert.throws(()=>inspectMP4(Buffer.concat([box('ftyp',16),box('mdat',16),box('moov',12)])),/Fast-start/);
+  assert.throws(()=>inspectMP4(Buffer.from('not MP4')),/Truncated|Invalid/);
+  fs.writeFileSync(path.join(src,'media/retail.mp4'),Buffer.alloc(1000001));
+  assert.throws(()=>selectMedia(slots('','media/retail.mp4',''),src),/over budget/);
+  fs.symlinkSync(path.join(src,'media/hero.mp4'),path.join(src,'media/wholesale.mp4'));
+  assert.throws(()=>selectMedia(slots('','','media/wholesale.mp4'),src),/unsafe/);
+  fs.renameSync(path.join(src,'media'),path.join(src,'other'));
+  fs.symlinkSync(path.join(src,'other'),path.join(src,'media'),'dir');
+  assert.throws(()=>selectMedia(slots('media/hero.mp4','',''),src),/symlink/);
+}finally{fs.rmSync(tmp,{recursive:true,force:true});}
+console.log('PASS approved media allowlist, size, MP4 structure and symlink isolation (fixtures, not video decode)');

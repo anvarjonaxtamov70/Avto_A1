@@ -19,3 +19,6 @@ All scenes use dark neutral surfaces with distinct levels of contrast. The shop 
 
 ## V6 — responsive touch and finite rotation
 Tap rotation now eases over 280 ms and coalesces rapid taps toward the intended final orientation; horizontal drag cancels the turn, vertical scrolling stays native, reduced motion settles immediately. Full-width mobile CTA and restrained control press feedback. Context loss restores static artwork and moves keyboard focus to the shop CTA if needed. Synthetic touch direction, visible pixel change and simulated GPU loss are covered; actual iPhone touch/thermal performance remains unmeasured.
+
+## V7 — approved media release pipeline
+Three existing slots remain empty until original owner-approved footage is available. Build allows only matching local MP4 filenames, verifies byte limits and basic fast-start box structure, rejects symlinks, and copies exactly referenced files. Regression fixtures test missing, invalid, oversized and unapproved assets; they do not imply real decoding. Public release audit also checks live studio.js and rejects media source code and unapproved paths. No new runtime dependency or first-load asset cost.

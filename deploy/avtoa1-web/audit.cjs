@@ -61,6 +61,9 @@ function inspect(response,body,kind){
   }else if(kind==='script'){
     assert.match(type,/^(application|text)\/(javascript|ecmascript)\b/i);
     assert.ok(body.includes('loadSelection'),'Catalog script marker');
+  }else if(kind==='studio'){
+    assert.match(type,/^(application|text)\/(javascript|ecmascript)\b/i);
+    assert.ok(body.includes('scrollPose')&&body.includes('studio-ready'),'3D renderer markers');
   }else if(kind==='style'){
     assert.match(type,/^text\/css\b/i);
     assert.ok(body.includes('.showcase-detail'),'Landing stylesheet marker');
@@ -72,8 +75,8 @@ async function get(url,kind){
   console.log('PASS '+kind+' '+url);
 }
 async function main(){
-  await Promise.all([[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/showcase.js','script'],[OFFICIAL+'/signature.css','style'],[FALLBACK+'/','fallback']].map(([url,kind])=>get(url,kind)));
-  for(const path of ['/.env','/backend/index.js','/_headers']){
+  await Promise.all([[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/showcase.js','script'],[OFFICIAL+'/studio.js','studio'],[OFFICIAL+'/signature.css','style'],[FALLBACK+'/','fallback']].map(([url,kind])=>get(url,kind)));
+  for(const path of ['/.env','/backend/index.js','/_headers','/media.cjs','/media/unapproved.mp4']){
     const res=await fetch(OFFICIAL+path,{redirect:'manual',signal:AbortSignal.timeout(15000)});
     await res.body?.cancel();
     assert.equal(res.status,404,'Private path must not be served: '+path);
