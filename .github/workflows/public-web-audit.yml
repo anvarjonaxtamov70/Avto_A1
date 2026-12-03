@@ -1,5 +1,17 @@
 name: Public website release audit
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'links/*.html'
+      - 'links/*.css'
+      - 'links/*.js'
+      - 'links/sitemap.xml'
+      - 'links/media/**'
+      - 'icons/icon-192.png'
+      - 'icons/icon-512.png'
+      - 'deploy/avtoa1-web/**'
+      - '.github/workflows/public-web-audit.yml'
   workflow_dispatch:
     inputs:
       verify_release:
@@ -8,18 +20,43 @@ on:
         default: true
 permissions:
   contents: read
+concurrency:
+  group: public-web-release-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   audit:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Strict release verification
-        if: inputs.verify_release
+      - name: Strict release verification after main update
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          echo "Expected revision: $GITHUB_SHA"
+          # Cloudflare builds independently. Retry only the read-only audit,
+          # never deploy, modify DNS or bypass the expected revision.
+          for attempt in 1 2 3; do
+            echo "Release audit attempt $attempt/3"
+            if timeout 150s node deploy/avtoa1-web/audit.cjs --verify-release; then
+              echo "## Production release audit passed" >> "$GITHUB_STEP_SUMMARY"
+              echo "Verified revision: \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            case "$attempt" in
+              1) sleep 30 ;;
+              2) sleep 60 ;;
+            esac
+          done
+          echo "## Production release audit failed" >> "$GITHUB_STEP_SUMMARY"
+          echo "Expected revision: \`$GITHUB_SHA\`. Review failed checks and Cloudflare deployment, then rerun against the deployed main revision." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - name: Manual strict release verification
+        if: github.event_name == 'workflow_dispatch' && inputs.verify_release
         run: node deploy/avtoa1-web/audit.cjs --verify-release
       - name: Public availability and security headers only
-        if: ${{ !inputs.verify_release }}
+        if: github.event_name == 'workflow_dispatch' && !inputs.verify_release
         run: node deploy/avtoa1-web/audit.cjs
