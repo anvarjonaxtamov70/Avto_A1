@@ -28,3 +28,6 @@ Optional `node deploy/avtoa1-web/audit.cjs --verify-release` runs the existing p
 
 ## V9 — one-click production release gate
 Expose the strict audit through the existing manual GitHub Actions workflow (enabled by default), retain the optional basic audit. Compare explicitly approved video bytes and MP4 response type when footage exists, reject unversioned duplicate references, and cap live request concurrency at four. Fixtures cover the release plan with empty and enabled slots. No public runtime, design, dependencies or Mini App changes. Production workflow and actual media decoding still require verification.
+
+## V10 — landing only
+Owner requested complete removal of the product selection section. Remove the live catalog DOM, modal, filters, dedicated public script/styles and piston scene. Retarget the compact store shortcut and menu to the existing shop section; retain both Telegram shop URLs, contact, maps, 3D, language and media slots. Keep read-only catalog diagnostics isolated under .github (not part of either website deployment). Build and audit reject legacy catalog assets and browser tests cover no catalog network requests. CI and real deployment pending.

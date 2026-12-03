@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../..');
 const dest=path.join(__dirname,'dist');
-const publicFiles=['index.html','style.css','signature.css','motion.js','analytics.js','experience.js','showcase.js','cinematic.js','studio.js','sitemap.xml'];
+const publicFiles=['index.html','style.css','signature.css','motion.js','analytics.js','experience.js','cinematic.js','studio.js','sitemap.xml'];
 const icons=['icon-192.png','icon-512.png'];
 const configurationFiles=['_headers'];
 const {gzipSync}=require('node:zlib');
@@ -17,6 +17,7 @@ for(const name of icons)fs.copyFileSync(path.join(root,'icons',name),path.join(d
 fs.writeFileSync(path.join(dest,'robots.txt'),'User-agent: *\nAllow: /\nSitemap: https://avtoa1.uz/sitemap.xml\n');
 copyMedia(media,dest);
 const html=fs.readFileSync(path.join(dest,'index.html'),'utf8');
+assert.doesNotMatch(html,/id="showcase"|href="#showcase"|showcase\.js/,'No public catalog');
 assert.ok(html.includes('data-theme="dark"')&&html.includes('https://t.me/AvtoA1_bot')&&html.includes('https://t.me/AvtoA1_optum_bot'));
 for(const match of html.matchAll(/(?:src|href)="\.\/([^"?#]+)(?:[?#][^"]*)?"/g))assert.ok(fs.existsSync(path.join(dest,match[1])),'Missing asset: '+match[1]);
 assert.ok(html.includes('<link rel="canonical" href="https://avtoa1.uz/">'));

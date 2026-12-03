@@ -34,7 +34,7 @@ function googlebotAllowed(body,path){
   }
   return allowed;
 }
-const publicPaths=['/','/sitemap.xml','/style.css','/signature.css','/motion.js','/experience.js','/showcase.js','/cinematic.js','/analytics.js','/studio.js'];
+const publicPaths=['/','/sitemap.xml','/style.css','/signature.css','/motion.js','/experience.js','/cinematic.js','/analytics.js','/studio.js'];
 function inspect(response,body,kind){
   assert.equal(response.status,200,kind+' HTTP status');
   const type=response.headers.get('content-type')||'';
@@ -42,7 +42,8 @@ function inspect(response,body,kind){
   if(kind==='home'||kind==='fallback'){
     assert.match(type,/^text\/html\b/i);
     assert.ok(body.includes('<link rel="canonical" href="https://avtoa1.uz/">'),'Canonical URL');
-    assert.ok(body.includes('id="showcase"')&&body.includes('https://t.me/AvtoA1_bot'),'Landing markers');
+    assert.ok(body.includes('id="shops"')&&body.includes('https://t.me/AvtoA1_bot')&&body.includes('https://t.me/AvtoA1_optum_bot'),'Landing markers');
+    assert.doesNotMatch(body,/id="showcase"|href="#showcase"|showcase\.js/,'Removed public catalog');
     assert.equal(response.headers.get('x-content-type-options'),'nosniff');
     assert.equal(response.headers.get('x-frame-options'),'DENY');
     assert.match(response.headers.get('content-security-policy')||'',/frame-ancestors 'none'/);
@@ -58,15 +59,12 @@ function inspect(response,body,kind){
     assert.match(type,/^(application|text)\/xml\b/i);
     assert.match(body,/<loc>https:\/\/avtoa1\.uz\/<\/loc>/);
     assert.doesNotMatch(robot,/\bnoindex\b/i);
-  }else if(kind==='script'){
-    assert.match(type,/^(application|text)\/(javascript|ecmascript)\b/i);
-    assert.ok(body.includes('loadSelection'),'Catalog script marker');
   }else if(kind==='studio'){
     assert.match(type,/^(application|text)\/(javascript|ecmascript)\b/i);
     assert.ok(body.includes('scrollPose')&&body.includes('studio-ready'),'3D renderer markers');
   }else if(kind==='style'){
     assert.match(type,/^text\/css\b/i);
-    assert.ok(body.includes('.showcase-detail'),'Landing stylesheet marker');
+    assert.ok(body.includes('.studio-controls'),'Landing stylesheet marker');
   }else throw Error('Unknown kind');
 }
 async function get(url,kind){
@@ -80,7 +78,7 @@ const {createHash}=require('node:crypto');
 const fs=require('node:fs'),path=require('node:path');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function releaseAssets(html){
-  const expected=['style.css','signature.css','motion.js','analytics.js','experience.js','showcase.js','cinematic.js','studio.js'];
+  const expected=['style.css','signature.css','motion.js','analytics.js','experience.js','cinematic.js','studio.js'];
   const found=[...html.matchAll(/(?:src|href)="\.\/([a-z-]+\.(?:js|css))([^"]*)"/g)].map(m=>{
     assert.match(m[2],/^\?v=\d+$/,'Invalid versioned release asset: '+m[1]);
     return {file:m[1],url:'/'+m[1]+m[2]};
@@ -117,8 +115,8 @@ async function verifyRelease(){
 }
 
 async function main(){
-  await Promise.all([[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/showcase.js','script'],[OFFICIAL+'/studio.js','studio'],[OFFICIAL+'/signature.css','style'],[FALLBACK+'/','fallback']].map(([url,kind])=>get(url,kind)));
-  for(const path of ['/.env','/backend/index.js','/_headers','/media.cjs','/media/unapproved.mp4']){
+  await Promise.all([[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/studio.js','studio'],[OFFICIAL+'/signature.css','style'],[FALLBACK+'/','fallback']].map(([url,kind])=>get(url,kind)));
+  for(const path of ['/.env','/backend/index.js','/_headers','/media.cjs','/media/unapproved.mp4','/showcase.js']){
     const res=await fetch(OFFICIAL+path,{redirect:'manual',signal:AbortSignal.timeout(15000)});
     await res.body?.cancel();
     assert.equal(res.status,404,'Private path must not be served: '+path);

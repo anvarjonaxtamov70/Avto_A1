@@ -6,7 +6,7 @@ const { createServer } = require('node:http');
 const { join } = require('node:path');
 const { chromium, webkit } = require('playwright');
 
-const showcaseCore=require('../links/showcase.js');
+const showcaseCore=require('./catalog-diagnostic-core.cjs');
 const studioCore=require('../links/studio.js');
 assert.equal(studioCore.scrollPose(12,600),0);
 assert.equal(studioCore.scrollPose(0,600),0);
@@ -44,14 +44,6 @@ assert.equal(showcaseCore.select(projection,'all','chevy-cobalt').length,1);
 assert.equal(showcaseCore.select(projection,'hot','chevy-cobalt').length,0);
 assert.equal(showcaseCore.groups(showcaseCore.project(null)).length,0);
 assert.deepEqual(showcaseCore.summarize([{id:1,name:'A'},{id:1,name:'B'},{id:2,is_draft:true},{id:'invalid',name:'C'},{id:3}]),{rows:5,draft:1,invalidId:1,missingName:1,duplicateId:1,eligible:1});
-async function mockCatalog(context,fail=false){
- await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
-   assert.equal(route.request().url(),showcaseCore.ENDPOINT);
-   return route.fulfill({status:fail?503:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(fail?{}:fixture)});
- });
- await context.route('https://i.ibb.co/**',route=>route.request().url().endsWith('/backup.png')?route.fulfill({path:join(root,'icons/icon-192.png'),contentType:'image/png'}):route.abort());
-}
-
 const root = join(__dirname, '..');
 const dist=join(root,'deploy/avtoa1-web/dist');
 if(!existsSync(join(dist,'index.html')))execFileSync(process.execPath,[join(root,'deploy/avtoa1-web/build.cjs')],{stdio:'inherit'});
@@ -61,7 +53,6 @@ const assets = {
   '/links/cinematic.js': ['links/cinematic.js','text/javascript; charset=utf-8'],
   '/links/signature.css': ['links/signature.css','text/css; charset=utf-8'],
   '/links/style.css': ['links/style.css','text/css; charset=utf-8'],
-  '/links/showcase.js': ['links/showcase.js','text/javascript; charset=utf-8'],
   '/links/experience.js': ['links/experience.js','text/javascript; charset=utf-8'],
   '/links/analytics.js': ['links/analytics.js','text/javascript; charset=utf-8'],
   '/links/motion.js': ['links/motion.js','text/javascript; charset=utf-8'],
@@ -91,13 +82,15 @@ const links = [
 async function verify(browser, base, width, height, reducedMotion, javaScriptEnabled) {
   const context = await browser.newContext({viewport:{width,height},reducedMotion,javaScriptEnabled});
   try {
-    await mockCatalog(context);
     const page = await context.newPage();
     const errors=[];
     page.on('pageerror', error=>errors.push(error.message));
     await page.goto(base+'/links/');
     for (const href of links) assert.ok(await page.locator('a').evaluateAll((els, url)=>els.some(el=>el.getAttribute('href')===url),href),href);
     assert.equal(await page.locator('h1').count(),1);
+    assert.equal(await page.locator('#showcase,[id^="showcase-"],[class*="showcase-"],a[href="#showcase"],script[src*="showcase.js"]').count(),0);
+    assert.ok(await page.locator('a[href^="#"]').evaluateAll(els=>els.every(el=>document.getElementById(el.hash.slice(1)))));
+
     assert.equal(await page.locator('#quick-island').isVisible(),javaScriptEnabled);
     assert.ok(!/gazel|газел/i.test(await page.locator('h1').textContent()));
     assert.equal(await page.locator('.ambient-3d').count(),0,'No per-frame canvas');
@@ -146,9 +139,9 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('.contact-icon .app-glyph').count(),3);
     assert.equal(await page.locator('.map-mark .app-glyph').count(),2);
     assert.equal(await page.locator('.ambient-scene,.ambient-part,.hero-rotor').count(),0);
-    assert.equal(await page.locator('.section-scene').count(),3);
+    assert.equal(await page.locator('.section-scene').count(),2);
     assert.equal(await page.locator('.hero-spark use').getAttribute('href'),'#part-spark-plug');
-    assert.deepEqual(await page.locator('.section-part use').evaluateAll(els=>els.map(el=>el.getAttribute('href'))),['#part-rotor','#part-piston','#part-bearing']);
+    assert.deepEqual(await page.locator('.section-part use').evaluateAll(els=>els.map(el=>el.getAttribute('href'))),['#part-rotor','#part-bearing']);
     assert.ok(await page.locator('.section-scene').evaluateAll(els=>els.every(el=>getComputedStyle(el).position==='absolute'&&getComputedStyle(el).pointerEvents==='none')));
     assert.ok(await page.locator('.section-part,.hero-spark').evaluateAll(els=>els.every(el=>getComputedStyle(el).animationName==='none'&&getComputedStyle(el).filter==='none')));
 
@@ -219,7 +212,6 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
 async function verifyPreferences(browser,base,width,height,reducedMotion){
   const context=await browser.newContext({viewport:{width,height},reducedMotion});
   try{
-    await mockCatalog(context);
     const page=await context.newPage();
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
@@ -280,7 +272,6 @@ async function verifyPreferences(browser,base,width,height,reducedMotion){
 async function verifyAnalytics(browser,base){
   const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
   try{
-    await mockCatalog(context);
     const page=await context.newPage();
     let loads=0;
     await page.route(base+'/links/',async route=>{
@@ -313,94 +304,9 @@ async function verifyAnalytics(browser,base){
     console.log('PASS analytics consent and outbound event contract');
   }finally{await context.close();}
 }
-async function verifyShowcase(browser,base,fail=false){
-  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
-  try{
-    await mockCatalog(context,fail);
-    const page=await context.newPage();
-    const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(base+'/links/');
-    await page.locator('#showcase').scrollIntoViewIfNeeded();
-    if(fail){
-      await page.waitForFunction(()=>document.getElementById('showcase-status').textContent.includes('yuklanmadi'));
-      assert.equal(await page.locator('.showcase-card').count(),0);
-    }else{
-      await page.locator('.showcase-card').first().waitFor({state:'visible'});
-      assert.equal(await page.locator('.showcase-card').count(),6);
-      await page.locator('[data-model="chevy-cobalt"]').click();
-      assert.equal(await page.locator('.showcase-card').count(),1);
-      assert.equal(await page.locator('[data-model="chevy-cobalt"]').getAttribute('aria-pressed'),'true');
-      assert.equal(await page.locator('[data-model="sobol"],[data-model="unknown"]').count(),0);
-      await page.locator('[data-model="all"]').click();
-      assert.equal(await page.locator('.showcase-card').count(),6);
-      const retained=await page.locator('.showcase-card').first().elementHandle();
-      const retainedModel=await page.locator('[data-model="all"]').elementHandle();
-      await page.locator('#showcase-more').click();
-      assert.equal(await page.locator('.showcase-card').count(),10);
-      assert.equal(await retained.evaluate(el=>el===document.querySelector('.showcase-card')),true,'Load more preserves existing product and image node');
-      assert.equal(await retainedModel.evaluate(el=>el===document.querySelector('[data-model="all"]')),true,'Load more preserves model controls');
-      await retained.dispose();await retainedModel.dispose();
-      assert.equal(await page.getByText('SECRET DRAFT').count(),0);
-      await page.locator('[data-filter="new"]').click();
-      assert.equal(await page.locator('.showcase-card').count(),1);
-      assert.equal(await page.locator('.showcase-card').first().getAttribute('href'),'https://t.me/AvtoA1_bot');
-      await page.locator('[data-filter="all"]').click();
-      assert.equal(await page.locator('#showcase-query,.showcase-search,input[type="search"],[role="searchbox"]').count(),0);
-      await page.locator('[data-filter="hot"]').click();
-      assert.equal(await page.locator('.showcase-card').count(),1);
-      assert.equal(await page.locator('.showcase-card h3').textContent(),'Test disk');
-      await page.locator('#showcase-instock').click();
-      assert.equal(await page.locator('.showcase-card').count(),0);
-      assert.equal(await page.locator('#showcase-hint').isVisible(),true);
-      assert.equal(await page.locator('#showcase-clear').isVisible(),true);
-      assert.ok((await page.locator('#showcase-status').textContent()).includes('topilmadi'));
-      await page.locator('#showcase-clear').click();
-      assert.equal(await page.locator('.showcase-card').count(),6);
-      assert.equal(await page.locator('#showcase-instock').getAttribute('aria-pressed'),'false');
-      await page.locator('[data-filter="new"]').click();
-      assert.equal(await page.locator('.showcase-card h3').textContent(),'Test filtr');
-      const product=page.locator('.showcase-card').first(),dialog=page.locator('#showcase-detail');
-      await product.scrollIntoViewIfNeeded();
-      await page.waitForFunction(()=>{const img=document.querySelector('.showcase-card img');return img?.src.endsWith('/backup.png')&&img.complete&&img.naturalWidth>0&&!img.parentElement.classList.contains('image-pending');});
-      assert.equal(await product.locator('.showcase-image-fallback').isVisible(),false);
-      await product.click();
-      await dialog.waitFor({state:'visible'});
-      assert.equal(await dialog.locator('#showcase-detail-title').textContent(),'Test filtr');
-      assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).overflowY),'hidden');
-      assert.ok((await dialog.locator('.detail-code').textContent()).includes('A-123'));
-      assert.ok((await dialog.locator('.detail-models').textContent()).includes('Gazel Next'));
-      assert.equal(await dialog.locator('.detail-open').getAttribute('href'),'https://t.me/AvtoA1_bot');
-      assert.equal(await page.locator('#showcase-detail-close').evaluate(el=>el===document.activeElement),true);
-      await page.waitForFunction(()=>{const img=document.querySelector('.detail-media img');return img?.src.endsWith('/backup.png')&&img.complete&&img.naturalWidth>0;});
-      await page.keyboard.press('Escape');
-      await dialog.waitFor({state:'hidden'});
-      await page.waitForFunction(()=>document.activeElement?.classList.contains('showcase-card'));
-      assert.notEqual(await page.locator('html').evaluate(el=>getComputedStyle(el).overflowY),'hidden');
-      await product.click();
-      await dialog.waitFor({state:'visible'});
-      await page.locator('#showcase-detail-close').click();
-      await dialog.waitFor({state:'hidden'});
-      const previousResult=await page.locator('.showcase-card').elementHandle();
-      await page.locator('[data-filter="new"]').click();
-      assert.equal(await previousResult.evaluate(el=>el===document.querySelector('.showcase-card')),true,'Unchanged selection keeps the same card');
-      await previousResult.dispose();
-      await page.locator('[data-filter="all"]').click();
-      await page.locator('#showcase-more').click();
-      assert.equal(await page.locator('.showcase-card').count(),10);
-      await page.locator('#lang-toggle').click();
-      assert.equal(await page.locator('#showcase-query,.showcase-search,input[type="search"],[role="searchbox"]').count(),0);
-      assert.equal(await page.locator('.showcase-card').count(),10);
-      assert.equal(await page.locator('[data-filter="all"]').textContent(),'Все');
-    }
-    assert.ok(await page.locator('.showcase-all').isVisible());
-    assert.deepEqual(errors,[]);
-    console.log('PASS showcase '+(fail?'network failure':'live catalog fixture'));
-  }finally{await context.close();}
-}
 async function verifyFluid(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
  try{
-  await mockCatalog(context);
   await context.addInitScript(()=>{
     window.__introObserved=false;
     const watch=new MutationObserver(()=>{const e=document.getElementById('brand-intro');if(e&&!e.hidden&&e.classList.contains('is-playing'))window.__introObserved=true;});
@@ -436,7 +342,6 @@ async function verifyFluid(browser,base){
 async function verifyCinematic(browser,base){
  const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
  try{
-  await mockCatalog(context);
   const page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/links/');
@@ -500,20 +405,19 @@ async function verifyCinematic(browser,base){
 async function verifyScenes(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
  try{
-  await mockCatalog(context);
   const page=await context.newPage();
   await context.addInitScript(()=>localStorage.setItem('avtoa1.links.theme','light'));
   await page.goto(base+'/links/');
   await page.locator('.signature-hero-cta').waitFor({state:'visible'});
   const scenes=page.locator('main>[data-scene]');
-  assert.equal(await scenes.count(),5);
+  assert.equal(await scenes.count(),4);
   const snap=()=>scenes.evaluateAll(els=>els.map(el=>{
     const s=getComputedStyle(el),r=el.getBoundingClientRect();
     return {key:el.dataset.scene,bg:s.backgroundColor,image:s.backgroundImage,position:s.position,width:r.width,left:r.left,style:el.getAttribute('style')};
   }));
   const before=await snap();
-  assert.deepEqual(before.map(s=>s.key),['hero','shops','catalog','contact','visit']);
-  assert.deepEqual(before.slice(1).map(s=>s.bg),['rgb(24, 27, 31)','rgb(16, 18, 20)','rgb(29, 32, 36)','rgb(11, 12, 14)']);
+  assert.deepEqual(before.map(s=>s.key),['hero','shops','contact','visit']);
+  assert.deepEqual(before.slice(1).map(s=>s.bg),['rgb(24, 27, 31)','rgb(29, 32, 36)','rgb(11, 12, 14)']);
   assert.ok(before.every(s=>s.position==='relative'&&Math.abs(s.width-390)<1&&Math.abs(s.left)<1),'Full-bleed scene boundaries');
   assert.equal(await page.locator('#shops h2').evaluate(el=>getComputedStyle(el).color),'rgb(245, 245, 245)');
   for(const progress of [.01,.06,.3,.68,1,.3,0]){
@@ -532,7 +436,6 @@ async function verifyScenes(browser,base){
 async function verifyShopCards(browser,base){
  const context=await browser.newContext({viewport:{width:1440,height:1000},reducedMotion:'no-preference'});
  try{
-  await mockCatalog(context);
   const page=await context.newPage();
   await page.goto(base+'/links/');
   const card=page.locator('.shop-card.retail');
@@ -574,42 +477,16 @@ async function verifyShopCards(browser,base){
   console.log('PASS cinematic shop card hover, geometry, keyboard and no-source fallback');
  }finally{await context.close();}
 }
-async function verifyEmptyCatalog(browser,base){
- const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
- try{
-  let calls=0;
-  await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
-   calls++;return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(calls===1?null:fixture)});
-  });
-  await context.route('https://i.ibb.co/**',route=>route.abort());
-  const page=await context.newPage();
-  await page.goto(base+'/links/');
-  await page.locator('#showcase').scrollIntoViewIfNeeded();
-  await page.locator('#showcase-retry').waitFor({state:'visible'});
-  assert.equal(await page.locator('#showcase-controls').isVisible(),false);
-  assert.equal(await page.locator('.showcase-card').count(),0);
-  assert.equal(await page.locator('.showcase-all').isVisible(),true);
-  assert.ok((await page.locator('#showcase-status').textContent()).includes('bo‘sh'));
-  await page.locator('#showcase-retry').click();
-  await page.locator('.showcase-card').first().waitFor({state:'visible'});
-  assert.equal(calls,2);
-  assert.equal(await page.locator('#showcase-controls').isVisible(),true);
-  assert.equal(await page.locator('#showcase-retry').isVisible(),false);
-  assert.equal(await page.locator('[data-model="gazel-next"]').count(),1);
-  console.log('PASS empty source, retry recovery and real catalog model filtering');
- }finally{await context.close();}
-}
 async function verifyCompactNavigation(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
  try{
-  await mockCatalog(context);
   const page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/links/');
   const toggle=page.locator('#island-toggle'),panel=page.locator('#island-panel');
   assert.equal(await page.locator('.nav-contact').count(),0);
   assert.equal(await page.locator('.island-mark').count(),0);
-  assert.equal(await page.locator('.island-catalog').getAttribute('href'),'#showcase');
+  assert.equal(await page.locator('.island-shops').getAttribute('href'),'#shops');
   assert.equal(await page.locator('.island-call').getAttribute('href'),'tel:+998882893030');
   const bar=await page.locator('.island-bar').boundingBox();
   assert.ok(bar&&bar.width<=220&&bar.height<=54,'Compact island footprint');
@@ -630,21 +507,21 @@ async function verifyCompactNavigation(browser,base){
   await toggle.click();
   await page.locator('.nav .wordmark').click();
   assert.equal(await toggle.getAttribute('aria-expanded'),'false');
-  await page.locator('.island-catalog').click();
-  await page.waitForFunction(()=>location.hash==='#showcase');
-  await page.locator('.showcase-card').first().waitFor({state:'visible'});
+  await page.locator('.island-shops').click();
+  await page.waitForFunction(()=>location.hash==='#shops');
+  await page.locator('.shop-card').first().waitFor({state:'visible'});
   const island=page.locator('#quick-island');
-  const geometry=await page.evaluate(()=>({section:document.getElementById('showcase').getBoundingClientRect().top,header:document.querySelector('.header').getBoundingClientRect().bottom}));
-  assert.ok(geometry.section>=geometry.header-2&&geometry.section<=geometry.header+24,'Catalog anchor fits sticky header without double offset');
-  assert.equal(await page.locator('#showcase-query,.showcase-search,input[type="search"]').count(),0);
+  const geometry=await page.evaluate(()=>({section:document.getElementById('shops').getBoundingClientRect().top,header:document.querySelector('.header').getBoundingClientRect().bottom}));
+  assert.ok(geometry.section>=geometry.header-2&&geometry.section<=geometry.header+24,'Shop anchor fits sticky header without double offset');
+  assert.equal(await page.locator('#showcase,.showcase-card,.showcase-search,input[type="search"]').count(),0);
   assert.equal(await island.isVisible(),true);
   assert.equal(await island.evaluate(el=>el.inert),false);
-  await page.waitForFunction(()=>document.querySelector('.island-catalog').getAttribute('aria-current')==='location');
+  await page.waitForFunction(()=>document.querySelector('.island-shops').getAttribute('aria-current')==='location');
   await toggle.click();
-  assert.equal(await panel.locator('a[href="#showcase"]').getAttribute('aria-current'),'location');
+  assert.equal(await panel.locator('a[href="#shops"]').getAttribute('aria-current'),'location');
   await panel.locator('a[href="#contact"]').click();
   await page.waitForFunction(()=>document.querySelector('#island-panel a[href="#contact"]').getAttribute('aria-current')==='location');
-  assert.equal(await page.locator('.island-catalog').getAttribute('aria-current'),null);
+  assert.equal(await page.locator('.island-shops').getAttribute('aria-current'),null);
   await page.setViewportSize({width:844,height:390});
   await toggle.click();
   const rect=await panel.boundingBox();
@@ -653,38 +530,14 @@ async function verifyCompactNavigation(browser,base){
   assert.equal(await panel.isVisible(),false);
   await page.locator('#lang-toggle').click();
   assert.equal(await toggle.getAttribute('aria-label'),'Меню');
-  assert.equal(await page.locator('.island-catalog').getAttribute('aria-label'),'Каталог');
+  assert.equal(await page.locator('.island-shops').getAttribute('aria-label'),'Магазины');
   assert.deepEqual(errors,[]);
   console.log('PASS compact navigation, touch targets, keyboard focus, outside close and landscape');
- }finally{await context.close();}
-}
-async function verifyDraftWindowRecovery(browser,base){
- const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
- try{
-  const seen=[];
-  await context.route('https://avtoa1shop-default-rtdb.firebaseio.com/products.json**',route=>{
-    const url=route.request().url();seen.push(url);
-    const drafts=Array.from({length:60},(_,i)=>({id:i+1000,name:'PRIVATE DRAFT',is_draft:true}));
-    assert.ok([showcaseCore.ENDPOINT,showcaseCore.FALLBACK_ENDPOINT].includes(url));
-    return route.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(url===showcaseCore.ENDPOINT?drafts:fixture)});
-  });
-  await context.route('https://i.ibb.co/**',route=>route.abort());
-  const page=await context.newPage();
-  await page.goto(base+'/links/');
-  await page.locator('#showcase').scrollIntoViewIfNeeded();
-  await page.locator('.showcase-card').first().waitFor({state:'visible'});
-  assert.deepEqual(seen,[showcaseCore.ENDPOINT,showcaseCore.FALLBACK_ENDPOINT]);
-  assert.equal(await page.locator('.showcase-card').count(),6);
-  assert.equal(await page.getByText('PRIVATE DRAFT').count(),0);
-  assert.equal(await page.getByText('SECRET DRAFT').count(),0);
-  assert.equal(await page.locator('#showcase-retry').isVisible(),false);
-  console.log('PASS recover from full draft-only recent window with bounded older selection');
  }finally{await context.close();}
 }
 async function verifyStudio(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'reduce'});
  try{
-  await mockCatalog(context);
   // A blocked GPU must still present the fallback, CTA and navigation.
   await context.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind==='webgl'?null:original.call(this,kind,...args);};});
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -697,7 +550,6 @@ async function verifyStudio(browser,base){
  }finally{await context.close();}
  const real=await browser.newContext({viewport:{width:1024,height:768},hasTouch:true});
  try{
-  await mockCatalog(real);
   // Software rendering is permitted only for this test; production keeps its GPU guard.
   await real.addInitScript(()=>{
     const original=HTMLCanvasElement.prototype.getContext;
@@ -819,8 +671,8 @@ async function verifyStudio(browser,base){
 async function verifyDeployedRoot(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  try{
-  await mockCatalog(context);
-  const page=await context.newPage(),errors=[],failed=[];
+  const page=await context.newPage(),errors=[],failed=[],catalogRequests=[];
+  page.on('request',req=>{if(/firebaseio\.com|firebasestorage\.googleapis\.com|public-catalog|showcase\.js|i\.ibb\.co/.test(req.url()))catalogRequests.push(req.url());});
   page.on('pageerror',e=>errors.push(e.message));
   page.on('response',r=>{if(r.url().startsWith(base)&&r.status()>=400)failed.push(r.url());});
   const response=await page.goto(base+'/');
@@ -829,9 +681,10 @@ async function verifyDeployedRoot(browser,base){
   assert.equal(await page.locator('.shop-card').count(),2);
   await page.locator('#lang-toggle').click();
   assert.equal(await page.locator('html').getAttribute('lang'),'ru');
-  await page.locator('.island-catalog').click();
-  await page.locator('.showcase-card').first().waitFor({state:'visible'});
-  assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
+  await page.locator('.island-shops').click();
+  await page.locator('.shop-card').first().waitFor({state:'visible'});
+  assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);assert.deepEqual(catalogRequests,[]);
+  assert.equal(await page.locator('#showcase,.showcase-card,script[src*="showcase.js"]').count(),0);
   assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://avtoa1.uz/');
   assert.equal(await page.locator('meta[property="og:url"]').getAttribute('content'),'https://avtoa1.uz/');
   const business=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
@@ -845,9 +698,10 @@ async function verifyDeployedRoot(browser,base){
   assert.ok((await sitemap.text()).includes('<loc>https://avtoa1.uz/</loc>'));
   assert.equal((await context.request.get(base+'/icons/icon-512.png')).status(),200);
   assert.equal((await context.request.get(base+'/worker.js')).status(),404);
+  assert.equal((await context.request.get(base+'/showcase.js')).status(),404);
   assert.equal((await context.request.get(base+'/media.cjs')).status(),404);
   assert.equal((await context.request.get(base+'/media/unapproved.mp4')).status(),404);
-  console.log('PASS built Cloudflare root assets, locale and catalog');
+  console.log('PASS built Cloudflare root assets, locale and shops');
  }finally{await context.close();}
 }
 (async()=>{
@@ -866,10 +720,6 @@ async function verifyDeployedRoot(browser,base){
         for(const [w,h] of [[320,700],[390,844],[430,932],[1024,768],[1440,900]]) await verifyPreferences(browser,base,w,h,'no-preference');
         await verifyPreferences(browser,base,390,844,'reduce');
         await verifyAnalytics(browser,base);
-        await verifyShowcase(browser,base);
-        await verifyShowcase(browser,base,true);
-        await verifyEmptyCatalog(browser,base);
-        await verifyDraftWindowRecovery(browser,base);
         await verifyFluid(browser,base);
         await verifyCinematic(browser,base);
         await verifyScenes(browser,base);
