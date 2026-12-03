@@ -146,3 +146,13 @@ try{
   assert.throws(()=>selectMedia(slots('media/hero.mp4','',''),src),/symlink/);
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 console.log('PASS approved media allowlist, size, MP4 structure and symlink isolation (fixtures, not video decode)');
+
+const {releaseAssets,verifyBytes}=require('./audit.cjs');
+const assets=releaseAssets(html);
+assert.equal(assets.length,9);
+assert.ok(assets.some(a=>a.url.startsWith('/studio.js?v=')));
+assert.throws(()=>releaseAssets(html.replace(/studio\.js\?v=\d+/,'studio.js')),/release asset/);
+assert.throws(()=>releaseAssets(html+'<script src="./studio.js?v=99"></script>'),/release asset/);
+verifyBytes(Buffer.from('same'),Buffer.from('same'),'same fixture');
+assert.throws(()=>verifyBytes(Buffer.from('new'),Buffer.from('old'),'stale fixture'),/Release mismatch: stale fixture/);
+console.log('PASS strict release asset version and SHA-256 mismatch fixtures');
