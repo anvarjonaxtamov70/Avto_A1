@@ -14,20 +14,31 @@
   const pauseKey='avtoa1.links.mediaPaused';
   let userPaused=false;
   try{userPaused=localStorage.getItem(pauseKey)==='1';}catch(_){}
-  let active=null,generation=0,hoverTimer=0,hoverIntent=null;
+  let active=null,generation=0,hoverTimer=0,hoverIntent=null,suspended=false;
   function allowed(){
-    return root.dataset.theme==='dark'&&!document.hidden&&!reduce.matches&&!userPaused&&
+    return !suspended&&root.dataset.theme==='dark'&&!document.hidden&&!reduce.matches&&!userPaused&&
       !connection?.saveData&&!['slow-2g','2g'].includes(connection?.effectiveType);
   }
   function updateButton(){
+    const hadFocus=document.activeElement===button;
     button.hidden=root.dataset.theme!=='dark'||reduce.matches||!!connection?.saveData||['slow-2g','2g'].includes(connection?.effectiveType)||slots.every(s=>s.failed);
+    if(hadFocus&&button.hidden)document.querySelector('.signature-hero-cta')?.focus({preventScroll:true});
     const ru=root.lang==='ru';
     button.textContent=userPaused?(ru?'Включить видео':'Videoni yoqish'):(ru?'Остановить видео':'Videoni to‘xtatish');
     button.setAttribute('aria-pressed',String(userPaused));
   }
+  function showArtwork(slot){slot.host.classList.remove('media-playing');}
+  function showVideo(slot){
+    if(active!==slot||!allowed()||!slot.visible||slot.failed)return;
+    // The hidden 3D controls must never retain keyboard focus.
+    if(slot.host.dataset.cinematic==='hero'&&slot.host.querySelector('.studio-controls')?.contains(document.activeElement)){
+      button.focus({preventScroll:true});
+    }
+    slot.host.classList.add('media-playing');
+  }
   function stop(){
     generation++;
-    if(active){active.video.pause();active.host.classList.remove('media-playing');active=null;}
+    if(active){active.video.pause();showArtwork(active);active=null;}
   }
   function reconcile(){
     updateButton();
@@ -49,7 +60,7 @@
     }
     try{
       Promise.resolve(v.play()).then(()=>{
-        if(token===generation&&active===next&&allowed()){next.host.classList.add('media-playing');}
+        if(token===generation&&active===next&&allowed()){showVideo(next);}
         else if(active!==next)v.pause();
       },reject);
     }catch(_){reject();}
@@ -76,6 +87,9 @@
   for(const slot of slots){
     const v=slot.video;
     observer.observe(slot.host);
+    // A waiting/stalled decoder must leave the original artwork visible.
+    for(const name of ['waiting','stalled','emptied'])v.addEventListener(name,()=>{if(active===slot)showArtwork(slot);});
+    v.addEventListener('playing',()=>showVideo(slot));
     v.addEventListener('error',()=>{slot.failed=true;if(active===slot)stop();reconcile();});
     if(slot.host.dataset.cinematic!=='hover')continue;
     slot.host.addEventListener('pointerenter',event=>{
@@ -107,8 +121,8 @@
   }
   connection?.addEventListener?.('change',policyChanged);
   document.addEventListener('visibilitychange',policyChanged);
-  window.addEventListener('pagehide',()=>{clearHover();stop();});
-  window.addEventListener('pageshow',policyChanged);
+  window.addEventListener('pagehide',()=>{suspended=true;clearHover();stop();});
+  window.addEventListener('pageshow',()=>{suspended=false;refreshVisibility();policyChanged();});
   new MutationObserver(policyChanged).observe(root,{attributes:true,attributeFilter:['data-theme','lang']});
   updateButton();
 })();
