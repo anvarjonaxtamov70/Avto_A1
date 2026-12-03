@@ -127,8 +127,6 @@
     if(!host||!turn||!split||!controls||!w.requestAnimationFrame)return;
     const hero=host.closest('.hero');if(!hero)return;
     const reduce=w.matchMedia('(prefers-reduced-motion: reduce)');
-    // Prefer static fallback on data saver or if WebGL cannot initialize.
-    if(w.navigator.connection?.saveData){host.dataset.studioState='fallback';return;}
     host.dataset.studioState='pending';
     const canvas=d.createElement('canvas');canvas.className='studio-canvas';canvas.setAttribute('aria-hidden','true');
     let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null,mediaObserver=null;
@@ -141,6 +139,18 @@
     function onVisibility(){if(d.hidden){cancelFrame();settlePose();}else{last=null;request();}}
     function onMedia(){if(host.closest('.media-playing')){cancelFrame();settlePose();}else request();}
     function onConnection(){if(connection?.saveData)fallback();}
+    function toggleAssembly(){
+      target=target?0:1;
+      split.setAttribute('aria-pressed',String(!!target));
+      if(!view){
+        host.classList.toggle('manual-split',!!target);
+        return;
+      }
+      if(reduce.matches){separation=target;tween=null;}
+      else tween={from:separation,start:w.performance.now()};
+      request();
+    }
+    split.addEventListener('click',toggleAssembly);
     function fallback(){
       cancelFrame();
       observer?.disconnect();resize?.disconnect();mediaObserver?.disconnect();
@@ -149,8 +159,9 @@
       connection?.removeEventListener?.('change',onConnection);
       if(reduce.removeEventListener)reduce.removeEventListener('change',settleMotion);else reduce.removeListener?.(settleMotion);
       if(view&&!gl.isContextLost())view.dispose();view=null;
-      if(controls.contains(d.activeElement))hero.querySelector('.signature-hero-cta')?.focus({preventScroll:true});
-      host.classList.remove('studio-ready');canvas.remove();controls.hidden=true;tween=turning=drag=null;
+      if(d.activeElement===turn)split.focus({preventScroll:true});
+      host.classList.remove('studio-ready');canvas.remove();turn.hidden=true;controls.hidden=false;tween=turning=drag=null;
+      host.classList.toggle('manual-split',!!target);
       host.dataset.studioState='fallback';
     }
     function draw(now){
@@ -172,6 +183,7 @@
     function request(){if(view&&!frame&&!suspended&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
     function onScroll(){if(!reduce.matches)request();}
     function settleMotion(){if(reduce.matches){if(tween){separation=target;tween=null;}if(turning){yaw=turning.to%(2*Math.PI);turning=null;}}request();}
+    if(connection?.saveData){fallback();return;}
     try{
       const options={alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true};
       gl=canvas.getContext('webgl',options);
@@ -195,7 +207,6 @@
     });
     for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleave'])canvas.addEventListener(name,event=>{if(drag?.id===event.pointerId)drag=null;});
     turn.addEventListener('click',()=>{const to=(turning?.to??yaw)+Math.PI/4;if(reduce.matches){yaw=to%(2*Math.PI);turning=null;}else turning={from:yaw,to,start:w.performance.now()};request();});
-    split.addEventListener('click',()=>{target=target?0:1;split.setAttribute('aria-pressed',String(!!target));if(reduce.matches){separation=target;tween=null;}else tween={from:separation,start:w.performance.now()};request();});
     if(reduce.addEventListener)reduce.addEventListener('change',settleMotion);else reduce.addListener?.(settleMotion);
     if('ResizeObserver'in w){resize=new w.ResizeObserver(request);resize.observe(host);}
     else w.addEventListener('resize',request,{passive:true});
