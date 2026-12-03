@@ -845,6 +845,8 @@ async function verifyDeployedRoot(browser,base){
   assert.ok((await sitemap.text()).includes('<loc>https://avtoa1.uz/</loc>'));
   assert.equal((await context.request.get(base+'/icons/icon-512.png')).status(),200);
   assert.equal((await context.request.get(base+'/worker.js')).status(),404);
+  assert.equal((await context.request.get(base+'/media.cjs')).status(),404);
+  assert.equal((await context.request.get(base+'/media/unapproved.mp4')).status(),404);
   console.log('PASS built Cloudflare root assets, locale and catalog');
  }finally{await context.close();}
 }
