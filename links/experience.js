@@ -70,7 +70,7 @@
     // One thin viewport band identifies the current section without scroll polling.
     const links=[...island.querySelectorAll('a[href^="#"]')];
     const sections=[...document.querySelectorAll('main>[data-scene]')];
-    let sectionObserver;
+    let sectionObserver,trackingRevision=0;
     function mark(id){
       for(const link of links){
         if(link.getAttribute('href')==='#'+id)link.setAttribute('aria-current','location');
@@ -79,17 +79,24 @@
     }
     function track(){
       sectionObserver?.disconnect();
-      if(!('IntersectionObserver'in window))return;
-      const height=document.documentElement.clientHeight,y=Math.min(height-2,Math.max(70,Math.round(height*.24)));
-      sectionObserver=new IntersectionObserver(entries=>{
-        const hit=entries.find(entry=>entry.isIntersecting);
-        if(hit)mark(hit.target.id);
-        else if(entries.some(entry=>links.some(link=>link.getAttribute('href')==='#'+entry.target.id)))mark('');
-      },{rootMargin:'-'+y+'px 0px -'+Math.max(0,height-y-2)+'px 0px'});
+      const token=++trackingRevision;
+      if(!('IntersectionObserver'in window)){mark('');return;}
+      const height=document.documentElement.clientHeight;
+      if(height<3){mark('');return;}
+      const y=Math.min(height-2,Math.max(70,Math.round(height*.24)));
+      // Resolve against current geometry, not the order of asynchronous entries.
+      function update(){
+        if(token!==trackingRevision)return;
+        const hit=sections.find(section=>{const r=section.getBoundingClientRect();return r.top<=y+1&&r.bottom>y+1;});
+        mark(hit?.id||'');
+      }
+      sectionObserver=new IntersectionObserver(update,{rootMargin:'-'+y+'px 0px -'+Math.max(0,height-y-2)+'px 0px'});
       sections.forEach(section=>sectionObserver.observe(section));
+      update();
     }
     window.addEventListener('resize',track,{passive:true});
     window.addEventListener('pageshow',track);
+    window.addEventListener('pagehide',()=>{trackingRevision++;sectionObserver?.disconnect();});
     island.hidden=false;
     root.classList.add('island-enabled');
     track();

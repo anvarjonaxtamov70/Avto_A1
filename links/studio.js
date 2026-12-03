@@ -119,18 +119,28 @@
     if(w.navigator.connection?.saveData)return;
     const canvas=d.createElement('canvas');canvas.className='studio-canvas';canvas.setAttribute('aria-hidden','true');
     let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null,mediaObserver=null;
-    let separation=0,target=0,tween=null,last=null,turning=null;
+    let separation=0,target=0,tween=null,last=null,turning=null,suspended=false;
+    const connection=w.navigator.connection;
+    function cancelFrame(){if(frame)w.cancelAnimationFrame(frame);frame=0;}
+    function settlePose(){drag=null;if(tween){separation=target;tween=null;}if(turning){yaw=turning.to%(2*Math.PI);turning=null;}}
+    function onHide(){suspended=true;cancelFrame();settlePose();}
+    function onShow(){suspended=false;last=null;request();}
+    function onVisibility(){if(d.hidden){cancelFrame();settlePose();}else{last=null;request();}}
+    function onMedia(){if(host.closest('.media-playing')){cancelFrame();settlePose();}else request();}
+    function onConnection(){if(connection?.saveData)fallback();}
     function fallback(){
-      if(frame)w.cancelAnimationFrame(frame);frame=0;
+      cancelFrame();
       observer?.disconnect();resize?.disconnect();mediaObserver?.disconnect();
-      w.removeEventListener('resize',request);w.removeEventListener('scroll',onScroll);d.removeEventListener('visibilitychange',request);
+      w.removeEventListener('resize',request);w.removeEventListener('scroll',onScroll);d.removeEventListener('visibilitychange',onVisibility);
+      w.removeEventListener('pagehide',onHide);w.removeEventListener('pageshow',onShow);
+      connection?.removeEventListener?.('change',onConnection);
       if(reduce.removeEventListener)reduce.removeEventListener('change',settleMotion);else reduce.removeListener?.(settleMotion);
       if(view&&!gl.isContextLost())view.dispose();view=null;
       if(controls.contains(d.activeElement))hero.querySelector('.signature-hero-cta')?.focus({preventScroll:true});
       host.classList.remove('studio-ready');canvas.remove();controls.hidden=true;tween=turning=drag=null;
     }
     function draw(now){
-      frame=0;if(!view||!visible||d.hidden||host.closest('.media-playing'))return;
+      frame=0;if(!view||suspended||!visible||d.hidden||host.closest('.media-playing'))return;
       const r=host.getBoundingClientRect();if(!r.width||!r.height||r.bottom<=0||r.top>=w.innerHeight)return;
       const ratio=Math.min(w.devicePixelRatio||1,1.6,1000/Math.max(r.width,r.height));
       const width=Math.max(1,Math.round(r.width*ratio)),height=Math.max(1,Math.round(r.height*ratio));
@@ -143,7 +153,7 @@
       try{view.draw(...next);last=next;if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(tween||turning)request();}
       catch(_){fallback();}
     }
-    function request(){if(view&&!frame&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
+    function request(){if(view&&!frame&&!suspended&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
     function onScroll(){if(!reduce.matches)request();}
     function settleMotion(){if(reduce.matches){if(tween){separation=target;tween=null;}if(turning){yaw=turning.to%(2*Math.PI);turning=null;}}request();}
     try{
@@ -169,12 +179,13 @@
     if(reduce.addEventListener)reduce.addEventListener('change',settleMotion);else reduce.addListener?.(settleMotion);
     if('ResizeObserver'in w){resize=new w.ResizeObserver(request);resize.observe(host);}
     else w.addEventListener('resize',request,{passive:true});
-    if('IntersectionObserver'in w){observer=new w.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible)request();});observer.observe(host);}
-    mediaObserver=new w.MutationObserver(request);mediaObserver.observe(hero,{attributes:true,attributeFilter:['class']});
+    if('IntersectionObserver'in w){observer=new w.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible)request();else{cancelFrame();settlePose();}});observer.observe(host);}
+    mediaObserver=new w.MutationObserver(onMedia);mediaObserver.observe(hero,{attributes:true,attributeFilter:['class']});
     w.addEventListener('scroll',onScroll,{passive:true});
-    d.addEventListener('visibilitychange',request);
-    w.addEventListener('pagehide',()=>{if(frame)w.cancelAnimationFrame(frame);frame=0;drag=null;if(tween){separation=target;tween=null;}if(turning){yaw=turning.to%(2*Math.PI);turning=null;}});
-    w.addEventListener('pageshow',()=>{last=null;request();});
+    d.addEventListener('visibilitychange',onVisibility);
+    w.addEventListener('pagehide',onHide);
+    w.addEventListener('pageshow',onShow);
+    connection?.addEventListener?.('change',onConnection);
     request();
   }
   return {mesh,mount,scrollPose};

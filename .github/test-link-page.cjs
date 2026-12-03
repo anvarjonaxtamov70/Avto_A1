@@ -522,6 +522,13 @@ async function verifyCompactNavigation(browser,base){
   await panel.locator('a[href="#contact"]').click();
   await page.waitForFunction(()=>document.querySelector('#island-panel a[href="#contact"]').getAttribute('aria-current')==='location');
   assert.equal(await page.locator('.island-shops').getAttribute('aria-current'),null);
+  // A resize and a rapid reverse scroll must not leave a stale active section.
+  await page.setViewportSize({width:844,height:390});
+  await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  await page.waitForFunction(()=>!document.querySelector('#quick-island a[aria-current]'));
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('.island-shops').click();
+  await page.waitForFunction(()=>document.querySelector('.island-shops').getAttribute('aria-current')==='location');
   await page.setViewportSize({width:844,height:390});
   await toggle.click();
   const rect=await panel.boundingBox();
@@ -653,6 +660,18 @@ async function verifyStudio(browser,base){
     await page.waitForFunction(n=>window.__studioDraws>n,touchDraws);
     const rotated=await pixels();checkPixels(rotated);
     assert.notEqual(rotated.hash,prior.hash,'Horizontal touch changes actual pose');
+    // Synthetic page lifecycle exercises cancellation without claiming real BFCache support.
+    await page.evaluate(()=>{
+      document.getElementById('studio-turn').click();
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    const suspendedDraws=await page.evaluate(()=>window.__studioDraws);
+    await page.evaluate(()=>window.dispatchEvent(new Event('scroll')));
+    await page.waitForTimeout(120);
+    assert.equal(await page.evaluate(()=>window.__studioDraws),suspendedDraws,'No GPU work while page suspended');
+    await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+    await page.waitForFunction(n=>window.__studioDraws>n,suspendedDraws);
+    checkPixels(await pixels());
     await page.emulateMedia({reducedMotion:'reduce'});
     const turn=page.locator('#studio-turn');
     await turn.focus();
