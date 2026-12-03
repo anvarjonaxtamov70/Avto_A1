@@ -654,7 +654,19 @@ async function verifyStudio(browser,base){
   await page.waitForFunction(()=>document.querySelector('.hero-art').dataset.studioState==='fallback');
   assert.equal(await page.locator('.studio-canvas').count(),0);
   assert.equal(await page.locator('#studio-turn').isVisible(),false);
-  assert.equal(await page.locator('#studio-split').isVisible(),false);
+  const split=page.locator('#studio-split');
+  const positions=()=>page.locator('.hero-spark g[class^="film-"] use').evaluateAll(parts=>parts.map(p=>getComputedStyle(p).transform));
+  const assembled=await positions();
+  assert.equal(assembled.length,4);
+  await split.tap();
+  assert.equal(await split.getAttribute('aria-pressed'),'true');
+  const separated=await positions();
+  separated.forEach((value,i)=>assert.notEqual(value,assembled[i]));
+  await split.focus();
+  await split.press('Enter');
+  assert.equal(await split.getAttribute('aria-pressed'),'false');
+  assert.deepEqual(await positions(),assembled);
+  assert.ok(await page.locator('.signature-hero-cta').isVisible());
   assert.equal(await page.locator('.hero-spark').evaluate(el=>Number(getComputedStyle(el).opacity)>.8),true);
   assert.deepEqual(errors,[]);
  }finally{await context.close();}
@@ -748,7 +760,7 @@ async function verifyStudio(browser,base){
     await page.screenshot({path:join(dir,tag+'-mobile.png'),animations:'disabled'});
     assert.equal(await page.locator('.studio-canvas').count(),1);
     const canvas=page.locator('.studio-canvas'),bounds=await canvas.boundingBox();
-    assert.equal(await canvas.evaluate(el=>getComputedStyle(el).touchAction),'pan-y');
+    assert.equal(await canvas.evaluate(el=>getComputedStyle(el).touchAction),'pan-y pinch-zoom');
     assert.ok(bounds&&bounds.width>140&&bounds.height>150);
     const touch=(dx,dy)=>canvas.evaluate((el,[dx,dy])=>{
       const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
@@ -786,7 +798,7 @@ async function verifyStudio(browser,base){
       assert.equal(await page.locator('.hero-art').getAttribute('data-studio-state'),'fallback');
       assert.equal(await turn.isVisible(),false);
       assert.equal(await page.locator('.hero-spark').evaluate(el=>Number(getComputedStyle(el).opacity)>.8),true);
-      assert.equal(await page.locator('.signature-hero-cta').evaluate(el=>document.activeElement===el),true);
+      assert.equal(await split.evaluate(el=>document.activeElement===el),true);
     }
     console.log('PASS studio WebGL: pixel bounds, finite turn, split/reassemble, native scroll, touch direction, fallback and responsive screenshots');
   }else{
