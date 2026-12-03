@@ -31,3 +31,6 @@ Expose the strict audit through the existing manual GitHub Actions workflow (ena
 
 ## V10 — landing only
 Owner requested complete removal of the product selection section. Remove the live catalog DOM, modal, filters, dedicated public script/styles and piston scene. Retarget the compact store shortcut and menu to the existing shop section; retain both Telegram shop URLs, contact, maps, 3D, language and media slots. Keep read-only catalog diagnostics isolated under .github (not part of either website deployment). Build and audit reject legacy catalog assets and browser tests cover no catalog network requests. CI and real deployment pending.
+
+## V11 — navigation and GPU lifecycle
+Resolve active island section from current viewport geometry, discard obsolete observer callbacks after resize/pagehide, and reattach on pageshow. Pause pending GPU frames and settle finite poses on pagehide, hidden tab, offscreen and video playback; redraw on resume and use static artwork when data saver becomes active. Remove lifecycle listeners on GPU fallback. Added reverse-scroll/resize and synthetic page lifecycle browser regressions. No polling, added dependencies, catalog, bot or Mini App changes. Physical iPhone BFCache, battery and live release remain unverified.
