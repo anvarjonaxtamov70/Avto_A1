@@ -171,7 +171,11 @@
     function onScroll(){if(!reduce.matches)request();}
     function settleMotion(){if(reduce.matches){if(tween){separation=target;tween=null;}if(turning){yaw=turning.to%(2*Math.PI);turning=null;}}request();}
     try{
-      gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true});
+      const options={alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true};
+      gl=canvas.getContext('webgl',options);
+      // Some mobile drivers reject the strict performance hint. Retry once
+      // with the cheaper non-MSAA configuration; SVG scroll-film stays available.
+      if(!gl)gl=canvas.getContext('webgl',{...options,antialias:false,failIfMajorPerformanceCaveat:false});
       if(!gl){fallback();return;}
       view=renderer(gl);host.append(canvas);
     }catch(_){fallback();return;}

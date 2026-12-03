@@ -102,14 +102,63 @@
     track();
   }
 
-  if('IntersectionObserver'in window&&!reduce.matches){
-    const reveal=new IntersectionObserver(entries=>{
-      for(const entry of entries)if(entry.isIntersecting){
-        if(!reduce.matches)entry.target.classList.add('scene-enter');
-        reveal.unobserve(entry.target);
-      }
-    },{threshold:.2});
-    document.querySelectorAll('main>[data-scene]:not(.hero) h2').forEach(el=>reveal.observe(el));
+  // Scroll-film: one frame per scroll/resize, no scroll hijacking or idle loop.
+  // Geometry is read first; only independent artwork/text layers receive writes.
+  // SVG motion remains active even if the GPU is unavailable.
+  const hero=document.querySelector('.hero');
+  const art=hero?.querySelector('.hero-art'),copy=hero?.querySelector('.hero-copy');
+  const cards=[...document.querySelectorAll('#shops .shop-card')].map(card=>({card,visual:card.querySelector('.shop-visual')})).filter(x=>x.visual);
+  const headings=[...document.querySelectorAll('main>[data-scene]:not(.hero) h2')];
+  const clamp=n=>Math.max(0,Math.min(1,n));
+  const smooth=n=>n*n*(3-2*n);
+  let filmFrame=0,filmSuspended=false;
+  const values=new WeakMap();
+  function set(el,props){
+    if(!el)return;
+    const old=values.get(el)||{};
+    for(const [key,value] of Object.entries(props))if(old[key]!==value){el.style.setProperty(key,value);old[key]=value;}
+    values.set(el,old);
+  }
+  function clearFilm(){
+    if(filmFrame)cancelAnimationFrame(filmFrame);filmFrame=0;
+    for(const el of [art,copy,...cards.map(c=>c.visual),...headings]){
+      if(!el)continue;
+      for(const key of Object.keys(values.get(el)||{}))el.style.removeProperty(key);
+      values.delete(el);
+    }
+  }
+  function renderFilm(){
+    filmFrame=0;if(filmSuspended||document.hidden||reduce.matches)return;
+    const vh=Math.max(1,document.documentElement.clientHeight);
+    const h=hero?.getBoundingClientRect();
+    const cardRects=cards.map(x=>x.card.getBoundingClientRect());
+    const headingRects=headings.map(x=>x.parentElement.getBoundingClientRect());
+    if(h){
+      const p=smooth(clamp(-h.top/Math.max(1,h.height*.62)));
+      set(art,{'--film-art-y':(-70*p).toFixed(1)+'px','--film-art-yaw':(52*p).toFixed(1)+'deg','--film-art-angle':(-22*p).toFixed(1)+'deg','--film-art-scale':(1+.16*p).toFixed(3),'--film-ring-angle':(115*p).toFixed(1)+'deg','--film-ring-scale':(1+.24*p).toFixed(3),'--film-light-y':(46*p).toFixed(1)+'px','--film-light-scale':(1+.32*p).toFixed(3)});
+      set(copy,{'--film-copy-y':(-18*p).toFixed(1)+'px','--film-sub-y':(-9*p).toFixed(1)+'px','--film-copy-opacity':(1-.28*p).toFixed(3)});
+    }
+    cards.forEach(({visual},i)=>{
+      const r=cardRects[i],p=smooth(clamp((vh-r.top)/(vh+r.height)));
+      set(visual,{'--film-shop-y':(58-116*p).toFixed(1)+'px','--film-shop-angle':((i%2?-1:1)*(24-48*p)).toFixed(1)+'deg','--film-shop-scale':(1.16-.20*p).toFixed(3)});
+    });
+    headings.forEach((el,i)=>{
+      const p=smooth(clamp((vh-headingRects[i].top)/(vh*.42)));
+      set(el,{'--film-heading-y':(28*(1-p)).toFixed(1)+'px','--film-heading-opacity':(.46+.54*p).toFixed(3)});
+    });
+  }
+  function requestFilm(){
+    if(!filmFrame&&!filmSuspended&&!document.hidden&&!reduce.matches)filmFrame=requestAnimationFrame(renderFilm);
+  }
+  if(typeof requestAnimationFrame==='function'){
+    window.addEventListener('scroll',requestFilm,{passive:true});
+    window.addEventListener('resize',requestFilm,{passive:true});
+    window.addEventListener('pagehide',()=>{filmSuspended=true;if(filmFrame)cancelAnimationFrame(filmFrame);filmFrame=0;});
+    window.addEventListener('pageshow',()=>{filmSuspended=false;requestFilm();});
+    document.addEventListener('visibilitychange',()=>{if(document.hidden){if(filmFrame)cancelAnimationFrame(filmFrame);filmFrame=0;}else requestFilm();});
+    const onFilmMotion=()=>reduce.matches?clearFilm():requestFilm();
+    if(reduce.addEventListener)reduce.addEventListener('change',onFilmMotion);else reduce.addListener?.(onFilmMotion);
+    requestFilm();
   }
   // A visible, nonblocking brand introduction on each full navigation.
   // No storage flag, external asset wait, or artificial loading delay.
@@ -145,5 +194,5 @@
   window.addEventListener('pagehide',finish,{once:true});
   if(reduce.addEventListener)reduce.addEventListener('change',onMotionChange);
   else reduce.addListener?.(onMotionChange);
-  timer=setTimeout(finish,900);
+  timer=setTimeout(finish,1300);
 })();

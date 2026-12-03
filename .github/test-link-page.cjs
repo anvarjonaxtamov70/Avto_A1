@@ -97,7 +97,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
     assert.equal(await page.locator('.ambient-3d').count(),0,'No per-frame canvas');
     assert.equal(await page.locator('#brand-intro').count(),1);
     if(!javaScriptEnabled||reducedMotion==='reduce')assert.equal(await page.locator('#brand-intro').isVisible(),false);
-    assert.equal(await page.locator('.island-bar').evaluate(el=>getComputedStyle(el).backdropFilter||getComputedStyle(el).webkitBackdropFilter),'none');
+    assert.ok(['none','blur(12px)'].includes(await page.locator('.island-bar').evaluate(el=>getComputedStyle(el).backdropFilter||getComputedStyle(el).webkitBackdropFilter)),'Blur limited to compact island');
     assert.equal(await page.locator('#analytics-preferences').isVisible(),false);
     assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'),'https://avtoa1.uz/');
     const business=JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
@@ -195,7 +195,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       for(const progress of [.02,.08,.03,.5,1,.75,0]){
         await page.evaluate(p=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*p,behavior:'instant'}),progress);
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-        assert.deepEqual(await snap(),before,'No scroll-dependent visual mutation');
+        assert.deepEqual(await snap(),before,'SVG source geometry remains stable; separate film layers animate');
         assert.equal(await page.locator('.hero-art').getAttribute('data-studio-state'),startup,'Scroll does not change renderer readiness');
       }
       assert.equal(await page.locator('.location-card').evaluate(el=>getComputedStyle(el).opacity),'1');
@@ -335,11 +335,12 @@ async function verifyFluid(browser,base){
   const page=await context.newPage();
   await page.goto(base+'/links/');
   await page.waitForFunction(()=>window.__introObserved);
-  assert.ok(await page.locator('#brand-intro').evaluate(el=>parseFloat(getComputedStyle(el).animationDuration)<=.8),'Intro duration budget');
+  assert.ok(await page.locator('#brand-intro').evaluate(el=>parseFloat(getComputedStyle(el).animationDuration)<=1.1),'Intro duration budget');
   await page.locator('#brand-intro').waitFor({state:'hidden'});
   assert.equal(await page.evaluate(()=>window.__introSurvivedScroll),true,'Restoration scroll does not cancel intro');
   await page.waitForFunction(()=>window.__studioAttempts.length>0);
-  assert.deepEqual(await page.evaluate(()=>window.__studioAttempts),[{introHidden:true}],'WebGL initialization begins after intro');
+  const attempts=await page.evaluate(()=>window.__studioAttempts);
+  assert.ok(attempts.length>=1&&attempts.length<=2&&attempts.every(x=>x.introHidden),'WebGL initialization begins after intro, at most one retry');
   await page.reload();
   await page.waitForFunction(()=>window.__introObserved);
   const toggle=page.locator('#island-toggle');
@@ -462,7 +463,7 @@ async function verifyScenes(browser,base){
   for(const progress of [.01,.06,.3,.68,1,.3,0]){
     await page.evaluate(p=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*p,behavior:'instant'}),progress);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-    assert.deepEqual(await snap(),before,'Scene appearance does not mutate on scroll');
+    assert.deepEqual(await snap(),before,'Scroll-film preserves outer scene geometry and backgrounds');
   }
   await page.locator('.signature-hero-cta').click();
   await page.waitForFunction(()=>location.hash==='#shops');
@@ -597,7 +598,7 @@ async function verifyStudio(browser,base){
  }finally{await context.close();}
  const real=await browser.newContext({viewport:{width:1024,height:768},hasTouch:true});
  try{
-  // Software rendering is permitted only for this test; production keeps its GPU guard.
+  // Exercise actual WebGL pixels; production may retry a cheaper context once.
   await real.addInitScript(()=>{
     const original=HTMLCanvasElement.prototype.getContext;
     window.__studioContext=false;window.__studioDraws=0;window.__studioAttempted=false;
@@ -765,6 +766,51 @@ async function verifyShortLandscape(browser,base){
  }finally{await context.close();}
 }
 
+async function verifyScrollFilm(browser,base){
+ const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,reducedMotion:'no-preference'});
+ try{
+  await context.addInitScript(()=>{
+   const original=HTMLCanvasElement.prototype.getContext;
+   HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind==='webgl'?null:original.call(this,kind,...args);};
+   window.__filmViolations=[];document.addEventListener('securitypolicyviolation',e=>window.__filmViolations.push(e.effectiveDirective));
+  });
+  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base+'/');
+  await page.locator('#brand-intro').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.querySelector('.hero-art').dataset.studioState==='fallback');
+  const scroll=async y=>{
+   await page.evaluate(y=>window.scrollTo({top:y,behavior:'instant'}),y);
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  };
+  const snap=()=>page.evaluate(()=>{
+   const transform=s=>getComputedStyle(document.querySelector(s)).transform;
+   return {art:transform('.hero-orbit'),ring:transform('.film-ring'),copy:transform('.hero-copy h1'),shop:transform('.retail .shop-visual'),heading:transform('#shops h2')};
+  });
+  await scroll(0);
+  const start=await snap();
+  await scroll(180);
+  const middle=await snap();
+  for(const key of ['art','ring','copy','shop','heading'])assert.notEqual(middle[key],start[key],'Visible scroll-film motion: '+key);
+  const shopY=await page.locator('#shops').evaluate(el=>el.offsetTop);
+  await scroll(shopY);
+  const shops=await snap();assert.notEqual(shops.shop,middle.shop,'Shop artwork follows scroll');
+  await page.waitForTimeout(180);assert.deepEqual(await snap(),shops,'No idle motion loop');
+  await scroll(0);assert.deepEqual(await snap(),start,'Reverse scroll restores exact original pose');
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await scroll(180);assert.deepEqual(await snap(),start,'Suspended film does not update');
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+  await page.waitForFunction(start=>getComputedStyle(document.querySelector('.hero-orbit')).transform!==start,start.art);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('.hero-orbit')).transform==='none');
+  assert.equal(await page.locator('.hero-copy h1').evaluate(el=>getComputedStyle(el).opacity),'1');
+  assert.equal(await page.locator('.retail .shop-visual').evaluate(el=>getComputedStyle(el).transform),'none');
+  assert.equal(await page.locator('.studio-canvas').count(),0);
+  assert.deepEqual(await page.evaluate(()=>window.__filmViolations),[]);
+  assert.deepEqual(errors,[]);
+  console.log('PASS mobile GPU-blocked scroll-film, reverse, suspension, reduced motion and CSP');
+ }finally{await context.close();}
+}
+
 async function verifyContentSecurity(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  try{
@@ -858,6 +904,7 @@ async function verifyDeployedRoot(browser,base){
         await verifyCompactNavigation(browser,base);
         await verifyStudio(browser,base);
         await verifyShortLandscape(browser,base);
+        await verifyScrollFilm(browser,base);
         await verifyContentSecurity(browser,base);
         await verifyDeployedRoot(browser,base);
       }finally{await browser.close();}

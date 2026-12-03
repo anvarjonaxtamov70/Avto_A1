@@ -446,6 +446,81 @@
 [data-theme="dark"] .hero .cinematic-toggle:not([hidden]){top:12px;bottom:auto;right:var(--signature-scene-gutter)}
 [data-theme="dark"] .hero:has(.cinematic-toggle:not([hidden])) .studio-controls:not([hidden]){top:64px;bottom:auto}
 
-/* Studio V5: one quiet entrance; all content remains visible before JS. */
-@media(prefers-reduced-motion:no-preference){.scene-enter{animation:scene-arrive .38s cubic-bezier(.2,.8,.2,1) both}}
-@keyframes scene-arrive{from{transform:translateY(8px);opacity:.82}to{transform:none;opacity:1}}
+/* V18 — MOTION / an original AVTO A1 visual direction.
+   Native scrolling; motion layers are separate from document geometry.
+   No external textures or mandatory WebGL. */
+[data-theme="dark"] main>[data-scene="hero"]{
+  background:linear-gradient(165deg,#12171d 0%,#0c0e12 58%,#0b0c0e 100%);
+}
+[data-theme="dark"] .hero-art{isolation:isolate;perspective:900px}
+.film-light,.film-ring,.hero-orbit{position:absolute;inset:0;pointer-events:none}
+.film-light{
+  inset:7% 3% 8%;background:radial-gradient(ellipse at 50% 45%,#64798c44 0%,#263c5230 34%,transparent 70%);
+  transform:translate3d(0,var(--film-light-y,0px),0) scale(var(--film-light-scale,1));
+}
+.film-ring{
+  inset:50% auto auto 50%;width:min(80%,390px);aspect-ratio:1;
+  border:1px solid #a9bdcd29;border-radius:50%;
+  transform:translate3d(-50%,-50%,0) rotate(var(--film-ring-angle,0deg)) scale(var(--film-ring-scale,1));
+  background:conic-gradient(from 40deg,transparent 0deg 72deg,#adbeca50 73deg 75deg,transparent 76deg 195deg,#c8ac7860 196deg 198deg,transparent 199deg);
+}
+.film-ring:before,.film-ring:after{content:"";position:absolute;border:1px solid #a9bdcd15;border-radius:50%;inset:9%}
+.film-ring:after{inset:21%;border-style:dashed;opacity:.6}
+.hero-orbit{
+  transform:perspective(850px) translate3d(0,var(--film-art-y,0px),0) rotateY(var(--film-art-yaw,0deg)) rotateZ(var(--film-art-angle,0deg)) scale(var(--film-art-scale,1));
+  transform-origin:50% 50%;
+}
+.film-caption{position:absolute;bottom:8px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px;font-size:9px;letter-spacing:.16em;font-weight:650;color:#b6b8bd;pointer-events:none}
+[data-theme="dark"] .hero-spark{width:min(89%,440px)}
+[data-theme="dark"] .studio-canvas{transform:translate3d(0,var(--film-art-y,0px),0) scale(var(--film-art-scale,1))}
+[data-theme="dark"] .hero-copy h1{transform:translate3d(0,var(--film-copy-y,0px),0);opacity:var(--film-copy-opacity,1)}
+[data-theme="dark"] .hero-copy p{transform:translate3d(0,var(--film-sub-y,0px),0);opacity:var(--film-copy-opacity,1)}
+[data-theme="dark"] .signature-hero-cta{background:linear-gradient(110deg,#fff,#e0e3e4);border-radius:9px;border:1px solid #f5f5f5}
+[data-theme="dark"] main>[data-scene="shops"]{background:#181b1f linear-gradient(180deg,#181b1f,#101318 78%,#181b1f)}
+[data-theme="dark"] #shops .shop-card{border-radius:16px;border-color:#84909c38}
+[data-theme="dark"] #shops .retail{background:radial-gradient(ellipse at 48% 18%,#53677a 0%,#242d36 43%,#101318 85%)}
+[data-theme="dark"] #shops .wholesale{background:radial-gradient(ellipse at 52% 19%,#625747 0%,#302c27 43%,#141516 85%)}
+[data-theme="dark"] #shops .shop-visual{
+  transform:translate3d(0,var(--film-shop-y,0px),0) rotate(var(--film-shop-angle,0deg)) scale(var(--film-shop-scale,1));
+}
+[data-theme="dark"] #shops .shop-card .shop-visual:before{
+  content:"";position:absolute;width:72%;aspect-ratio:1;border-radius:50%;border:1px solid #dce6ef33;box-shadow:inset 0 0 0 16px #a1b4c008;z-index:-1;
+}
+[data-theme="dark"] #shops .shop-action{border-radius:8px;background:linear-gradient(110deg,#1d252c,#111316);border-color:#8d969e}
+[data-theme="dark"] main>[data-scene]:not(.hero) h2{
+  transform:translate3d(0,var(--film-heading-y,0px),0);
+  opacity:var(--film-heading-opacity,1);
+}
+[data-theme="dark"] #contact{background:#1d2024 linear-gradient(160deg,#1d2024,#11151a)}
+[data-theme="dark"] #location{background:#0b0c0e radial-gradient(ellipse at 85% 20%,#252a31,#0b0c0e 70%)}
+[data-theme="dark"] .island-bar,[data-theme="dark"] .island-panel{
+  background:linear-gradient(145deg,#292e35ed,#111316ef);
+  border-color:#77818c63;box-shadow:inset 0 1px 0 #ffffff17,0 8px 28px #0005;
+}
+[data-theme="dark"] .island-bar #island-toggle{background:linear-gradient(145deg,#3a4149,#24292f)}
+[data-theme="dark"] .quick-island.is-open #island-toggle{background:#e7e8e7}
+@supports ((backdrop-filter:blur(12px)) or (-webkit-backdrop-filter:blur(12px))){
+  [data-theme="dark"] .island-bar,[data-theme="dark"] .island-panel{
+    -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  }
+}
+[data-theme="dark"] .brand-intro.is-playing{animation:film-intro 1.04s cubic-bezier(.22,.72,.25,1) both}
+[data-theme="dark"] .brand-intro-lockup{animation:film-lockup 1.04s cubic-bezier(.16,1,.3,1) both}
+[data-theme="dark"] .brand-intro{background:radial-gradient(ellipse at 50% 45%,#252a31,#0b0c0e 70%)}
+[data-theme="dark"] .brand-intro-mark{border-radius:23px;background:linear-gradient(135deg,#f2dcac,#a68a57);box-shadow:0 0 48px #c8ac7824}
+@keyframes film-intro{0%{opacity:0}20%,47%{opacity:1}100%{opacity:0}}
+@keyframes film-lockup{0%{opacity:0;transform:translate3d(0,14px,0) scale(.88)}32%,52%{opacity:1;transform:none}100%{opacity:0;transform:translate3d(0,-14px,0) scale(1.07)}}
+@media(max-width:720px){
+  [data-theme="dark"] .hero-spark{width:min(83%,340px)}
+  .film-ring{width:min(74%,300px)}
+  .film-caption{bottom:6px;font-size:8px}
+}
+@media(max-height:500px) and (orientation:landscape){.film-caption{display:none}.film-ring{width:min(66%,260px)}}
+@media(prefers-reduced-motion:reduce){
+  .hero-orbit,.film-light,.film-ring,[data-theme="dark"] .studio-canvas,[data-theme="dark"] .hero-copy h1,[data-theme="dark"] .hero-copy p,[data-theme="dark"] #shops .shop-visual,[data-theme="dark"] main>[data-scene]:not(.hero) h2{transform:none!important;opacity:1}
+  .film-ring{transform:translate(-50%,-50%)!important}
+  [data-theme="dark"] .studio-canvas{opacity:0}
+  [data-theme="dark"] .studio-ready .studio-canvas{opacity:1}
+  [data-theme="dark"] .hero.media-playing .hero-art{opacity:0}
+}
+
