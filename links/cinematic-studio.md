@@ -10,3 +10,6 @@ The same procedural model now has four independently offset visual groups; the s
 
 ## V3 — native scroll camera
 Small eased axial turn of at most 0.78 radians as the hero leaves the viewport. Manual rotation and split state remain independent. Passive scroll events coalesce into one requested frame; unchanged poses and offscreen scenes do not draw. Reduced motion disables scroll rotation. No sticky pinning, scroll interception, external library or new assets. Browser tests cover actual changed pixels, reverse/restore, offscreen idle and reduced motion. Physical device smoothness still requires measurement.
+
+## V4 — shop editorial cards and contextual island
+Retain owned illustrative SVGs (not photos), neutralize blue strokes, simplify card layout and use one wide action with stable hover geometry. The compact island now marks the visible local section via an IntersectionObserver band; no extra scroll handler or polling, same keyboard order and reduced-motion behavior. Portrait shop cards stack; desktop keeps two large panels. Original shop footage still required for video cards.
