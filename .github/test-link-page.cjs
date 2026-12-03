@@ -178,6 +178,12 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
       assert.ok(await hit.evaluate(el=>!el.classList.contains('is-tilting')&&el.style.getPropertyValue('--ry')===''));
       await hit.dispatchEvent('pointerleave',{pointerId:1,pointerType:'mouse',isPrimary:true});
       assert.ok(!(await hit.evaluate(el=>el.classList.contains('is-tilting'))));
+      // Startup deliberately defers the SVG -> WebGL handoff until after the intro.
+      // Establish the baseline only once the first actual frame or fallback is ready.
+      await page.waitForFunction(()=>['ready','fallback'].includes(document.querySelector('.hero-art').dataset.studioState));
+      const startup=await page.locator('.hero-art').getAttribute('data-studio-state');
+      assert.equal(await page.locator('.hero-art').evaluate(el=>el.classList.contains('studio-ready')),startup==='ready');
+      assert.ok(await page.locator('.hero-spark').evaluate((el,state)=>state==='ready'?Number(getComputedStyle(el).opacity)===0:Number(getComputedStyle(el).opacity)>.8,startup),'First-frame artwork handoff');
       // Static section backgrounds must move with their own section, never mutate
       // opacity or transforms during slow scroll, rapid fling or reversal.
       const snap=()=>page.locator('.section-part,.hero-spark').evaluateAll(els=>els.map(el=>({style:el.getAttribute('style'),opacity:getComputedStyle(el).opacity,transform:getComputedStyle(el).transform})));
@@ -190,6 +196,7 @@ async function verify(browser, base, width, height, reducedMotion, javaScriptEna
         await page.evaluate(p=>window.scrollTo({top:(document.documentElement.scrollHeight-innerHeight)*p,behavior:'instant'}),progress);
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         assert.deepEqual(await snap(),before,'No scroll-dependent visual mutation');
+        assert.equal(await page.locator('.hero-art').getAttribute('data-studio-state'),startup,'Scroll does not change renderer readiness');
       }
       assert.equal(await page.locator('.location-card').evaluate(el=>getComputedStyle(el).opacity),'1');
     } else {
@@ -309,8 +316,20 @@ async function verifyFluid(browser,base){
  const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true});
  try{
   await context.addInitScript(()=>{
-    window.__introObserved=false;
-    const watch=new MutationObserver(()=>{const e=document.getElementById('brand-intro');if(e&&!e.hidden&&e.classList.contains('is-playing'))window.__introObserved=true;});
+    window.__introObserved=false;window.__studioAttempts=[];window.__introSurvivedScroll=false;
+    const original=HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext=function(kind,...args){
+      if(kind==='webgl')window.__studioAttempts.push({introHidden:document.getElementById('brand-intro').hidden});
+      return original.call(this,kind,...args);
+    };
+    const watch=new MutationObserver(()=>{
+      const e=document.getElementById('brand-intro');
+      if(e&&!e.hidden&&e.classList.contains('is-playing')&&!window.__introObserved){
+        window.__introObserved=true;
+        window.dispatchEvent(new Event('scroll'));
+        window.__introSurvivedScroll=!e.hidden;
+      }
+    });
     watch.observe(document,{subtree:true,attributes:true,childList:true});
   });
   const page=await context.newPage();
@@ -318,6 +337,9 @@ async function verifyFluid(browser,base){
   await page.waitForFunction(()=>window.__introObserved);
   assert.ok(await page.locator('#brand-intro').evaluate(el=>parseFloat(getComputedStyle(el).animationDuration)<=.8),'Intro duration budget');
   await page.locator('#brand-intro').waitFor({state:'hidden'});
+  assert.equal(await page.evaluate(()=>window.__introSurvivedScroll),true,'Restoration scroll does not cancel intro');
+  await page.waitForFunction(()=>window.__studioAttempts.length>0);
+  assert.deepEqual(await page.evaluate(()=>window.__studioAttempts),[{introHidden:true}],'WebGL initialization begins after intro');
   await page.reload();
   await page.waitForFunction(()=>window.__introObserved);
   const toggle=page.locator('#island-toggle');
@@ -566,6 +588,7 @@ async function verifyStudio(browser,base){
   await context.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...args){return kind==='webgl'?null:original.call(this,kind,...args);};});
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/');await page.locator('.signature-hero-cta').waitFor({state:'visible'});
+  await page.waitForFunction(()=>document.querySelector('.hero-art').dataset.studioState==='fallback');
   assert.equal(await page.locator('.studio-canvas').count(),0);
   assert.equal(await page.locator('#studio-turn').isVisible(),false);
   assert.equal(await page.locator('#studio-split').isVisible(),false);
@@ -577,10 +600,10 @@ async function verifyStudio(browser,base){
   // Software rendering is permitted only for this test; production keeps its GPU guard.
   await real.addInitScript(()=>{
     const original=HTMLCanvasElement.prototype.getContext;
-    window.__studioContext=false;window.__studioDraws=0;
+    window.__studioContext=false;window.__studioDraws=0;window.__studioAttempted=false;
     HTMLCanvasElement.prototype.getContext=function(kind,options,...args){
       const result=original.call(this,kind,kind==='webgl'?{...options,failIfMajorPerformanceCaveat:false}:options,...args);
-      if(kind==='webgl'&&result){window.__studioContext=true;window.__studioGL=result;}
+      if(kind==='webgl'){window.__studioAttempted=true;if(result){window.__studioContext=true;window.__studioGL=result;}}
       return result;
     };
     if(typeof WebGLRenderingContext!=='undefined'){
@@ -590,8 +613,10 @@ async function verifyStudio(browser,base){
   });
   const page=await real.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/');await page.locator('.signature-hero-cta').waitFor({state:'visible'});
+  await page.waitForFunction(()=>window.__studioAttempted);
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   if(await page.evaluate(()=>window.__studioContext)){
+    await page.waitForFunction(()=>document.querySelector('.hero-art').dataset.studioState==='ready');
     assert.equal(await page.locator('.studio-canvas').count(),1,'Available WebGL must render, not silently fall back');
     await page.locator('#studio-turn').waitFor({state:'visible'});
     assert.ok(await page.locator('.studio-canvas').evaluate(el=>el.width>0&&el.height>0&&Math.max(el.width,el.height)<=1000));
@@ -695,12 +720,18 @@ async function verifyStudio(browser,base){
     const loss=await page.evaluate(()=>{const ext=window.__studioGL.getExtension('WEBGL_lose_context');if(!ext)return false;ext.loseContext();return true;});
     if(loss){
       await canvas.waitFor({state:'detached'});
+      assert.equal(await page.locator('.hero-art').getAttribute('data-studio-state'),'fallback');
       assert.equal(await turn.isVisible(),false);
       assert.equal(await page.locator('.hero-spark').evaluate(el=>Number(getComputedStyle(el).opacity)>.8),true);
       assert.equal(await page.locator('.signature-hero-cta').evaluate(el=>document.activeElement===el),true);
     }
     console.log('PASS studio WebGL: pixel bounds, finite turn, split/reassemble, native scroll, touch direction, fallback and responsive screenshots');
-  }else console.log('Studio WebGL unavailable on runner; static fallback verified');
+  }else{
+    await page.waitForFunction(()=>document.querySelector('.hero-art').dataset.studioState==='fallback');
+    assert.equal(await page.locator('.studio-canvas').count(),0);
+    assert.ok(await page.locator('.hero-spark').evaluate(el=>Number(getComputedStyle(el).opacity)>.8));
+    console.log('Studio WebGL unavailable on runner; static fallback verified');
+  }
   assert.deepEqual(errors,[]);
  }finally{await real.close();}
 }

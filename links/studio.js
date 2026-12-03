@@ -2,7 +2,19 @@
 (function(root,factory){
   const core=factory();
   if(typeof module==='object'&&module.exports)module.exports=core;
-  else if(root.document)core.mount(root);
+  else if(root.document){
+    // Avoid synchronous shader/mesh initialization competing with the first
+    // visible brand frame. Static artwork and navigation stay available.
+    const intro=root.document.getElementById('brand-intro');
+    const start=()=>root.requestAnimationFrame(()=>core.mount(root));
+    if(!root.requestAnimationFrame)core.mount(root);
+    else if(intro&&!intro.hidden&&root.MutationObserver){
+      const observer=new root.MutationObserver(()=>{
+        if(intro.hidden){observer.disconnect();start();}
+      });
+      observer.observe(intro,{attributes:true,attributeFilter:['hidden']});
+    }else start();
+  }
 })(typeof window==='object'?window:globalThis,function(){
   // Original illustrative spark plug geometry, not a specific stocked SKU.
   // Interleaved position, normal and material. No CDN, texture or frame loop.
@@ -116,7 +128,8 @@
     const hero=host.closest('.hero');if(!hero)return;
     const reduce=w.matchMedia('(prefers-reduced-motion: reduce)');
     // Prefer static fallback on data saver or if WebGL cannot initialize.
-    if(w.navigator.connection?.saveData)return;
+    if(w.navigator.connection?.saveData){host.dataset.studioState='fallback';return;}
+    host.dataset.studioState='pending';
     const canvas=d.createElement('canvas');canvas.className='studio-canvas';canvas.setAttribute('aria-hidden','true');
     let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null,mediaObserver=null;
     let separation=0,target=0,tween=null,last=null,turning=null,suspended=false;
@@ -138,6 +151,7 @@
       if(view&&!gl.isContextLost())view.dispose();view=null;
       if(controls.contains(d.activeElement))hero.querySelector('.signature-hero-cta')?.focus({preventScroll:true});
       host.classList.remove('studio-ready');canvas.remove();controls.hidden=true;tween=turning=drag=null;
+      host.dataset.studioState='fallback';
     }
     function draw(now){
       frame=0;if(!view||suspended||!visible||d.hidden||host.closest('.media-playing'))return;
@@ -150,7 +164,7 @@
       const scene=hero.getBoundingClientRect(),pose=reduce.matches?0:scrollPose(scene.top,scene.height);
       const next=[width,height,yaw+pose,separation];
       if(last&&next.every((value,i)=>value===last[i])){if(tween||turning)request();return;}
-      try{view.draw(...next);last=next;if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(tween||turning)request();}
+      try{view.draw(...next);last=next;if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(host.dataset.studioState!=='ready')host.dataset.studioState='ready';if(tween||turning)request();}
       catch(_){fallback();}
     }
     function request(){if(view&&!frame&&!suspended&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
@@ -158,7 +172,7 @@
     function settleMotion(){if(reduce.matches){if(tween){separation=target;tween=null;}if(turning){yaw=turning.to%(2*Math.PI);turning=null;}}request();}
     try{
       gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true});
-      if(!gl)return;
+      if(!gl){fallback();return;}
       view=renderer(gl);host.append(canvas);
     }catch(_){fallback();return;}
     canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();fallback();},{once:true});
