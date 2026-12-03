@@ -147,7 +147,7 @@ try{
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 console.log('PASS approved media allowlist, size, MP4 structure and symlink isolation (fixtures, not video decode)');
 
-const {releaseAssets,verifyBytes}=require('./audit.cjs');
+const {releaseAssets,verifyBytes,releasePlan}=require('./audit.cjs');
 const assets=releaseAssets(html);
 assert.equal(assets.length,9);
 assert.ok(assets.some(a=>a.url.startsWith('/studio.js?v=')));
@@ -156,3 +156,27 @@ assert.throws(()=>releaseAssets(html+'<script src="./studio.js?v=99"></script>')
 verifyBytes(Buffer.from('same'),Buffer.from('same'),'same fixture');
 assert.throws(()=>verifyBytes(Buffer.from('new'),Buffer.from('old'),'stale fixture'),/Release mismatch: stale fixture/);
 console.log('PASS strict release asset version and SHA-256 mismatch fixtures');
+
+assert.throws(()=>releaseAssets(html+'<script src="./studio.js"></script>'),/Invalid versioned release asset/);
+assert.throws(()=>releaseAssets(html.replace(/studio\.js\?v=\d+/,'studio.js?v=6&extra=1')),/Invalid versioned release asset/);
+const releaseTmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'avtoa1-release-'));
+try{
+  for(const asset of assets)fs.copyFileSync(path.join(dist,asset.file),path.join(releaseTmp,asset.file));
+  const emptyHtml=html.replace(/data-cinematic-src="[^"]*"/g,'data-cinematic-src=""');
+  const plan=releasePlan(emptyHtml,releaseTmp);
+  assert.equal(plan.length,9);
+  assert.ok(plan.every(asset=>Buffer.isBuffer(asset.bytes)&&!asset.media));
+  const box=(type,size)=>{const b=Buffer.alloc(size);b.writeUInt32BE(size);b.write(type,4,'ascii');return b;};
+  const bytes=Buffer.concat([box('ftyp',16),box('moov',12),box('mdat',16)]);
+  fs.mkdirSync(path.join(releaseTmp,'media'));
+  fs.writeFileSync(path.join(releaseTmp,'media/hero.mp4'),bytes);
+  fs.writeFileSync(path.join(releaseTmp,'media/unapproved.mp4'),bytes);
+  const activeHtml=emptyHtml.replace('data-cinematic-src=""','data-cinematic-src="media/hero.mp4"');
+  const active=releasePlan(activeHtml,releaseTmp);
+  assert.equal(active.length,10);
+  assert.deepEqual(active.filter(a=>a.media).map(a=>a.url),['/media/hero.mp4']);
+  assert.deepEqual(active[9].bytes,bytes);
+  fs.unlinkSync(path.join(releaseTmp,'media/hero.mp4'));
+  assert.throws(()=>releasePlan(activeHtml,releaseTmp),/ENOENT/);
+}finally{fs.rmSync(releaseTmp,{recursive:true,force:true});}
+console.log('PASS strict release plan with approved media and no unapproved files');
