@@ -7,3 +7,6 @@ Next: evaluate actual real-device aesthetics, performance and original media. Re
 
 ## V2 — visual separation
 The same procedural model now has four independently offset visual groups; the separation is illustrative and not a service/repair diagram. Finite 420 ms interaction, reversible from the current position, immediate reduced-motion transition. Compact two-icon controls; no auto-spin, new requests or scroll capture. CI checks nonblank GPU pixels, bounding box, reassembly and captures portrait/desktop screenshots if a real WebGL context is available. Original photographic material still pending.
+
+## V3 — native scroll camera
+Small eased axial turn of at most 0.78 radians as the hero leaves the viewport. Manual rotation and split state remain independent. Passive scroll events coalesce into one requested frame; unchanged poses and offscreen scenes do not draw. Reduced motion disables scroll rotation. No sticky pinning, scroll interception, external library or new assets. Browser tests cover actual changed pixels, reverse/restore, offscreen idle and reduced motion. Physical device smoothness still requires measurement.

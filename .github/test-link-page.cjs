@@ -8,6 +8,11 @@ const { chromium, webkit } = require('playwright');
 
 const showcaseCore=require('../links/showcase.js');
 const studioCore=require('../links/studio.js');
+assert.equal(studioCore.scrollPose(12,600),0);
+assert.equal(studioCore.scrollPose(0,600),0);
+assert.equal(studioCore.scrollPose(-420,600),.78);
+assert.equal(studioCore.scrollPose(-10000,600),.78);
+assert.ok(studioCore.scrollPose(-210,600)>.38&&studioCore.scrollPose(-210,600)<.40);
 const geometry=studioCore.mesh();
 assert.ok(geometry instanceof Float32Array&&geometry.length>10000&&geometry.length<500000);
 assert.equal(geometry.length%21,0);
@@ -729,6 +734,34 @@ async function verifyStudio(browser,base){
     await split.click();assert.equal(await split.getAttribute('aria-pressed'),'false');
     await page.waitForFunction(n=>window.__studioDraws>n,end);
     const returned=await pixels();checkPixels(returned);assert.equal(returned.hash,assembled.hash,'Reassembled identical geometry');
+    // Keep the same manual pose and prove scroll is a reversible, bounded input.
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.waitForTimeout(100);
+    const home=await pixels();checkPixels(home);
+    const draws=await page.evaluate(()=>window.__studioDraws);
+    await page.evaluate(()=>window.scrollTo({top:180,behavior:'instant'}));
+    await page.waitForFunction(n=>window.__studioDraws>n,draws);
+    const scrolled=await pixels();checkPixels(scrolled);
+    assert.notEqual(scrolled.hash,home.hash,'Native scroll changes the model camera');
+    const idle=await page.evaluate(()=>window.__studioDraws);
+    await page.waitForTimeout(180);
+    assert.equal(await page.evaluate(()=>window.__studioDraws),idle,'No idle scroll render loop');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.waitForFunction(n=>window.__studioDraws>n,idle);
+    assert.equal((await pixels()).hash,home.hash,'Reduced motion removes scroll rotation');
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.waitForTimeout(100);
+    assert.equal((await pixels()).hash,home.hash,'Manual pose preserved');
+    await page.evaluate(()=>window.scrollTo({top:document.body.scrollHeight,behavior:'instant'}));
+    await page.waitForTimeout(150);
+    const offscreen=await page.evaluate(()=>window.__studioDraws);
+    await page.evaluate(()=>window.scrollBy({top:-50,behavior:'instant'}));
+    await page.waitForTimeout(180);
+    assert.equal(await page.evaluate(()=>window.__studioDraws),offscreen,'Offscreen scrolling does not render');
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+    await page.waitForTimeout(180);
     const fs=require('node:fs');const dir=join(root,'test-visuals');fs.mkdirSync(dir,{recursive:true});
     const tag=process.env.AVTOA1_BROWSER||'browser';
     await page.screenshot({path:join(dir,tag+'-desktop.png'),animations:'disabled'});
@@ -738,7 +771,7 @@ async function verifyStudio(browser,base){
     checkPixels(await pixels());
     await page.screenshot({path:join(dir,tag+'-mobile.png'),animations:'disabled'});
     assert.equal(await page.locator('.studio-canvas').count(),1);
-    console.log('PASS studio WebGL: nonblank pixels, split/reassemble, finite animation, responsive screenshots');
+    console.log('PASS studio WebGL: nonblank pixels, split/reassemble, reversible scroll, reduced motion, offscreen idle, responsive screenshots');
   }else console.log('Studio WebGL unavailable on runner; static fallback verified');
   assert.deepEqual(errors,[]);
  }finally{await real.close();}
