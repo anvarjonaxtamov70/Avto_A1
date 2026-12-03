@@ -469,9 +469,13 @@ async function verifyCinematic(browser,base){
   assert.equal(await page.locator('#cinematic-toggle').getAttribute('aria-pressed'),'true');
   await page.reload();
   await page.locator('#cinematic-toggle').waitFor({state:'visible'});
+  // Restored scroll can differ after reload on WebKit.
+  await page.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  await page.waitForFunction(()=>{const r=document.querySelector('.hero').getBoundingClientRect();return Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(0,r.top))/r.height>=.35;});
   assert.equal(await page.locator('#cinematic-toggle').getAttribute('aria-pressed'),'true');
   assert.equal(await page.evaluate(()=>window.__media.requests.length),0);
   await page.locator('#cinematic-toggle').click();
+  assert.equal(await page.locator('#cinematic-toggle').getAttribute('aria-pressed'),'false');
   await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.waitForFunction(()=>window.__media.running.size===0);
@@ -674,13 +678,35 @@ async function verifyStudio(browser,base){
  }finally{await context.close();}
  const real=await browser.newContext({viewport:{width:1024,height:768}});
  try{
-  await mockCatalog(real);const page=await real.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await mockCatalog(real);
+  // Software rendering is permitted only for this test; production keeps its GPU guard.
+  await real.addInitScript(()=>{
+    const original=HTMLCanvasElement.prototype.getContext;
+    window.__studioContext=false;window.__studioDraws=0;
+    HTMLCanvasElement.prototype.getContext=function(kind,options,...args){
+      const result=original.call(this,kind,kind==='webgl'?{...options,failIfMajorPerformanceCaveat:false}:options,...args);
+      if(kind==='webgl'&&result)window.__studioContext=true;
+      return result;
+    };
+    if(typeof WebGLRenderingContext!=='undefined'){
+      const draw=WebGLRenderingContext.prototype.drawArrays;
+      WebGLRenderingContext.prototype.drawArrays=function(...args){window.__studioDraws++;return draw.apply(this,args);};
+    }
+  });
+  const page=await real.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base+'/');await page.locator('.signature-hero-cta').waitFor({state:'visible'});
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-  if(await page.locator('.studio-canvas').count()){
+  if(await page.evaluate(()=>window.__studioContext)){
+    assert.equal(await page.locator('.studio-canvas').count(),1,'Available WebGL must render, not silently fall back');
     await page.locator('#studio-turn').waitFor({state:'visible'});
     assert.ok(await page.locator('.studio-canvas').evaluate(el=>el.width>0&&el.height>0&&Math.max(el.width,el.height)<=1000));
+    const before=await page.evaluate(()=>window.__studioDraws);
     await page.locator('#studio-turn').click();
+    await page.waitForFunction(n=>window.__studioDraws>n,before);
+    await page.waitForTimeout(180);
+    const settled=await page.evaluate(()=>window.__studioDraws);
+    await page.waitForTimeout(180);
+    assert.equal(await page.evaluate(()=>window.__studioDraws),settled,'No continuous render loop');
     await page.setViewportSize({width:390,height:844});
     await page.waitForFunction(()=>document.querySelector('.studio-canvas')?.width<=Math.ceil(innerWidth*1.6));
     assert.equal(await page.locator('.studio-canvas').count(),1);
@@ -729,7 +755,7 @@ async function verifyDeployedRoot(browser,base){
     if(selected&&!['chromium','webkit'].includes(selected))throw new Error('Unknown browser: '+selected);
     const engines=selected?[selected==='chromium'?chromium:webkit]:[chromium,webkit];
     for(const engine of engines){
-      const browser=await engine.launch();
+      const browser=await engine.launch(engine===chromium?{args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}:{});
       try{
         for(const [w,h] of [[320,700],[390,844],[430,932],[768,1024],[1024,768],[1440,900]]) await verify(browser,base,w,h,'no-preference',true);
         await verify(browser,base,390,844,'reduce',true);

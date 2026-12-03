@@ -68,8 +68,8 @@
     box(.081,-1.625,0,.23,.08,.095);
     return new Float32Array(out);
   }
-  const vertex='attribute vec3 p;attribute vec3 n;attribute float m;uniform float angle;uniform vec2 scale;varying vec3 v;varying float mat;varying vec3 pos;vec3 rotate(vec3 a){float c=cos(angle),s=sin(angle);a=vec3(c*a.x+s*a.z,a.y,-s*a.x+c*a.z);float t=.23;a=vec3(a.x,cos(t)*a.y-sin(t)*a.z,sin(t)*a.y+cos(t)*a.z);float k=-.62;return vec3(cos(k)*a.x-sin(k)*a.y,sin(k)*a.x+cos(k)*a.y,a.z);}void main(){vec3 q=rotate(p);v=rotate(n);pos=q;mat=m;gl_Position=vec4(q.xy*scale,-q.z*.22,1.); }';
-  const fragment='precision mediump float;varying vec3 v;varying float mat;varying vec3 pos;void main(){vec3 n=normalize(v);vec3 l=normalize(vec3(-.7,.8,1.));float d=max(dot(n,l),0.);vec3 r=reflect(vec3(0.,0.,-1.),n);float key=pow(max(dot(r,normalize(vec3(-.65,.55,1.))),0.),16.);float strip=exp(-pow((r.x+.40)*4.,2.))*.65+exp(-pow((r.x-.65)*7.,2.))*.43;float rim=pow(1.-max(n.z,0.),2.);vec3 steel=vec3(.19,.21,.23)+vec3(.36,.38,.40)*d+vec3(.43,.42,.39)*(key+strip)+vec3(.14,.15,.16)*rim;vec3 china=vec3(.52,.53,.54)+vec3(.38,.38,.36)*d+vec3(.10)*key;vec3 shadow=vec3(.11,.12,.13)+vec3(.19)*d+vec3(.19)*strip;vec3 col=mat<.5?steel:mat<1.5?china:shadow;gl_FragColor=vec4(clamp(col,0.,1.),1.);}';
+  const vertex='precision mediump float;attribute vec3 p;attribute vec3 n;attribute float m;uniform float angle;uniform vec2 scale;varying vec3 v;varying float mat;varying vec3 pos;vec3 rotate(vec3 a){float c=cos(angle),s=sin(angle);a=vec3(c*a.x+s*a.z,a.y,-s*a.x+c*a.z);float t=.23;a=vec3(a.x,cos(t)*a.y-sin(t)*a.z,sin(t)*a.y+cos(t)*a.z);float k=-.62;return vec3(cos(k)*a.x-sin(k)*a.y,sin(k)*a.x+cos(k)*a.y,a.z);}void main(){vec3 q=rotate(p);v=rotate(n);pos=q;mat=m;gl_Position=vec4(q.xy*scale,-q.z*.22,1.); }';
+  const fragment='precision mediump float;varying vec3 v;varying float mat;varying vec3 pos;void main(){vec3 n=normalize(v);vec3 l=normalize(vec3(-.7,.8,1.));float d=max(dot(n,l),0.);vec3 r=reflect(vec3(0.,0.,-1.),n);float key=pow(max(dot(r,normalize(vec3(-.65,.55,1.))),0.),16.);float a=(r.x+.40)*4.;float b=(r.x-.65)*7.;float strip=exp(-a*a)*.65+exp(-b*b)*.43;float rim=1.-clamp(n.z,0.,1.);rim*=rim;vec3 steel=vec3(.19,.21,.23)+vec3(.36,.38,.40)*d+vec3(.43,.42,.39)*(key+strip)+vec3(.14,.15,.16)*rim;vec3 china=vec3(.52,.53,.54)+vec3(.38,.38,.36)*d+vec3(.10)*key;vec3 shadow=vec3(.11,.12,.13)+vec3(.19)*d+vec3(.19)*strip;vec3 col=mat<.5?steel:mat<1.5?china:shadow;gl_FragColor=vec4(clamp(col,0.,1.),1.);}';
   function renderer(gl){
     const shaders=[];
     function compile(kind,src){
@@ -108,16 +108,16 @@
     // Prefer static fallback on data saver or if WebGL cannot initialize.
     if(w.navigator.connection?.saveData)return;
     const canvas=d.createElement('canvas');canvas.className='studio-canvas';canvas.setAttribute('aria-hidden','true');
-    let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null;
+    let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null,mediaObserver=null;
     function fallback(){
       if(frame)w.cancelAnimationFrame(frame);frame=0;
-      observer?.disconnect();resize?.disconnect();
+      observer?.disconnect();resize?.disconnect();mediaObserver?.disconnect();
       w.removeEventListener('resize',request);d.removeEventListener('visibilitychange',request);
       if(view&&!gl.isContextLost())view.dispose();view=null;
       host.classList.remove('studio-ready');canvas.remove();turn.hidden=true;
     }
     function draw(){
-      frame=0;if(!view||!visible||d.hidden)return;
+      frame=0;if(!view||!visible||d.hidden||host.closest('.media-playing'))return;
       const r=host.getBoundingClientRect();if(!r.width||!r.height)return;
       const ratio=Math.min(w.devicePixelRatio||1,1.6,1000/Math.max(r.width,r.height));
       const width=Math.max(1,Math.round(r.width*ratio)),height=Math.max(1,Math.round(r.height*ratio));
@@ -125,9 +125,9 @@
       try{view.draw(width,height,yaw);if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');turn.hidden=false;}
       catch(_){fallback();}
     }
-    function request(){if(view&&!frame&&visible&&!d.hidden)frame=w.requestAnimationFrame(draw);}
+    function request(){if(view&&!frame&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
     try{
-      gl=canvas.getContext('webgl',{alpha:true,antialias:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true});
+      gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true});
       if(!gl)return;
       view=renderer(gl);host.append(canvas);
     }catch(_){fallback();return;}
@@ -148,6 +148,7 @@
     if('ResizeObserver'in w){resize=new w.ResizeObserver(request);resize.observe(host);}
     else w.addEventListener('resize',request,{passive:true});
     if('IntersectionObserver'in w){observer=new w.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible)request();});observer.observe(host);}
+    mediaObserver=new w.MutationObserver(request);mediaObserver.observe(host.closest('.hero'),{attributes:true,attributeFilter:['class']});
     d.addEventListener('visibilitychange',request);
     w.addEventListener('pagehide',()=>{if(frame)w.cancelAnimationFrame(frame);frame=0;drag=null;});
     w.addEventListener('pageshow',request);
