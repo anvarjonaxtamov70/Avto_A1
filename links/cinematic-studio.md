@@ -25,3 +25,6 @@ Three existing slots remain empty until original owner-approved footage is avail
 
 ## V8 — strict deployed release identity
 Optional `node deploy/avtoa1-web/audit.cjs --verify-release` runs the existing public audit, then compares SHA-256 of the HTML and eight versioned CSS/JS assets on both official and fallback origins with the checked-out source. Run against the exact deployed revision after deployment. A mismatch may indicate stale deployment, cache or intentional edge HTML transformation; inspect before treating it as a security incident. Default audit remains unchanged. No client bytes, dependencies, media or Mini App changes. Fixture tests cover missing/duplicate versioned references and stale bytes; live parity still needs execution.
+
+## V9 — one-click production release gate
+Expose the strict audit through the existing manual GitHub Actions workflow (enabled by default), retain the optional basic audit. Compare explicitly approved video bytes and MP4 response type when footage exists, reject unversioned duplicate references, and cap live request concurrency at four. Fixtures cover the release plan with empty and enabled slots. No public runtime, design, dependencies or Mini App changes. Production workflow and actual media decoding still require verification.

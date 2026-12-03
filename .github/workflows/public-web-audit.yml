@@ -1,6 +1,11 @@
 name: Public website release audit
 on:
   workflow_dispatch:
+    inputs:
+      verify_release:
+        description: Compare deployed HTML, CSS, JS and approved media with this revision
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
@@ -12,4 +17,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node deploy/avtoa1-web/audit.cjs
+      - name: Strict release verification
+        if: inputs.verify_release
+        run: node deploy/avtoa1-web/audit.cjs --verify-release
+      - name: Public availability and security headers only
+        if: ${{ !inputs.verify_release }}
+        run: node deploy/avtoa1-web/audit.cjs

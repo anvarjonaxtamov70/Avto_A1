@@ -81,25 +81,38 @@ const fs=require('node:fs'),path=require('node:path');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function releaseAssets(html){
   const expected=['style.css','signature.css','motion.js','analytics.js','experience.js','showcase.js','cinematic.js','studio.js'];
-  const found=[...html.matchAll(/(?:src|href)="\.\/([a-z-]+\.(?:js|css))\?v=(\d+)"/g)].map(m=>({file:m[1],url:'/'+m[1]+'?v='+m[2]}));
+  const found=[...html.matchAll(/(?:src|href)="\.\/([a-z-]+\.(?:js|css))([^"]*)"/g)].map(m=>{
+    assert.match(m[2],/^\?v=\d+$/,'Invalid versioned release asset: '+m[1]);
+    return {file:m[1],url:'/'+m[1]+m[2]};
+  });
   assert.deepEqual(found.map(x=>x.file).sort(),expected.sort(),'Missing, duplicate or unversioned release asset');
   return [{file:'index.html',url:'/'},...found];
 }
 function verifyBytes(expected,actual,label){
   assert.equal(digest(actual),digest(expected),'Release mismatch: '+label);
 }
+function releasePlan(html,source){
+  const assets=releaseAssets(html).map(asset=>({...asset,bytes:fs.readFileSync(path.join(source,asset.file))}));
+  const {selectMedia}=require('./media.cjs');
+  for(const {ref,bytes} of selectMedia(html,source))assets.push({file:ref,url:'/'+ref,bytes,media:true});
+  return assets;
+}
 async function verifyRelease(){
   const source=path.resolve(__dirname,'../../links');
   const html=fs.readFileSync(path.join(source,'index.html'),'utf8');
-  const assets=releaseAssets(html);
-  for(const origin of [OFFICIAL,FALLBACK]){
-    for(const asset of assets){
-      const res=await fetch(origin+asset.url,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Cache-Control':'no-cache'}});
-      assert.equal(res.status,200,asset.url+' HTTP status');
+  const assets=releasePlan(html,source);
+  const tasks=[OFFICIAL,FALLBACK].flatMap(origin=>assets.map(asset=>({origin,asset})));
+  // Bounded parallel requests keep the manual audit within its time budget.
+  for(let i=0;i<tasks.length;i+=4){
+    await Promise.all(tasks.slice(i,i+4).map(async({origin,asset})=>{
+      const url=origin+asset.url;
+      const res=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000),headers:{'Cache-Control':'no-cache'}});
+      assert.equal(res.status,200,url+' HTTP status');
+      if(asset.media)assert.match(res.headers.get('content-type')||'',/^video\/mp4\b/i,url+' content type');
       const actual=Buffer.from(await res.arrayBuffer());
-      verifyBytes(fs.readFileSync(path.join(source,asset.file)),actual,origin+asset.url);
-      console.log('PASS release bytes '+origin+asset.url);
-    }
+      verifyBytes(asset.bytes,actual,url);
+      console.log('PASS release bytes '+url);
+    }));
   }
 }
 
@@ -112,5 +125,5 @@ async function main(){
     console.log('PASS isolated path '+path);
   }
 }
-module.exports={inspect,googlebotAllowed,releaseAssets,verifyBytes};
+module.exports={inspect,googlebotAllowed,releaseAssets,verifyBytes,releasePlan};
 if(require.main===module)main().then(()=>process.argv.includes('--verify-release')?verifyRelease():undefined).catch(e=>{console.error(e.message);process.exitCode=1;});
