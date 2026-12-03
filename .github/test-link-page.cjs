@@ -480,9 +480,24 @@ async function verifyDecodedHero(browser,base){
    body:html.replace('data-cinematic-src=""','data-cinematic-src="media/hero.mp4"')
   }));
   await page.goto(base+'/links/');
+  const video=page.locator('.hero video');
+  const codec=await video.evaluate(v=>v.canPlayType('video/mp4; codecs="avc1.64000a"'));
+  if(!codec&&browser.browserType().name()==='chromium'){
+   await page.waitForFunction(()=>{
+    const hero=document.querySelector('.hero');
+    return hero.querySelector('video').error?.code===MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED&&
+     !hero.classList.contains('media-playing')&&document.querySelector('#cinematic-toggle').hidden;
+   });
+   console.log('PASS Chromium without H.264 decoder retains artwork after native media error');
+   return;
+  }
   await page.waitForFunction(()=>{
    const hero=document.querySelector('.hero'),video=hero.querySelector('video');
    return hero.classList.contains('media-playing')&&video.currentTime>0&&video.videoWidth===64;
+  }).catch(async error=>{
+   const state=await video.evaluate(v=>({error:v.error?.message,ready:v.readyState,paused:v.paused,
+    time:v.currentTime,width:v.videoWidth,frames:v.getVideoPlaybackQuality?.().totalVideoFrames}));
+   throw new Error('First video frame timed out '+JSON.stringify({codec,...state}),{cause:error});
   });
   await page.locator('#cinematic-toggle').click();
   await page.waitForFunction(()=>document.querySelector('.hero video').paused&&!document.querySelector('.hero').classList.contains('media-playing'));
