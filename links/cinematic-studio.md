@@ -22,3 +22,6 @@ Tap rotation now eases over 280 ms and coalesces rapid taps toward the intended 
 
 ## V7 — approved media release pipeline
 Three existing slots remain empty until original owner-approved footage is available. Build allows only matching local MP4 filenames, verifies byte limits and basic fast-start box structure, rejects symlinks, and copies exactly referenced files. Regression fixtures test missing, invalid, oversized and unapproved assets; they do not imply real decoding. Public release audit also checks live studio.js and rejects media source code and unapproved paths. No new runtime dependency or first-load asset cost.
+
+## V8 — strict deployed release identity
+Optional `node deploy/avtoa1-web/audit.cjs --verify-release` runs the existing public audit, then compares SHA-256 of the HTML and eight versioned CSS/JS assets on both official and fallback origins with the checked-out source. Run against the exact deployed revision after deployment. A mismatch may indicate stale deployment, cache or intentional edge HTML transformation; inspect before treating it as a security incident. Default audit remains unchanged. No client bytes, dependencies, media or Mini App changes. Fixture tests cover missing/duplicate versioned references and stale bytes; live parity still needs execution.
