@@ -66,6 +66,18 @@ assets['/sitemap.xml']=['deploy/avtoa1-web/dist/sitemap.xml','application/xml; c
 assets['/icons/icon-512.png']=['deploy/avtoa1-web/dist/icons/icon-512.png','image/png'];
 const csp=readFileSync(join(dist,'_headers'),'utf8').split('\n').find(line=>line.trim().startsWith('Content-Security-Policy:')).split(':').slice(1).join(':').trim();
 const server = createServer((req,res) => {
+  if(req.url==='/links/media/hero.mp4'){
+    const clip=readFileSync(join(__dirname,'fixtures/cinematic-test.mp4'));
+    const range=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||'');
+    const start=range?Number(range[1]):0;
+    const end=range&&range[2]?Math.min(Number(range[2]),clip.length-1):clip.length-1;
+    if(start>end){res.writeHead(416,{'Content-Range':'bytes */'+clip.length});res.end();return;}
+    res.writeHead(range?206:200,{
+      'Content-Type':'video/mp4','Accept-Ranges':'bytes','Content-Length':end-start+1,
+      ...(range?{'Content-Range':`bytes ${start}-${end}/${clip.length}`}:{})
+    });
+    res.end(clip.subarray(start,end+1));return;
+  }
   const file = assets[req.url.split('?')[0]];
   if (!file) { res.writeHead(404); res.end(); return; }
   res.writeHead(200,{'Content-Type':file[1],...(file[1].startsWith('text/html')?{'Content-Security-Policy':csp}:{})});
@@ -382,9 +394,18 @@ async function verifyCinematic(browser,base){
   await context.addInitScript(()=>{
    window.__media={running:new Set(),max:0,requests:[],reject:false};
    Object.defineProperty(HTMLMediaElement.prototype,'src',{configurable:true,get(){return this.dataset.testSource||'';},set(v){this.dataset.testSource=v;window.__media.requests.push(v);}});
+   Object.defineProperties(HTMLMediaElement.prototype,{
+    paused:{configurable:true,get(){return !window.__media.running.has(this);}},
+    readyState:{configurable:true,get(){return this.paused?0:4;}}
+   });
+   HTMLVideoElement.prototype.requestVideoFrameCallback=function(callback){
+    window.__media.lastFrame=callback;
+    return window.__media.holdFrame?0:setTimeout(callback,0);
+   };
+   HTMLVideoElement.prototype.cancelVideoFrameCallback=id=>clearTimeout(id);
    HTMLMediaElement.prototype.play=function(){
     if(window.__media.reject)return Promise.reject(new Error('autoplay refused'));
-    window.__media.running.add(this);window.__media.max=Math.max(window.__media.max,window.__media.running.size);return Promise.resolve();
+    window.__media.running.add(this);window.__media.max=Math.max(window.__media.max,window.__media.running.size);this.dispatchEvent(new Event('playing'));return Promise.resolve();
    };
    HTMLMediaElement.prototype.pause=function(){window.__media.running.delete(this);};
   });
@@ -395,8 +416,15 @@ async function verifyCinematic(browser,base){
   const hero=page.locator('.hero'),video=hero.locator('video');
   await video.dispatchEvent('waiting');
   assert.equal(await hero.evaluate(el=>el.classList.contains('media-playing')),false);
+  await page.evaluate(()=>window.__media.holdFrame=true);
   await video.dispatchEvent('playing');
-  assert.equal(await hero.evaluate(el=>el.classList.contains('media-playing')),true);
+  assert.equal(await hero.evaluate(el=>el.classList.contains('media-playing')),false,'Artwork until first presented frame');
+  await video.dispatchEvent('waiting');
+  await page.evaluate(()=>window.__media.lastFrame());
+  assert.equal(await hero.evaluate(el=>el.classList.contains('media-playing')),false,'Discard pre-stall frame');
+  await page.evaluate(()=>window.__media.holdFrame=false);
+  await video.dispatchEvent('timeupdate');
+  await page.waitForFunction(()=>document.querySelector('.hero').classList.contains('media-playing'));
   // Pagehide must block even a subsequent policy mutation from restarting playback.
   await page.evaluate(()=>{window.dispatchEvent(new Event('pagehide'));document.documentElement.lang='ru';});
   await page.waitForTimeout(120);
@@ -440,6 +468,40 @@ async function verifyCinematic(browser,base){
   assert.equal(await page.evaluate(()=>window.__media.max),1);
   assert.deepEqual(errors,[]);
   console.log('PASS cinematic mocked lifecycle, no-source fallback, one-owner, pause, reduced motion, rejected playback');
+ }finally{await context.close();}
+}
+async function verifyDecodedHero(browser,base){
+ const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'no-preference'});
+ try{
+  const page=await context.newPage();
+  const html=readFileSync(join(root,'links/index.html'),'utf8');
+  await page.route(base+'/links/',route=>route.fulfill({
+   contentType:'text/html',headers:{'Content-Security-Policy':csp},
+   body:html.replace('data-cinematic-src=""','data-cinematic-src="media/hero.mp4"')
+  }));
+  await page.goto(base+'/links/');
+  const video=page.locator('.hero video');
+  const codec=await video.evaluate(v=>v.canPlayType('video/mp4; codecs="avc1.64000a"'));
+  if(!codec&&browser.browserType().name()==='chromium'){
+   await page.waitForFunction(()=>{
+    const hero=document.querySelector('.hero');
+    return hero.querySelector('video').error?.code===MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED&&
+     !hero.classList.contains('media-playing')&&document.querySelector('#cinematic-toggle').hidden;
+   });
+   console.log('PASS Chromium without H.264 decoder retains artwork after native media error');
+   return;
+  }
+  await page.waitForFunction(()=>{
+   const hero=document.querySelector('.hero'),video=hero.querySelector('video');
+   return hero.classList.contains('media-playing')&&video.currentTime>0&&video.videoWidth===64;
+  }).catch(async error=>{
+   const state=await video.evaluate(v=>({error:v.error?.message,ready:v.readyState,paused:v.paused,
+    time:v.currentTime,width:v.videoWidth,frames:v.getVideoPlaybackQuality?.().totalVideoFrames}));
+   throw new Error('First video frame timed out '+JSON.stringify({codec,...state}),{cause:error});
+  });
+  await page.locator('#cinematic-toggle').click();
+  await page.waitForFunction(()=>document.querySelector('.hero video').paused&&!document.querySelector('.hero').classList.contains('media-playing'));
+  console.log('PASS decoded H.264 hero and pause-to-artwork');
  }finally{await context.close();}
 }
 async function verifyScenes(browser,base){
@@ -900,6 +962,7 @@ async function verifyDeployedRoot(browser,base){
         await verifyAnalytics(browser,base);
         await verifyFluid(browser,base);
         await verifyCinematic(browser,base);
+        await verifyDecodedHero(browser,base);
         await verifyScenes(browser,base);
         await verifyShopCards(browser,base);
         await verifyCompactNavigation(browser,base);
