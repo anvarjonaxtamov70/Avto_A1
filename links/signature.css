@@ -407,12 +407,40 @@
   [data-theme="dark"] #shops .shop-visual svg{width:min(72%,270px)}
   [data-theme="dark"] #shops .wholesale .shop-visual svg{width:min(68%,250px)}
 }
-@media(max-height:500px) and (orientation:landscape){
-  [data-theme="dark"] main>[data-scene="hero"]{min-height:250px;padding-block:16px}
-  [data-theme="dark"] .hero h1{font-size:38px}
-  [data-theme="dark"][lang="ru"] .hero h1{font-size:34px}
-  [data-theme="dark"] .hero p{margin:10px 0 14px}
+/* Short landscape screens need their own two-column composition, even below 720px. */
+@media(min-width:520px) and (max-height:500px) and (orientation:landscape){
+  :root[data-theme="dark"]{
+    --signature-scene-gutter:20px;
+    --signature-scene-gap:28px;
+  }
+  [data-theme="dark"] main>[data-scene]{
+    padding-left:max(var(--signature-scene-gutter),calc(env(safe-area-inset-left,0px) + 12px));
+    padding-right:max(var(--signature-scene-gutter),calc(env(safe-area-inset-right,0px) + 12px));
+  }
+  [data-theme="dark"] .header{
+    padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);
+  }
+  [data-theme="dark"] main>[data-scene="hero"]{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    grid-template-rows:auto;align-items:center;gap:16px;
+    min-height:220px;padding-block:16px;
+    background:radial-gradient(ellipse at 73% 44%,#2b3036 0%,#171b20 36%,#0b0c0e 75%);
+  }
+  [data-theme="dark"] .hero-copy{grid-area:1/1;align-self:center}
+  [data-theme="dark"] .hero-art{grid-area:1/2;min-height:168px}
+  [data-theme="dark"] .hero h1{font-size:clamp(30px,5vw,38px);margin:0 0 8px}
+  [data-theme="dark"][lang="ru"] .hero h1{font-size:clamp(28px,4.5vw,34px)}
+  [data-theme="dark"] .hero p{margin:8px 0 12px;font-size:14px}
+  [data-theme="dark"] .signature-hero-cta{width:auto;min-height:44px;gap:12px}
+  [data-theme="dark"] .studio-controls:not([hidden]){top:8px;bottom:auto;right:max(12px,env(safe-area-inset-right,0px))}
+  [data-theme="dark"] .hero.media-playing:before{background:linear-gradient(90deg,#08090bf2,#08090bd9 42%,#08090b50)}
+  [data-theme="dark"] .footer{
+    padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);
+  }
 }
+/* Keep keyboard outlines visible inside clipped cinematic cards. */
+[data-theme="dark"] #shops .shop-card:focus-visible{outline-offset:-4px}
+
 
 /* Studio V1: separate media and 3D controls, away from the bottom edge. */
 [data-theme="dark"] .hero .cinematic-toggle:not([hidden]){top:12px;bottom:auto;right:var(--signature-scene-gutter)}

@@ -37,3 +37,6 @@ Resolve active island section from current viewport geometry, discard obsolete o
 
 ## V12 — resilient cinematic media handoff
 Guard the media owner with an explicit page suspension state so observer/policy callbacks cannot restart playback after pagehide. Refresh actual slot visibility on pageshow. Restore artwork on waiting/stalled/emptied and show video on playing only for the current eligible owner. Transfer keyboard focus from disappearing video/3D controls to a visible control. Mocked lifecycle regressions cover suspension, decoder stalls and focus recovery. No media assets, client dependencies, catalog, bot or Mini App changes. Real decoding and physical iPhone testing remain pending.
+
+## V13 — compact landscape composition
+Use a two-column hero for short landscape viewports from 520px wide, including phones below the portrait width breakpoint. Keep the main CTA in the first viewport, preserve normal portrait composition and add safe-area padding to content/header/footer in landscape. Draw focus outlines inside clipped shop cards. Browser regressions cover 568×320, 667×375, 844×390 and 932×430 in both locales, then portrait restoration. No new assets, dependencies or Mini App changes. Physical iPhone safe-area and live visual review remain pending.
