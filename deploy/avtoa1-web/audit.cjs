@@ -34,7 +34,7 @@ function googlebotAllowed(body,path){
   }
   return allowed;
 }
-const publicPaths=['/','/sitemap.xml','/style.css','/signature.css','/motion.js','/experience.js','/showcase.js','/cinematic.js','/analytics.js'];
+const publicPaths=['/','/sitemap.xml','/style.css','/signature.css','/motion.js','/experience.js','/showcase.js','/cinematic.js','/analytics.js','/studio.js'];
 function inspect(response,body,kind){
   assert.equal(response.status,200,kind+' HTTP status');
   const type=response.headers.get('content-type')||'';

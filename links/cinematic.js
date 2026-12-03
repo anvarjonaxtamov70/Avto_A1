@@ -54,6 +54,14 @@
       },reject);
     }catch(_){reject();}
   }
+  function refreshVisibility(){
+    const width=document.documentElement.clientWidth,height=document.documentElement.clientHeight;
+    for(const slot of slots){
+      const r=slot.host.getBoundingClientRect(),area=r.width*r.height;
+      const overlap=Math.max(0,Math.min(r.right,width)-Math.max(r.left,0))*Math.max(0,Math.min(r.bottom,height)-Math.max(r.top,0));
+      slot.visible=area>0&&overlap/area>=.35;
+    }
+  }
   function clearHover(){
     clearTimeout(hoverTimer);hoverIntent=null;
     for(const slot of slots)slot.hovered=false;
@@ -89,6 +97,7 @@
     userPaused=!userPaused;
     try{localStorage.setItem(pauseKey,userPaused?'1':'0');}catch(_){}
     if(userPaused)clearHover();
+    else refreshVisibility();
     reconcile();
   });
   function policyChanged(){if(!allowed()||!fine.matches)clearHover();reconcile();}

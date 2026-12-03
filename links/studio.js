@@ -1,0 +1,158 @@
+'use strict';
+(function(root,factory){
+  const core=factory();
+  if(typeof module==='object'&&module.exports)module.exports=core;
+  else if(root.document)core.mount(root);
+})(typeof window==='object'?window:globalThis,function(){
+  // Original illustrative spark plug geometry, not a specific stocked SKU.
+  // Interleaved position, normal and material. No CDN, texture or frame loop.
+  function mesh(){
+    const out=[],tau=2*Math.PI;
+    const add=(p,n,m)=>out.push(...p,...n,m);
+    const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l);};
+    function lathe(profile,segments,material,flat=false){
+      for(let j=0;j<profile.length-1;j++){
+        const [r,y]=profile[j],[r2,y2]=profile[j+1];
+        const dr=r2-r,dy=y2-y;
+        for(let i=0;i<segments;i++){
+          const a=tau*i/segments,b=tau*(i+1)/segments;
+          const p=(rad,h,t)=>[rad*Math.cos(t),h,rad*Math.sin(t)];
+          const n=t=>norm([dy*Math.cos(t),-dr,dy*Math.sin(t)]);
+          const na=n(flat?(a+b)/2:a),nb=n(flat?(a+b)/2:b);
+          const A=p(r,y,a),B=p(r,y,b),C=p(r2,y2,b),D=p(r2,y2,a);
+          add(A,na,material);add(D,na,material);add(C,nb,material);
+          add(A,na,material);add(C,nb,material);add(B,nb,material);
+        }
+      }
+    }
+    const steel=0,ceramic=1,dark=2;
+    lathe([[0,-1.36],[.17,-1.36],[.20,-1.32],[.20,-.62],[.24,-.58],[.24,-.53],[0,-.53]],64,steel);
+    // Helical triangular thread with distinct root, crest and flank geometry.
+    const turns=10,steps=turns*48;
+    for(let i=0;i<steps;i++){
+      const point=(k,rad,off)=>{const a=tau*k/48;return [rad*Math.cos(a),-1.30+.64*k/steps+off,rad*Math.sin(a)];};
+      for(const [r1,o1,r2,o2] of [[.197,-.032,.236,0],[.236,0,.197,.032]]){
+        const A=point(i,r1,o1),B=point(i+1,r1,o1),C=point(i+1,r2,o2),D=point(i,r2,o2);
+        const a=i*tau/48,b=(i+1)*tau/48,dy=o2-o1,dr=r2-r1;
+        const n=t=>norm([dy*Math.cos(t),-dr,dy*Math.sin(t)]);
+        const na=n(a),nb=n(b);
+        add(A,na,steel);add(D,na,steel);add(C,nb,steel);add(A,na,steel);add(C,nb,steel);add(B,nb,steel);
+      }
+    }
+    lathe([[0,-.62],[.29,-.62],[.31,-.59],[.31,-.52],[.29,-.48],[0,-.48]],64,dark);
+    lathe([[0,-.5],[.27,-.5],[.32,-.43],[.32,-.19],[.27,-.12],[0,-.12]],6,steel,true);
+    lathe([[0,-.13],[.245,-.13],[.25,-.08],[.25,.07],[.22,.10],[0,.10]],64,steel);
+    const ribs=[[0,.075],[.17,.075],[.205,.14],[.19,.28]];
+    for(let i=0;i<5;i++){
+      const y=.30+i*.155;
+      ribs.push([.178,y],[.214,y+.036],[.214,y+.065],[.179,y+.11]);
+    }
+    ribs.push([.173,1.13],[.145,1.24],[.10,1.27],[0,1.27]);
+    lathe(ribs,64,ceramic);
+    lathe([[0,1.23],[.102,1.23],[.112,1.27],[.112,1.43],[.085,1.47],[0,1.47]],48,steel);
+    lathe([[0,-1.51],[.055,-1.51],[.07,-1.47],[.07,-1.33],[0,-1.33]],32,ceramic);
+    lathe([[0,-1.56],[.027,-1.56],[.027,-1.47],[0,-1.47]],24,steel);
+    // Bent ground electrode: a solid rectangular strap with real face normals.
+    function box(x,y,z,dx,dy,dz){
+      const p=(a,b,c)=>[x+a*dx/2,y+b*dy/2,z+c*dz/2];
+      for(const [n,vs] of [
+        [[1,0,0],[[1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1]]],
+        [[-1,0,0],[[-1,-1,1],[-1,1,1],[-1,1,-1],[-1,-1,-1]]],
+        [[0,1,0],[[-1,1,-1],[-1,1,1],[1,1,1],[1,1,-1]]],
+        [[0,-1,0],[[-1,-1,1],[-1,-1,-1],[1,-1,-1],[1,-1,1]]],
+        [[0,0,1],[[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]]],
+        [[0,0,-1],[[1,-1,-1],[-1,-1,-1],[-1,1,-1],[1,1,-1]]]
+      ])for(const i of [0,1,2,0,2,3])add(p(...vs[i]),n,steel);
+    }
+    box(.155,-1.47,0,.08,.27,.095);
+    box(.081,-1.625,0,.23,.08,.095);
+    return new Float32Array(out);
+  }
+  const vertex='precision mediump float;attribute vec3 p;attribute vec3 n;attribute float m;uniform float angle;uniform vec2 scale;varying vec3 v;varying float mat;varying vec3 pos;vec3 rotate(vec3 a){float c=cos(angle),s=sin(angle);a=vec3(c*a.x+s*a.z,a.y,-s*a.x+c*a.z);float t=.23;a=vec3(a.x,cos(t)*a.y-sin(t)*a.z,sin(t)*a.y+cos(t)*a.z);float k=-.62;return vec3(cos(k)*a.x-sin(k)*a.y,sin(k)*a.x+cos(k)*a.y,a.z);}void main(){vec3 q=rotate(p);v=rotate(n);pos=q;mat=m;gl_Position=vec4(q.xy*scale,-q.z*.22,1.); }';
+  const fragment='precision mediump float;varying vec3 v;varying float mat;varying vec3 pos;void main(){vec3 n=normalize(v);vec3 l=normalize(vec3(-.7,.8,1.));float d=max(dot(n,l),0.);vec3 r=reflect(vec3(0.,0.,-1.),n);float key=pow(max(dot(r,normalize(vec3(-.65,.55,1.))),0.),16.);float a=(r.x+.40)*4.;float b=(r.x-.65)*7.;float strip=exp(-a*a)*.65+exp(-b*b)*.43;float rim=1.-clamp(n.z,0.,1.);rim*=rim;vec3 steel=vec3(.19,.21,.23)+vec3(.36,.38,.40)*d+vec3(.43,.42,.39)*(key+strip)+vec3(.14,.15,.16)*rim;vec3 china=vec3(.52,.53,.54)+vec3(.38,.38,.36)*d+vec3(.10)*key;vec3 shadow=vec3(.11,.12,.13)+vec3(.19)*d+vec3(.19)*strip;vec3 col=mat<.5?steel:mat<1.5?china:shadow;gl_FragColor=vec4(clamp(col,0.,1.),1.);}';
+  function renderer(gl){
+    const shaders=[];
+    function compile(kind,src){
+      const sh=gl.createShader(kind);if(!sh)throw Error('shader');
+      shaders.push(sh);gl.shaderSource(sh,src);gl.compileShader(sh);
+      if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error('shader compile');
+      return sh;
+    }
+    const program=gl.createProgram();if(!program)throw Error('program');
+    let buffer=null;
+    try{
+      gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));
+      gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));
+      gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('program link');
+      const data=mesh();buffer=gl.createBuffer();if(!buffer)throw Error('buffer');
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+      gl.useProgram(program);
+      for(const [name,size,offset] of [['p',3,0],['n',3,12],['m',1,24]]){
+        const loc=gl.getAttribLocation(program,name);if(loc<0)throw Error('attribute');
+        gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,28,offset);
+      }
+      const angle=gl.getUniformLocation(program,'angle'),scale=gl.getUniformLocation(program,'scale');
+      gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
+      return {draw(w,h,yaw){
+        gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        const k=Math.min(w/2.28,h/3.28)*2;
+        gl.uniform2f(scale,k/w,k/h);gl.uniform1f(angle,yaw);
+        gl.drawArrays(gl.TRIANGLES,0,data.length/7);
+      },dispose(){gl.deleteBuffer(buffer);gl.deleteProgram(program);}};
+    }catch(error){if(buffer)gl.deleteBuffer(buffer);gl.deleteProgram(program);throw error;}
+    finally{for(const sh of shaders)gl.deleteShader(sh);}
+  }
+  function mount(w){
+    const d=w.document,host=d.querySelector('.hero-art'),turn=d.getElementById('studio-turn');
+    if(!host||!turn||!w.requestAnimationFrame)return;
+    // Prefer static fallback on data saver or if WebGL cannot initialize.
+    if(w.navigator.connection?.saveData)return;
+    const canvas=d.createElement('canvas');canvas.className='studio-canvas';canvas.setAttribute('aria-hidden','true');
+    let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null,mediaObserver=null;
+    function fallback(){
+      if(frame)w.cancelAnimationFrame(frame);frame=0;
+      observer?.disconnect();resize?.disconnect();mediaObserver?.disconnect();
+      w.removeEventListener('resize',request);d.removeEventListener('visibilitychange',request);
+      if(view&&!gl.isContextLost())view.dispose();view=null;
+      host.classList.remove('studio-ready');canvas.remove();turn.hidden=true;
+    }
+    function draw(){
+      frame=0;if(!view||!visible||d.hidden||host.closest('.media-playing'))return;
+      const r=host.getBoundingClientRect();if(!r.width||!r.height)return;
+      const ratio=Math.min(w.devicePixelRatio||1,1.6,1000/Math.max(r.width,r.height));
+      const width=Math.max(1,Math.round(r.width*ratio)),height=Math.max(1,Math.round(r.height*ratio));
+      if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
+      try{view.draw(width,height,yaw);if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');turn.hidden=false;}
+      catch(_){fallback();}
+    }
+    function request(){if(view&&!frame&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
+    try{
+      gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true});
+      if(!gl)return;
+      view=renderer(gl);host.append(canvas);
+    }catch(_){fallback();return;}
+    canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();fallback();},{once:true});
+    canvas.addEventListener('pointerdown',event=>{if(event.isPrimary&&event.button===0)drag={id:event.pointerId,x:event.clientX,y:event.clientY,active:false};});
+    canvas.addEventListener('pointermove',event=>{
+      if(!drag||drag.id!==event.pointerId)return;
+      const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+      if(!drag.active){
+        if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>8){drag=null;return;}
+        if(Math.abs(dx)<8)return;drag.active=true;
+        try{canvas.setPointerCapture(event.pointerId);}catch(_){}
+      }
+      yaw=(yaw+dx*.012)%(2*Math.PI);drag.x=event.clientX;drag.y=event.clientY;request();
+    });
+    for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleave'])canvas.addEventListener(name,event=>{if(drag?.id===event.pointerId)drag=null;});
+    turn.addEventListener('click',()=>{yaw=(yaw+Math.PI/4)%(2*Math.PI);request();});
+    if('ResizeObserver'in w){resize=new w.ResizeObserver(request);resize.observe(host);}
+    else w.addEventListener('resize',request,{passive:true});
+    if('IntersectionObserver'in w){observer=new w.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible)request();});observer.observe(host);}
+    mediaObserver=new w.MutationObserver(request);mediaObserver.observe(host.closest('.hero'),{attributes:true,attributeFilter:['class']});
+    d.addEventListener('visibilitychange',request);
+    w.addEventListener('pagehide',()=>{if(frame)w.cancelAnimationFrame(frame);frame=0;drag=null;});
+    w.addEventListener('pageshow',request);
+    request();
+  }
+  return {mesh,mount};
+});

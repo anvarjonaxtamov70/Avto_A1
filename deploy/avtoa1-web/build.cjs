@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'../..');
 const dest=path.join(__dirname,'dist');
-const publicFiles=['index.html','style.css','signature.css','motion.js','analytics.js','experience.js','showcase.js','cinematic.js','sitemap.xml'];
+const publicFiles=['index.html','style.css','signature.css','motion.js','analytics.js','experience.js','showcase.js','cinematic.js','studio.js','sitemap.xml'];
 const icons=['icon-192.png','icon-512.png'];
 const configurationFiles=['_headers'];
 const {gzipSync}=require('node:zlib');
