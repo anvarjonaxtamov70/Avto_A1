@@ -105,33 +105,45 @@
     }catch(error){if(buffer)gl.deleteBuffer(buffer);gl.deleteProgram(program);throw error;}
     finally{for(const sh of shaders)gl.deleteShader(sh);}
   }
+  // A small, bounded camera move; no scroll pinning or automatic rotation.
+  function scrollPose(top,height){
+    const p=Math.max(0,Math.min(1,-top/Math.max(1,height*.70)));
+    return .78*p*p*(3-2*p);
+  }
   function mount(w){
     const d=w.document,host=d.querySelector('.hero-art'),turn=d.getElementById('studio-turn'),split=d.getElementById('studio-split'),controls=d.querySelector('.studio-controls');
     if(!host||!turn||!split||!controls||!w.requestAnimationFrame)return;
+    const hero=host.closest('.hero');if(!hero)return;
     const reduce=w.matchMedia('(prefers-reduced-motion: reduce)');
     // Prefer static fallback on data saver or if WebGL cannot initialize.
     if(w.navigator.connection?.saveData)return;
     const canvas=d.createElement('canvas');canvas.className='studio-canvas';canvas.setAttribute('aria-hidden','true');
     let gl,view,frame=0,yaw=.65,drag=null,visible=true,observer=null,resize=null,mediaObserver=null;
-    let separation=0,target=0,tween=null;
+    let separation=0,target=0,tween=null,last=null;
     function fallback(){
       if(frame)w.cancelAnimationFrame(frame);frame=0;
       observer?.disconnect();resize?.disconnect();mediaObserver?.disconnect();
-      w.removeEventListener('resize',request);d.removeEventListener('visibilitychange',request);
+      w.removeEventListener('resize',request);w.removeEventListener('scroll',onScroll);d.removeEventListener('visibilitychange',request);
+      if(reduce.removeEventListener)reduce.removeEventListener('change',settleMotion);else reduce.removeListener?.(settleMotion);
       if(view&&!gl.isContextLost())view.dispose();view=null;
       host.classList.remove('studio-ready');canvas.remove();controls.hidden=true;tween=null;
     }
     function draw(now){
       frame=0;if(!view||!visible||d.hidden||host.closest('.media-playing'))return;
-      const r=host.getBoundingClientRect();if(!r.width||!r.height)return;
+      const r=host.getBoundingClientRect();if(!r.width||!r.height||r.bottom<=0||r.top>=w.innerHeight)return;
       const ratio=Math.min(w.devicePixelRatio||1,1.6,1000/Math.max(r.width,r.height));
       const width=Math.max(1,Math.round(r.width*ratio)),height=Math.max(1,Math.round(r.height*ratio));
       if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
       if(tween){const t=reduce.matches?1:Math.min(1,Math.max(0,(now-tween.start)/420));separation=tween.from+(target-tween.from)*(1-Math.pow(1-t,3));if(t===1)tween=null;}
-      try{view.draw(width,height,yaw,separation);if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(tween)request();}
+      const scene=hero.getBoundingClientRect(),pose=reduce.matches?0:scrollPose(scene.top,scene.height);
+      const next=[width,height,yaw+pose,separation];
+      if(last&&next.every((value,i)=>value===last[i])){if(tween)request();return;}
+      try{view.draw(...next);last=next;if(gl.isContextLost())throw Error('lost');host.classList.add('studio-ready');controls.hidden=false;if(tween)request();}
       catch(_){fallback();}
     }
     function request(){if(view&&!frame&&visible&&!d.hidden&&!host.closest('.media-playing'))frame=w.requestAnimationFrame(draw);}
+    function onScroll(){if(!reduce.matches)request();}
+    function settleMotion(){if(reduce.matches&&tween){separation=target;tween=null;}request();}
     try{
       gl=canvas.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true});
       if(!gl)return;
@@ -152,16 +164,16 @@
     for(const name of ['pointerup','pointercancel','lostpointercapture','pointerleave'])canvas.addEventListener(name,event=>{if(drag?.id===event.pointerId)drag=null;});
     turn.addEventListener('click',()=>{yaw=(yaw+Math.PI/4)%(2*Math.PI);request();});
     split.addEventListener('click',()=>{target=target?0:1;split.setAttribute('aria-pressed',String(!!target));if(reduce.matches){separation=target;tween=null;}else tween={from:separation,start:w.performance.now()};request();});
-    const settleMotion=()=>{if(reduce.matches&&tween){separation=target;tween=null;request();}};
     if(reduce.addEventListener)reduce.addEventListener('change',settleMotion);else reduce.addListener?.(settleMotion);
     if('ResizeObserver'in w){resize=new w.ResizeObserver(request);resize.observe(host);}
     else w.addEventListener('resize',request,{passive:true});
     if('IntersectionObserver'in w){observer=new w.IntersectionObserver(entries=>{visible=entries.some(e=>e.isIntersecting);if(visible)request();});observer.observe(host);}
-    mediaObserver=new w.MutationObserver(request);mediaObserver.observe(host.closest('.hero'),{attributes:true,attributeFilter:['class']});
+    mediaObserver=new w.MutationObserver(request);mediaObserver.observe(hero,{attributes:true,attributeFilter:['class']});
+    w.addEventListener('scroll',onScroll,{passive:true});
     d.addEventListener('visibilitychange',request);
     w.addEventListener('pagehide',()=>{if(frame)w.cancelAnimationFrame(frame);frame=0;drag=null;if(tween){separation=target;tween=null;}});
-    w.addEventListener('pageshow',request);
+    w.addEventListener('pageshow',()=>{last=null;request();});
     request();
   }
-  return {mesh,mount};
+  return {mesh,mount,scrollPose};
 });
