@@ -17,6 +17,14 @@ assert.deepEqual(alternate,{'x-robots-tag':'noindex'});
 const response=(type,values={},status=200)=>({status,headers:new Headers({'Content-Type':type,...values})});
 const html=fs.readFileSync(path.join(dist,'index.html'),'utf8');
 inspect(response('text/html',general),html,'home');
+for(const bad of [
+  general['content-security-policy'].replace("script-src 'self'","script-src 'self' 'unsafe-inline'"),
+  general['content-security-policy'].replace("default-src 'none'","default-src *"),
+  general['content-security-policy']+"; script-src *",
+  "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+]){
+  assert.throws(()=>inspect(response('text/html',{...general,'content-security-policy':bad}),html,'home'),/CSP directive|content security policy mismatch/);
+}
 assert.throws(()=>inspect(response('text/html',general),html+'<section id="showcase"></section>','home'),/Removed public catalog/);
 inspect(response('text/html',{...general,...alternate}),html,'fallback');
 assert.throws(()=>inspect(response('text/html',{...general,...alternate}),html,'home'));

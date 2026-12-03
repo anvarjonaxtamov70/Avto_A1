@@ -43,3 +43,6 @@ Use a two-column hero for short landscape viewports from 520px wide, including p
 
 ## V14 — production release gate
 Extend strict byte verification to both public icons and validate MIME for HTML, CSS, JS, PNG and enabled MP4. Bound decoded responses to expected local length and aggregate failed checks in groups of four. Check removed/private paths on both origins. Mocked response fixtures cover wrong MIME, short/oversized/stale bodies and bounded concurrency. No client assets changed; real production audit and device review remain required.
+
+## V15 — isolated content security enforcement
+Enforce a default-deny CSP on the isolated Cloudflare landing after removal of public product fetching. Allow local assets and narrowly listed optional analytics origins; no inline executable scripts or arbitrary external scripts. Browser test server applies the real header to normal and mocked-media/analytics documents. Regression tests cover normal navigation, blocked injection, and weakened/duplicate policy detection. No changes to bot, Mini App, client visuals or analytics activation. Real Cloudflare response and optional analytics collection remain unverified.
