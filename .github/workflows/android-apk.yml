@@ -17,7 +17,7 @@ on:
     paths: ['android-app/**', '.github/workflows/android-apk.yml']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-apk-${{ github.ref }}
@@ -27,14 +27,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
     defaults:
       run:
         working-directory: android-app
     env:
       A1_VERSION_CODE: ${{ github.run_number }}
-      HAS_KEY: ${{ secrets.A1_KEYSTORE_BASE64 != '' }}
+      HAS_KEY: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && secrets.A1_KEYSTORE_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -55,18 +59,20 @@ jobs:
         run: npx cap sync android
 
       - name: Imzo kaliti
+        id: signing
         if: env.HAS_KEY == 'true'
         env:
           KS_B64: ${{ secrets.A1_KEYSTORE_BASE64 }}
         run: |
           printf %s "$KS_B64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/a1.jks"
           echo "A1_KEYSTORE_FILE=$RUNNER_TEMP/a1.jks" >> "$GITHUB_ENV"
+          echo 'signed=true' >> "$GITHUB_OUTPUT"
 
       - name: APK yig'ish
         working-directory: android-app/android
         env:
-          RAW_PASS: ${{ secrets.A1_KEYSTORE_PASSWORD }}
-          RAW_ALIAS: ${{ secrets.A1_KEY_ALIAS }}
+          RAW_PASS: ${{ env.HAS_KEY == 'true' && secrets.A1_KEYSTORE_PASSWORD || '' }}
+          RAW_ALIAS: ${{ env.HAS_KEY == 'true' && secrets.A1_KEY_ALIAS || '' }}
         run: |
           # Secrets'ga nusxalashda tushib qolgan bo'sh joy / yangi qatorni olib tashlaymiz
           trim() { printf %s "$1" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'; }
@@ -97,10 +103,22 @@ jobs:
             android-app/out/*.aab
           retention-days: 30
 
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: avto-a1-apk-${{ github.run_number }}
+          path: android-app/out
       - name: Release (faqat main + imzolangan)
-        if: env.HAS_KEY == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
+          fail_on_unmatched_files: true
           tag_name: apk-v1.0.${{ github.run_number }}
           name: Avto A1 — Android 1.0.${{ github.run_number }}
           body: |
