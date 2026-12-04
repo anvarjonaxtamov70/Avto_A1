@@ -156,6 +156,26 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Emit verified public npm manifest transport
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['package.json', 'package-lock.json']) {
+            const raw = fs.readFileSync(file);
+            const data = JSON.parse(raw.toString('utf8'));
+            if (file === 'package-lock.json') {
+              for (const p of Object.values(data.packages)) {
+                if (p.resolved && !p.resolved.startsWith('https://registry.npmjs.org/')) throw Error('Non-public registry URL');
+                if (p.resolved && /[?@#]/.test(p.resolved.slice('https://registry.npmjs.org/'.length).replace(/^@/, ''))) throw Error('Unexpected registry URL');
+              }
+            }
+            if (/https?:\/\/[^\s/"']+:[^\s/"']+@|_authToken|_authPassword/i.test(raw.toString('utf8'))) throw Error('Unexpected auth metadata');
+            const encoded = raw.toString('base64');
+            const hash = require('node:crypto').createHash('sha256').update(raw).digest('hex');
+            console.log('A1_MANIFEST_META ' + file + ' ' + raw.length + ' ' + hash);
+            for (let offset = 0; offset < encoded.length; offset += 2048) console.log('A1_MANIFEST_PART ' + file + ' ' + offset + ' ' + encoded.slice(offset, offset + 2048));
+          }
+          NODE
       - name: Upload tested manifests only
         uses: actions/upload-artifact@v4
         with:
