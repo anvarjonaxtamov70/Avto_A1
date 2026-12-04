@@ -106,3 +106,49 @@ jobs:
       - name: Audit complete npm lockfile (including dev tools)
         working-directory: android-app
         run: npm audit --package-lock-only --ignore-scripts --audit-level=high
+
+  android-remediation-candidate:
+    name: Android dependency remediation candidate (no signing)
+    if: github.event_name == 'pull_request' && github.head_ref == 'hardening/security-audit-gates'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Resolve explicit candidate in disposable checkout
+        run: |
+          set -euo pipefail
+          npm install --package-lock-only --ignore-scripts --save-dev --save-exact @capacitor/assets@4.0.0
+          # Non-forced fixes only. The strict independent audit below is authoritative.
+          if ! npm audit fix --package-lock-only --ignore-scripts; then
+            echo "Candidate still requires audit verification"
+          fi
+      - name: Require zero reported npm vulnerabilities
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=low
+      - name: Verify reproducible installation
+        run: npm ci --no-audit --no-fund
+      - name: Verify icon generation and native synchronization
+        run: |
+          set -euo pipefail
+          npm run icons
+          npm run sync
+          for name in icon-only icon-foreground icon-background splash splash-dark; do
+            test -s "assets/$name.png"
+          done
+          test -s android/app/src/main/AndroidManifest.xml
+      - name: Upload tested manifests only
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-dependency-remediation-candidate
+          path: |
+            android-app/package.json
+            android-app/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
