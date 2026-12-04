@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {backupStatus,pagesStatus,workerStatus}=require('./production-monitor.js');
+const {backupStatus,pagesStatus,landingStatus,workerStatus,catalogStatus}=require('./production-monitor.js');
 const now=Date.parse('2026-12-01T10:00:00Z');
 const run={status:'completed',conclusion:'success',created_at:'2026-12-01T01:00:00Z',run_number:9,run_attempt:2};
 const artifact={name:'avtoa1-db-backup-9-2',expired:false,size_in_bytes:1234};
@@ -19,3 +19,30 @@ assert.equal(workerStatus(400,"u noto'g'ri"),null);
 assert.notEqual(workerStatus(502,"u noto'g'ri"),null);
 assert.notEqual(workerStatus(400,'other'),null);
 console.log('Production monitoring: backup freshness, failed runs, artifact integrity metadata, Pages and Worker response checks passed');
+
+const landing='<html data-theme="dark"><section id="showcase"><input id="showcase-query"></section><aside id="quick-island"></aside><dialog id="showcase-detail"></dialog><a href="https://t.me/AvtoA1_bot"></a><a href="https://t.me/AvtoA1_optum_bot"></a><script src="./showcase.js?v=21"></script></html>';
+assert.equal(landingStatus(200,landing),null);
+assert.notEqual(landingStatus(404,landing),null);
+assert.notEqual(landingStatus(200,landing.replace('data-theme="dark"','')),null);
+assert.notEqual(landingStatus(200,landing.replace('id="showcase-detail"','')),null);
+assert.notEqual(landingStatus(200,landing+'<button id="theme-toggle">'),null);
+assert.notEqual(landingStatus(200,landing.replace('showcase.js','other.js')),null);
+(async()=>{
+ const {ENDPOINT,FALLBACK_ENDPOINT}=require('./probe-public-catalog.js');
+ const ready={state:'ready',http:200,cors:true,visible:60};
+ const empty={state:'empty',http:200,cors:true,rows:60,visible:0};
+ let calls=[];
+ const run=async responses=>{calls=[];return catalogStatus(async(url,api)=>{calls.push([url,api]);return responses.shift();});};
+ assert.deepEqual(await run([ready]),{error:null,source:'recent',visible:60});
+ assert.deepEqual(calls,[[ENDPOINT,false]]);
+ assert.deepEqual(await run([empty,ready]),{error:null,source:'oldest',visible:60});
+ assert.deepEqual(calls,[[ENDPOINT,false],[FALLBACK_ENDPOINT,false]]);
+ assert.ok((await run([empty,empty])).error);
+ assert.ok((await run([{...ready,cors:false}])).error);
+ assert.equal(calls.length,1);
+ assert.ok((await run([{...empty,rows:0}])).error);
+ assert.equal(calls.length,1);
+ assert.ok((await run([{state:'timeout'}])).error);
+ assert.equal(calls.length,1);
+ console.log('PASS production landing and bounded live catalog monitor');
+})().catch(e=>{console.error(e);process.exitCode=1;});

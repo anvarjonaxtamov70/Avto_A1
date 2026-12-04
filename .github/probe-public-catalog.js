@@ -39,10 +39,12 @@ async function probe(url,api){
   }catch(_){result.state=controller.signal.aborted?'timeout':'unreachable';return result;}
   finally{clearTimeout(timer);}
 }
-(async()=>{
+async function main(){
   const results=await Promise.all([probe(ENDPOINT,false),probe(WORKER,true)]);
   if(results[0].state==='empty'&&results[0].rows>=60)results.push(await probe(FALLBACK_ENDPOINT,false));
   const report=results.map(r=>JSON.stringify(r)).join('\n');
   console.log(report);
   if(process.env.GITHUB_STEP_SUMMARY)require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,'## Live read-only catalog diagnostic\n\n\`\`\`json\n'+report+'\n\`\`\`\n\nDiagnostic only; no production activation or deployment.\n');
-})().catch(()=>{console.error('Diagnostic failed');process.exitCode=1;});
+}
+module.exports={probe,ENDPOINT,FALLBACK_ENDPOINT};
+if(require.main===module)main().catch(()=>{console.error('Diagnostic failed');process.exitCode=1;});
