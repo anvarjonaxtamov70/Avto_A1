@@ -7,6 +7,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 
 const rules = [
+  ['imgbb-upload-key', /\bIMGBB_API_KEY\s*[:=]\s*["'][A-Za-z0-9_-]{24,}["']/g],
   ['telegram-bot-token', /\b\d{8,12}:[A-Za-z0-9_-]{30,}\b/g],
   ['github-token', /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{60,})\b/g],
   ['groq-key', /\bgsk_[A-Za-z0-9]{40,}\b/g],
@@ -59,6 +60,7 @@ function scanTrackedFiles(root = process.cwd()) {
 
 function selfTest() {
   const cases = [
+    ['imgbb-upload-key', 'IMGBB_API_KEY = ' + '"' + 'A'.repeat(32) + '"'],
     ['telegram-bot-token', '123456789' + ':' + 'A'.repeat(35)],
     ['github-token', 'gh' + 'p_' + 'B'.repeat(36)],
     ['groq-key', 'gs' + 'k_' + 'C'.repeat(45)],
