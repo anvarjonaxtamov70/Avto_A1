@@ -622,7 +622,7 @@ async function main() {
   ok(!WORKER_SRC.includes('ADMIN_RESET_DEFAULT_SHA256'), 'Worker has no default password hash');
   resetWorld(seed());
   const usersBefore = JSON.stringify(db.read('users'));
-  const ordersBefore = JSON.stringify(db.read('orders'));
+  const disabledResetOrdersBefore = JSON.stringify(db.read('orders'));
   const rateBefore = JSON.stringify(db.read('login_rate'));
   for (const invalid of [undefined, '', 'short', ' '.repeat(24), 'x'.repeat(129)]) {
     const envDefault = Object.assign({}, env);
@@ -631,7 +631,7 @@ async function main() {
     r = await call('/admin-reset', Object.assign({ mode: 'incomplete', password: PASSWORD, confirm: 'TOZALASH' }, ADMIN_TG), envDefault);
     eq(r.status, 503, 'missing or invalid configured secret fails closed');
     eq(JSON.stringify(db.read('users')), usersBefore, 'disabled reset leaves users untouched');
-    eq(JSON.stringify(db.read('orders')), ordersBefore, 'disabled reset leaves orders untouched');
+    eq(JSON.stringify(db.read('orders')), disabledResetOrdersBefore, 'disabled reset leaves orders untouched');
     eq(JSON.stringify(db.read('login_rate')), rateBefore, 'disabled reset leaves rate counters untouched');
   }
   const env2 = Object.assign({}, env, { ADMIN_RESET_PASSWORD: 'Yangi-Parol-2026' });
