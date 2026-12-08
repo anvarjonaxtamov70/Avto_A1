@@ -145,3 +145,69 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
+
+  minimatch-remediation-candidate:
+    name: Verify minimatch security patch (no signing)
+    if: github.event_name == 'pull_request' && github.head_ref == 'hardening/security-audit-gates'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Resolve only the minimatch override
+        run: |
+          npm pkg set 'overrides.minimatch=11.0.10'
+          npm install --package-lock-only --ignore-scripts --engine-strict
+      - name: Require zero reported npm vulnerabilities
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=low
+      - name: Install and verify native assets
+        run: |
+          npm ci --no-audit --no-fund --engine-strict
+          npm run icons
+          npm run sync
+      - name: Build candidate debug APK
+        working-directory: android-app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
+      - name: Emit tested public registry manifest transport
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['package.json', 'package-lock.json']) {
+            const raw = fs.readFileSync(file);
+            const data = JSON.parse(raw.toString('utf8'));
+            if (file === 'package-lock.json') {
+              for (const p of Object.values(data.packages)) {
+                if (p.resolved) {
+                  const url = new URL(p.resolved);
+                  if (url.origin !== 'https://registry.npmjs.org' || url.username || url.password || url.search || url.hash) throw Error('Unexpected registry URL');
+                }
+              }
+            }
+            if (/https?:\/\/[^\s/"']+:[^\s/"']+@|_authToken|_authPassword/i.test(raw.toString('utf8'))) throw Error('Unexpected auth metadata');
+            const encoded = raw.toString('base64');
+            console.log('A1_MANIFEST_META ' + file + ' ' + raw.length + ' ' + require('node:crypto').createHash('sha256').update(raw).digest('hex'));
+            for (let i = 0; i < encoded.length; i += 2048) console.log('A1_MANIFEST_PART ' + file + ' ' + i + ' ' + encoded.slice(i, i + 2048));
+          }
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-minimatch-candidate
+          path: |
+            android-app/package.json
+            android-app/package-lock.json
+          if-no-files-found: error
+          retention-days: 7
