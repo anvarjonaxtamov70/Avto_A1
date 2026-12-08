@@ -660,6 +660,108 @@ async function handleUploadStream(request, env, initData, idToken) {
   }
 }
 
+// Stage 1: authenticated ImgBB image upload. Existing clients are not switched
+// until the owner has provisioned a NEW Worker secret and verified staging.
+const IMGBB_UPLOAD_MAX = 8 * 1024 * 1024;
+const IMGBB_UPLOAD_TYPES = new Map([
+  ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["image/gif", "gif"],
+]);
+
+function imgbbUploadReply(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}
+
+async function readBoundedUpload(stream, max, expected) {
+  if (!stream) throw httpError(400, "fayl yoq");
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) throw httpError(413, "juda katta");
+      chunks.push(value);
+    }
+    if (!total || (expected !== null && expected !== total)) throw httpError(400, "fayl hajmi noto'g'ri");
+    return new Blob(chunks);
+  } catch (err) {
+    try { await reader.cancel(); } catch (_) {}
+    throw err;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function validImgbbImageHeader(bytes, mime) {
+  const at = (offset, str) => [...str].every((c, i) => bytes[offset + i] === c.charCodeAt(0));
+  if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+  if (mime === "image/png") return bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((b, i) => bytes[i] === b);
+  if (mime === "image/webp") return bytes.length >= 12 && at(0, "RIFF") && at(8, "WEBP");
+  if (mime === "image/gif") return bytes.length >= 6 && (at(0, "GIF87a") || at(0, "GIF89a"));
+  return false;
+}
+
+async function handleImgbbUpload(request, env) {
+  try {
+    const initData = request.headers.get("X-Init-Data") || "";
+    const authorization = request.headers.get("Authorization") || "";
+    if (!!initData === !!authorization) return imgbbUploadReply({ok:false,error:"auth kerak"},401);
+    let uid;
+    if (initData) {
+      if (initData.length > 8192) return imgbbUploadReply({ok:false,error:"auth noto'g'ri"},401);
+      const verified = await verifyTelegramInitData(initData, env.BOT_TOKEN);
+      if (!verified.ok) return imgbbUploadReply({ok:false,error:"auth noto'g'ri"},401);
+      uid = requireSafeUid(verified.user.id,401);
+    } else {
+      const match = authorization.match(/^Bearer (\S{20,4096})$/);
+      if (!match) return imgbbUploadReply({ok:false,error:"auth noto'g'ri"},401);
+      const claims = await verifyFirebaseIdToken(match[1],env);
+      uid = requireSafeUid(claims.sub,401);
+    }
+    if (!getAdminIds(env).includes(uid)) return imgbbUploadReply({ok:false,error:"ruxsat yoq"},403);
+    // Opt-in remains off until the operator has provisioned a rotated secret.
+    if (env.IMGBB_UPLOAD_ENABLED !== "true" || typeof env.IMGBB_API_KEY !== "string" || !env.IMGBB_API_KEY.trim()) {
+      return imgbbUploadReply({ok:false,error:"rasm serveri tayyor emas"},503);
+    }
+    const mime = (request.headers.get("Content-Type") || "").trim().toLowerCase();
+    const extension = IMGBB_UPLOAD_TYPES.get(mime);
+    if (!extension) return imgbbUploadReply({ok:false,error:"rasm formati noto'g'ri"},415);
+    const rawLength = request.headers.get("Content-Length");
+    let expected = null;
+    if (rawLength !== null) {
+      if (!/^\d+$/.test(rawLength) || !Number.isSafeInteger(Number(rawLength))) return imgbbUploadReply({ok:false,error:"fayl hajmi noto'g'ri"},400);
+      expected = Number(rawLength);
+      if (expected > IMGBB_UPLOAD_MAX) return imgbbUploadReply({ok:false,error:"juda katta"},413);
+    }
+    const blob = await readBoundedUpload(request.body, IMGBB_UPLOAD_MAX, expected);
+    const header = new Uint8Array(await blob.slice(0,12).arrayBuffer());
+    if (!validImgbbImageHeader(header,mime)) return imgbbUploadReply({ok:false,error:"rasm formati noto'g'ri"},415);
+    const form = new FormData();
+    form.append("key",env.IMGBB_API_KEY);
+    form.append("image",new Blob([blob],{type:mime}),"image."+extension);
+    const upstream = await fetch("https://api.imgbb.com/1/upload", {
+      method:"POST",body:form,redirect:"error",signal:AbortSignal.timeout(20000),
+    });
+    if (!upstream.ok) return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
+    const data = JSON.parse(await (await readBoundedUpload(upstream.body,65536,null)).text());
+    if (data.success !== true || typeof data.data?.url !== "string") return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
+    const resultUrl = new URL(data.data.url);
+    if (resultUrl.protocol !== "https:" || resultUrl.port || resultUrl.username || resultUrl.password ||
+        !IMG_PROXY_HOSTS.includes(resultUrl.hostname) || resultUrl.search || resultUrl.hash) {
+      return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
+    }
+    return imgbbUploadReply({ok:true,url:resultUrl.href});
+  } catch (err) {
+    // Never relay provider response, key, delete URL, or exception text.
+    const status = [400,401,403,413,415].includes(err?.status) ? err.status : 502;
+    return imgbbUploadReply({ok:false,error:"rasm yuklash xatosi"},status);
+  }
+}
+
 export default {
   // execCtx — Cloudflare ExecutionContext (waitUntil). Telegram xabarlari
   // javobdan KEYIN ham yuborilishi uchun kerak (mijoz ilovani yopsa ham).
@@ -688,6 +790,8 @@ export default {
     if (request.method !== "POST") {
       return new Response("Faqat POST", { status: 405, headers: cors });
     }
+
+    if (path === "/imgbb-upload") return handleImgbbUpload(request, env);
 
     // ---------- /auth : initData -> Firebase custom token ----------
     if (path === "/auth") {
