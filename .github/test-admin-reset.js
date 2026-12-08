@@ -34,8 +34,8 @@ const BOT_TOKEN = '123:TEST_TOKEN_FOR_ORDER_FLOW';
 const ADMINS = ['5105291033', '483425630', '5302078'];
 const PROJECT = 'avtoa1shop';
 // ⚠️ Repo OCHIQ: haqiqiy parol bu yerda ham YOZILMAYDI. Sinov Worker secret
-//    (ADMIN_RESET_PASSWORD) orqali o'z parolini beradi; standart parol yo'li
-//    alohida tekshiriladi (5-bo'lim).
+//    (ADMIN_RESET_PASSWORD) orqali o'z parolini beradi; secret bo'lmasa
+//    reset o'chirilgan (5-bo'lim).
 const PASSWORD = 'sinov-uchun-parol-2026';
 const LIMIT = 50;
 
@@ -616,18 +616,24 @@ async function main() {
   ok(db.read('notification_outbox/new_customer_' + NO_PHONE), 'Telegram claim\'i qoldi (qaytsa «yangi mijoz» dublikati bo\'lmaydi)');
   ok(db.read('story_reply_index/k1') && db.read('reviews/1/' + ALI), 'boshqalarning storis javobi va sharhi joyida');
 
-  // ===== 5) Standart parol (faqat xesh) va secret bilan almashtirish =====
-  console.log('▶ 5) Standart parol xeshi va ADMIN_RESET_PASSWORD secret');
+  // ===== 5) Reset fails closed without a valid secret =====
+  console.log('▶ 5) ADMIN_RESET_PASSWORD required; no default password');
   const WORKER_SRC = fs.readFileSync(path.join(ROOT, 'cloudflare-worker.js'), 'utf8');
-  const defHash = (WORKER_SRC.match(/const ADMIN_RESET_DEFAULT_SHA256 = "([^"]*)"/) || [])[1] || '';
-  ok(/^[0-9a-f]{64}$/.test(defHash), 'Worker\'da standart parolning faqat SHA-256 xeshi turadi');
-  ok(!HTML.includes(defHash), 'ilovaga (index.html) parol xeshi ham tushmagan');
+  ok(!WORKER_SRC.includes('ADMIN_RESET_DEFAULT_SHA256'), 'Worker has no default password hash');
   resetWorld(seed());
-  const envDefault = Object.assign({}, env);
-  delete envDefault.ADMIN_RESET_PASSWORD;
-  r = await call('/admin-reset', Object.assign({ mode: 'incomplete', password: PASSWORD, confirm: 'TOZALASH' }, ADMIN_TG), envDefault);
-  eq([r.status, r.data.wrongPassword], [403, true], 'secret bo\'lmasa standart parol ishlaydi (boshqa parol rad etiladi)');
   const usersBefore = JSON.stringify(db.read('users'));
+  const ordersBefore = JSON.stringify(db.read('orders'));
+  const rateBefore = JSON.stringify(db.read('login_rate'));
+  for (const invalid of [undefined, '', 'short', ' '.repeat(24), 'x'.repeat(129)]) {
+    const envDefault = Object.assign({}, env);
+    if (invalid === undefined) delete envDefault.ADMIN_RESET_PASSWORD;
+    else envDefault.ADMIN_RESET_PASSWORD = invalid;
+    r = await call('/admin-reset', Object.assign({ mode: 'incomplete', password: PASSWORD, confirm: 'TOZALASH' }, ADMIN_TG), envDefault);
+    eq(r.status, 503, 'missing or invalid configured secret fails closed');
+    eq(JSON.stringify(db.read('users')), usersBefore, 'disabled reset leaves users untouched');
+    eq(JSON.stringify(db.read('orders')), ordersBefore, 'disabled reset leaves orders untouched');
+    eq(JSON.stringify(db.read('login_rate')), rateBefore, 'disabled reset leaves rate counters untouched');
+  }
   const env2 = Object.assign({}, env, { ADMIN_RESET_PASSWORD: 'Yangi-Parol-2026' });
   r = await call('/admin-reset', Object.assign({ mode: 'incomplete', password: PASSWORD, confirm: 'TOZALASH' }, ADMIN_TG), env2);
   eq([r.status, r.data.wrongPassword], [403, true], 'secret almashtirilgach eski parol ishlamaydi');
