@@ -660,6 +660,108 @@ async function handleUploadStream(request, env, initData, idToken) {
   }
 }
 
+// Stage 1: authenticated ImgBB image upload. Existing clients are not switched
+// until the owner has provisioned a NEW Worker secret and verified staging.
+const IMGBB_UPLOAD_MAX = 8 * 1024 * 1024;
+const IMGBB_UPLOAD_TYPES = new Map([
+  ["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["image/gif", "gif"],
+]);
+
+function imgbbUploadReply(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
+}
+
+async function readBoundedUpload(stream, max, expected) {
+  if (!stream) throw httpError(400, "fayl yoq");
+  const reader = stream.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) throw httpError(413, "juda katta");
+      chunks.push(value);
+    }
+    if (!total || (expected !== null && expected !== total)) throw httpError(400, "fayl hajmi noto'g'ri");
+    return new Blob(chunks);
+  } catch (err) {
+    try { await reader.cancel(); } catch (_) {}
+    throw err;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+function validImgbbImageHeader(bytes, mime) {
+  const at = (offset, str) => [...str].every((c, i) => bytes[offset + i] === c.charCodeAt(0));
+  if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+  if (mime === "image/png") return bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((b, i) => bytes[i] === b);
+  if (mime === "image/webp") return bytes.length >= 12 && at(0, "RIFF") && at(8, "WEBP");
+  if (mime === "image/gif") return bytes.length >= 6 && (at(0, "GIF87a") || at(0, "GIF89a"));
+  return false;
+}
+
+async function handleImgbbUpload(request, env) {
+  try {
+    const initData = request.headers.get("X-Init-Data") || "";
+    const authorization = request.headers.get("Authorization") || "";
+    if (!!initData === !!authorization) return imgbbUploadReply({ok:false,error:"auth kerak"},401);
+    let uid;
+    if (initData) {
+      if (initData.length > 8192) return imgbbUploadReply({ok:false,error:"auth noto'g'ri"},401);
+      const verified = await verifyTelegramInitData(initData, env.BOT_TOKEN);
+      if (!verified.ok) return imgbbUploadReply({ok:false,error:"auth noto'g'ri"},401);
+      uid = requireSafeUid(verified.user.id,401);
+    } else {
+      const match = authorization.match(/^Bearer (\S{20,4096})$/);
+      if (!match) return imgbbUploadReply({ok:false,error:"auth noto'g'ri"},401);
+      const claims = await verifyFirebaseIdToken(match[1],env);
+      uid = requireSafeUid(claims.sub,401);
+    }
+    if (!getAdminIds(env).includes(uid)) return imgbbUploadReply({ok:false,error:"ruxsat yoq"},403);
+    // Opt-in remains off until the operator has provisioned a rotated secret.
+    if (env.IMGBB_UPLOAD_ENABLED !== "true" || typeof env.IMGBB_API_KEY !== "string" || !env.IMGBB_API_KEY.trim()) {
+      return imgbbUploadReply({ok:false,error:"rasm serveri tayyor emas"},503);
+    }
+    const mime = (request.headers.get("Content-Type") || "").trim().toLowerCase();
+    const extension = IMGBB_UPLOAD_TYPES.get(mime);
+    if (!extension) return imgbbUploadReply({ok:false,error:"rasm formati noto'g'ri"},415);
+    const rawLength = request.headers.get("Content-Length");
+    let expected = null;
+    if (rawLength !== null) {
+      if (!/^\d+$/.test(rawLength) || !Number.isSafeInteger(Number(rawLength))) return imgbbUploadReply({ok:false,error:"fayl hajmi noto'g'ri"},400);
+      expected = Number(rawLength);
+      if (expected > IMGBB_UPLOAD_MAX) return imgbbUploadReply({ok:false,error:"juda katta"},413);
+    }
+    const blob = await readBoundedUpload(request.body, IMGBB_UPLOAD_MAX, expected);
+    const header = new Uint8Array(await blob.slice(0,12).arrayBuffer());
+    if (!validImgbbImageHeader(header,mime)) return imgbbUploadReply({ok:false,error:"rasm formati noto'g'ri"},415);
+    const form = new FormData();
+    form.append("key",env.IMGBB_API_KEY);
+    form.append("image",new Blob([blob],{type:mime}),"image."+extension);
+    const upstream = await fetch("https://api.imgbb.com/1/upload", {
+      method:"POST",body:form,redirect:"error",signal:AbortSignal.timeout(20000),
+    });
+    if (!upstream.ok) return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
+    const data = JSON.parse(await (await readBoundedUpload(upstream.body,65536,null)).text());
+    if (data.success !== true || typeof data.data?.url !== "string") return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
+    const resultUrl = new URL(data.data.url);
+    if (resultUrl.protocol !== "https:" || resultUrl.port || resultUrl.username || resultUrl.password ||
+        !IMG_PROXY_HOSTS.includes(resultUrl.hostname) || resultUrl.search || resultUrl.hash) {
+      return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
+    }
+    return imgbbUploadReply({ok:true,url:resultUrl.href});
+  } catch (err) {
+    // Never relay provider response, key, delete URL, or exception text.
+    const status = [400,401,403,413,415].includes(err?.status) ? err.status : 502;
+    return imgbbUploadReply({ok:false,error:"rasm yuklash xatosi"},status);
+  }
+}
+
 export default {
   // execCtx — Cloudflare ExecutionContext (waitUntil). Telegram xabarlari
   // javobdan KEYIN ham yuborilishi uchun kerak (mijoz ilovani yopsa ham).
@@ -690,6 +792,8 @@ export default {
     if (request.method !== "POST") {
       return new Response("Faqat POST", { status: 405, headers: cors });
     }
+
+    if (path === "/imgbb-upload") return handleImgbbUpload(request, env);
 
     // ---------- /auth : initData -> Firebase custom token ----------
     if (path === "/auth") {
@@ -5102,8 +5206,8 @@ async function handleAccountDelete(request, env) {
 //  Adminlar hech qachon o'chirilmaydi.
 //
 //  Parol — admin bo'lishning ustiga ALOHIDA tekshiruv. Repo OCHIQ, shuning
-//  uchun kodda parolning o'zi emas, faqat tuzli SHA-256 xeshi turadi.
-//  Almashtirish: Worker secret ADMIN_RESET_PASSWORD. Noto'g'ri parol —
+//  uchun parol faqat Worker secret ADMIN_RESET_PASSWORD orqali beriladi.
+//  Secret yo'q bo'lsa reset o'chirilgan. Noto'g'ri parol —
 //  15 daqiqada ko'pi bilan 5 marta (login_rate, barcha isolate'lar uchun).
 //
 //  Bepul reja: CPU ~10 ms va 50 subrequest. Shuning uchun mijozlar 50
@@ -5113,7 +5217,6 @@ async function handleAccountDelete(request, env) {
 const ADMIN_RESET_CONFIRM = "TOZALASH";
 const ADMIN_RESET_PAGE = 50;
 const ADMIN_RESET_SALT = "avto-a1-admin-reset|";
-const ADMIN_RESET_DEFAULT_SHA256 = "3c80803ad452c824c37c10c62c959bb6568ae5639f6d6896cc299068e99ab6e5";
 const ADMIN_RESET_FAIL_LIMIT = 5;
 const ADMIN_RESET_FAIL_WINDOW_MS = 15 * 60 * 1000;
 // "full" rejimda butunlay o'chadigan tugunlar. `notification_outbox` alohida
@@ -5189,12 +5292,14 @@ async function readAdminResetPage(ctx, token, cursor) {
 
 async function adminResetPasswordHash(env) {
   const custom = typeof env.ADMIN_RESET_PASSWORD === "string" ? env.ADMIN_RESET_PASSWORD : "";
-  return custom ? await sha256Hex(ADMIN_RESET_SALT + custom) : ADMIN_RESET_DEFAULT_SHA256;
+  if (custom.length < 12 || custom.length > 128 || !custom.trim()) throw httpError(503, "admin reset sozlanmagan");
+  return sha256Hex(ADMIN_RESET_SALT + custom);
 }
 
 // Faqat NOTO'G'RI urinishlar sanaladi (sahifalash har qadamda parolni qayta
 // yuboradi). Limit tugagan bo'lsa, to'g'ri parol ham tekshirilmaydi.
 async function assertAdminResetPassword(ctx, token, env, uid, password) {
+  const expected = await adminResetPasswordHash(env);
   const key = "admin_reset_" + uid;
   const now = Date.now();
   const current = plainObj(await rtdbGet(ctx.dbUrl, "login_rate/" + key, token));
@@ -5205,7 +5310,6 @@ async function assertAdminResetPassword(ctx, token, env, uid, password) {
       retryAfter: Math.max(1, Math.ceil((Number(current.windowStart) + ADMIN_RESET_FAIL_WINDOW_MS - now) / 1000)),
     });
   }
-  const expected = await adminResetPasswordHash(env);
   if (constantTimeEqual(await sha256Hex(ADMIN_RESET_SALT + password), expected)) return;
   await consumeLoginRate(ctx, token, key, ADMIN_RESET_FAIL_LIMIT, ADMIN_RESET_FAIL_WINDOW_MS);
   throw httpError(403, "parol noto'g'ri", {
@@ -5318,6 +5422,8 @@ async function handleAdminReset(request, env) {
     const password = typeof body.password === "string" ? body.password : "";
     if (!password || password.length > 128) throw httpError(400, "parol kerak");
     const cursor = body.cursor == null || body.cursor === "" ? "" : requireSafeUid(body.cursor, 400);
+    // Fail closed before requesting DB credentials if no strong secret is configured.
+    if (typeof env.ADMIN_RESET_PASSWORD !== "string" || env.ADMIN_RESET_PASSWORD.length < 12 || env.ADMIN_RESET_PASSWORD.length > 128 || !env.ADMIN_RESET_PASSWORD.trim()) throw httpError(503, "admin reset sozlanmagan");
     const ctx = getDbContext(env);
     const token = await getAccessToken(env);
     await assertAdminResetPassword(ctx, token, env, identity.uid, password);

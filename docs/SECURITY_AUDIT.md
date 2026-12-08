@@ -1,0 +1,30 @@
+# Security audit and response
+
+The required PR validation job scans all tracked UTF-8 text with provider-specific patterns and sensitive filename checks. Its synthetic regression cases run before the scan. Binary/non-UTF-8 files and nonregular entries are skipped; it is not a guarantee that all credentials are detected. Public Firebase client configuration is not itself a secret. Never commit credentials, real cookies, or service-account JSON.
+
+The separate **Security audit** workflow audits reachable Git history with Gitleaks, four Python requirements manifests (matching their Docker Python versions), and the Android npm lockfile. It uses read-only permissions and does not deploy, change production dependencies, or write to the database. Historical findings can make this workflow red even when the required PR validation passes. Findings are logged as metadata only, not credential values. No raw secret report is uploaded.
+
+Python requirements are not locked: pip-audit resolves a candidate environment today, not the exact versions installed on production hosts. Inventory deployed packages separately and plan compatible lockfiles. npm audit includes development packages; distinguish runtime and build-time exposure before upgrading. No vulnerability suppression or automatic dependency updates are performed.
+
+## Operator response
+1. Review GitHub Security / Dependabot alerts. Record package, severity, affected version and remediation without recording secrets.
+2. For a possible leaked credential, confirm in the provider console, revoke/rotate there first, then update the relevant Worker/bot/Actions secret safely. Never paste secret values into chat, GitHub issues, PRs or logs.
+3. Review historical findings by rule, file and commit. Do not rewrite history or force-push main as part of routine remediation. Coordinate any necessary history cleanup after rotation and backups.
+4. Re-run audits after fixes. Keep known findings open until reviewed; a green syntax test alone is not proof of no vulnerabilities.
+
+## 2026-12-08: ImgBB and historical findings — staged remediation
+
+The historical Gitleaks audit reports 29 findings (5 Google-pattern and 24 generic-pattern). Counts are occurrences, not 29 unique active secrets. Reviewed examples include public Firebase client configuration, a standalone Google API client key, legacy ImgBB upload keys and admin-reset test fixtures. Confirm the remaining contexts and account ownership without copying values. Do not exempt all generic findings or all Google keys: check each exact occurrence, key restrictions, intended use and revocation evidence. Public Firebase config is not a substitute for RTDB authorization rules.
+
+Before this PR, product and stories image upload clients contained/referenced the historical browser-side ImgBB key. The staged PR now removes that key and both direct upload paths from canonical frontend sources and generated HTML. Never provision the replacement key in frontend source, generated HTML, client storage, APK or public build artifacts. The new Worker POST /imgbb-upload accepts raw JPEG/PNG/WebP/GIF bytes (maximum 8 MiB), verified Telegram admin initData or Firebase admin ID token, rejects ambiguous auth, oversized and incompatible payloads, and forwards only to the fixed ImgBB API using a Worker secret. Header checks are not full image decoding. The response exposes only an allowlisted HTTPS image URL; no provider deletion URL, raw error or key. This route is OFF unless IMGBB_UPLOAD_ENABLED is exactly true and IMGBB_API_KEY is configured. No live secret has been provisioned. The PR contains the client cutover, so it MUST NOT be merged or published until the staging and production sequencing gates below are met. It is intentionally not backward-compatible with a disabled or missing upload route.
+
+Ordered release gates:
+1. Review the ImgBB account and any unauthorized usage. Obtain a new key in the owner-controlled provider console; keep it out of Git and chats. Provision it directly as a Cloudflare Worker secret in an isolated staging environment. Keep the production route disabled.
+2. Enable the staging route and test actual uploads, admin/non-admin authentication on Telegram and Android, representative formats, file sizes, and provider error handling. Verify free-plan CPU/memory behavior and suitable bounds; the current 8 MiB cap is deliberate but needs device acceptance.
+3. Verify the prepared client cutover against the staging route on real devices. The source and generated HTML must remain synchronized; CI checks no browser key or direct provider fallback, authentication, progress, timeouts and rejection paths. Test product editing, stories image upload, representative file formats and image rendering. Keep existing stored URLs intact. Unsupported formats (including HEIC when client decoding/conversion is unavailable) require a supported image format.
+4. With explicit owner approval, install the production Worker route with a NEW secret and verify admin/non-admin access before publishing the prepared client. Only then merge/publish the coordinated release; revoke the exposed old key and verify it no longer works. If evidence shows active abuse, revoke promptly even if legacy uploads need to be temporarily paused. Verify upload availability and existing media; do not delete hosted images.
+5. Review each historical occurrence in the provider consoles; document non-secret classifications and rotation/revocation evidence. Only exact reviewed false positives or demonstrably revoked values may be considered for scoped audited exceptions if required. No blanket suppression, history rewrite or force-push. The strict history audit remains red until properly resolved.
+
+Official ImgBB protocol: https://api.imgbb.com/.
+
+Android: the 8 Dec advisory GHSA-3924-r96c-gp9w affected minimatch 11.0.8. The isolated candidate with 11.0.10 passed zero-advisory audit, clean install, icon generation, native synchronization and debug APK build. The exact tested manifests are now committed; the permanent locked compatibility gate remains strict. New CI must independently verify the committed version.
