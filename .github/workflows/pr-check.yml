@@ -20,6 +20,15 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Preflight syntax of all tracked JavaScript CI scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            node --check "$file"
+          done < <(git ls-files -z -- '.github/*.js' '.github/*.mjs' '.github/*.cjs')
+          echo "CI JavaScript syntax preflight passed"
+
       - name: Sintaksis va maxfiy kalit tekshiruvi
         run: node .github/validate.js
 
