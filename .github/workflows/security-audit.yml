@@ -107,11 +107,10 @@ jobs:
         working-directory: android-app
         run: npm audit --package-lock-only --ignore-scripts --audit-level=high
 
-  android-remediation-candidate:
-    name: Android dependency remediation candidate (no signing)
-    if: github.event_name == 'pull_request' && github.head_ref == 'hardening/security-audit-gates'
+  android-compatibility:
+    name: Android locked dependency compatibility (no signing)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: android-app
@@ -122,23 +121,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Resolve explicit candidate in disposable checkout
-        run: |
-          set -euo pipefail
-          # 2026-12-04 audit: glob <=14.0.5, minimatch <=11.0.7, tar <=8.0.1.
-          # Explicit candidate versions outside the observed ranges; registry, engines,
-          # complete audit and actual build must pass before accepting the lockfile.
-          npm pkg set 'devDependencies.@capacitor/assets=4.0.0' 'overrides.glob=14.0.6' 'overrides.minimatch=11.0.8' 'overrides.tar=8.0.2'
-          npm install --package-lock-only --ignore-scripts --engine-strict
-          if ! npm audit fix --package-lock-only --ignore-scripts --engine-strict; then
-            echo "Candidate still requires audit verification"
-          fi
-      - name: Require zero reported npm vulnerabilities
-        run: npm audit --package-lock-only --ignore-scripts --audit-level=low
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Require zero reported npm vulnerabilities
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=low
       - name: Verify reproducible installation
         run: npm ci --no-audit --no-fund --engine-strict
       - name: Verify icon generation and native synchronization
@@ -150,38 +138,10 @@ jobs:
             test -s "assets/$name.png"
           done
           test -s android/app/src/main/AndroidManifest.xml
-      - name: Build unsigned Android debug APK from candidate
+          git diff --exit-code -- package.json package-lock.json
+      - name: Build unsigned Android debug APK from locked dependencies
         working-directory: android-app/android
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
           test -s app/build/outputs/apk/debug/app-debug.apk
-      - name: Emit verified public npm manifest transport
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          for (const file of ['package.json', 'package-lock.json']) {
-            const raw = fs.readFileSync(file);
-            const data = JSON.parse(raw.toString('utf8'));
-            if (file === 'package-lock.json') {
-              for (const p of Object.values(data.packages)) {
-                if (p.resolved && !p.resolved.startsWith('https://registry.npmjs.org/')) throw Error('Non-public registry URL');
-                if (p.resolved && /[?@#]/.test(p.resolved.slice('https://registry.npmjs.org/'.length).replace(/^@/, ''))) throw Error('Unexpected registry URL');
-              }
-            }
-            if (/https?:\/\/[^\s/"']+:[^\s/"']+@|_authToken|_authPassword/i.test(raw.toString('utf8'))) throw Error('Unexpected auth metadata');
-            const encoded = raw.toString('base64');
-            const hash = require('node:crypto').createHash('sha256').update(raw).digest('hex');
-            console.log('A1_MANIFEST_META ' + file + ' ' + raw.length + ' ' + hash);
-            for (let offset = 0; offset < encoded.length; offset += 2048) console.log('A1_MANIFEST_PART ' + file + ' ' + offset + ' ' + encoded.slice(offset, offset + 2048));
-          }
-          NODE
-      - name: Upload tested manifests only
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-dependency-remediation-candidate
-          path: |
-            android-app/package.json
-            android-app/package-lock.json
-          if-no-files-found: error
-          retention-days: 7
