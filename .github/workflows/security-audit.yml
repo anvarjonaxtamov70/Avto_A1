@@ -129,7 +129,22 @@ jobs:
         run: npm audit --package-lock-only --ignore-scripts --audit-level=low
       - name: Verify reproducible installation
         run: npm ci --no-audit --no-fund --engine-strict
-      - name: Verify icon generation and native synchronization
+      - name: CommonJS and HTML selector compatibility
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { createRequire } = require('node:module');
+          const req = createRequire(require.resolve('css-select'));
+          const { parse, stringify } = req('css-what');
+          const selectors = ['manifest > application', 'application[android:name]', 'activity:not([disabled])', 'resources > string[name="app_name"]'];
+          for (const selector of selectors) assert.deepEqual(parse(stringify(parse(selector))), parse(selector));
+          const html = require('node-html-parser').parse('<manifest><application android:name="A1"><activity name="Main"/><activity disabled="yes"/></application></manifest>');
+          assert.equal(html.querySelector('manifest > application').getAttribute('android:name'), 'A1');
+          assert.equal(html.querySelector('activity:not([disabled])').getAttribute('name'), 'Main');
+          assert.equal(html.querySelectorAll('activity').length, 2);
+          console.log('CSS selector and CommonJS compatibility PASS');
+          JS
+      - name: Generate icons and sync native Android
         run: |
           set -euo pipefail
           npm run icons
@@ -137,6 +152,31 @@ jobs:
           for name in icon-only icon-foreground icon-background splash splash-dark; do
             test -s "assets/$name.png"
           done
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const sharp = require('sharp');
+          (async () => {
+            const root = 'android/app/src/main/res';
+            for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+              for (const name of ['ic_launcher','ic_launcher_round','ic_launcher_background','ic_launcher_foreground']) {
+                const meta = await sharp(root + '/mipmap-' + density + '/' + name + '.png').metadata();
+                assert(meta.width > 0 && meta.width === meta.height);
+              }
+              for (const orientation of ['land', 'port']) {
+                for (const night of ['', '-night']) {
+                  const meta = await sharp(root + '/drawable-' + orientation + night + '-' + density + '/splash.png').metadata();
+                  assert(orientation === 'land' ? meta.width > meta.height : meta.height > meta.width);
+                }
+              }
+            }
+            assert(fs.existsSync(root + '/mipmap-anydpi-v26/ic_launcher.xml'));
+            console.log('Native icon and splash resource checks PASS');
+          })().catch(e => { console.error(e); process.exitCode = 1; });
+          JS
+      - name: Verify generated Android manifest and lock immutability
+        run: |
+          set -euo pipefail
           test -s android/app/src/main/AndroidManifest.xml
           git diff --exit-code -- package.json package-lock.json
       - name: Build unsigned Android debug APK from locked dependencies
