@@ -1,0 +1,22 @@
+name: Isolated ImgBB cutover candidate
+on:
+  push:
+    branches: [probe/imgbb-worker-cutover-20261214]
+permissions:
+  contents: read
+jobs:
+  route-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify source synchronization
+        run: node .github/sync-worker.js
+      - name: Verify exact scope and full router integration
+        run: node .github/probe-imgbb-cutover.cjs
