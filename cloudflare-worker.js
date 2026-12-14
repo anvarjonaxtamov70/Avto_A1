@@ -705,6 +705,18 @@ function validImgbbImageHeader(bytes, mime) {
   return false;
 }
 
+// Encode in multiples of three bytes so only the final chunk has padding.
+// Avoid spreading a complete 8 MiB image into a function call.
+async function encodeImgbbBase64(blob) {
+  const pieces = [];
+  const chunkSize = 24 * 1024;
+  for (let offset = 0; offset < blob.size; offset += chunkSize) {
+    const bytes = new Uint8Array(await blob.slice(offset, offset + chunkSize).arrayBuffer());
+    pieces.push(btoa(String.fromCharCode(...bytes)));
+  }
+  return pieces.join("");
+}
+
 async function handleImgbbUpload(request, env) {
   try {
     const initData = request.headers.get("X-Init-Data") || "";
@@ -727,6 +739,10 @@ async function handleImgbbUpload(request, env) {
     if (env.IMGBB_UPLOAD_ENABLED !== "true" || typeof env.IMGBB_API_KEY !== "string" || !env.IMGBB_API_KEY.trim()) {
       return imgbbUploadReply({ok:false,error:"rasm serveri tayyor emas"},503);
     }
+    const key = env.IMGBB_API_KEY;
+    if (key !== key.trim() || /[\s\x00-\x1f\x7f]/.test(key)) {
+      return imgbbUploadReply({ok:false,error:"rasm serveri tayyor emas"},503);
+    }
     const mime = (request.headers.get("Content-Type") || "").trim().toLowerCase();
     const extension = IMGBB_UPLOAD_TYPES.get(mime);
     if (!extension) return imgbbUploadReply({ok:false,error:"rasm formati noto'g'ri"},415);
@@ -741,12 +757,18 @@ async function handleImgbbUpload(request, env) {
     const header = new Uint8Array(await blob.slice(0,12).arrayBuffer());
     if (!validImgbbImageHeader(header,mime)) return imgbbUploadReply({ok:false,error:"rasm formati noto'g'ri"},415);
     const form = new FormData();
-    form.append("key",env.IMGBB_API_KEY);
-    form.append("image",new Blob([blob],{type:mime}),"image."+extension);
+    form.append("key",key);
+    // The live staging smoke test accepted bare Base64 multipart text fields.
+    // The client still sends raw bytes; the Worker owns the conversion.
+    form.append("image",await encodeImgbbBase64(blob));
     const upstream = await fetch("https://api.imgbb.com/1/upload", {
-      method:"POST",body:form,redirect:"error",signal:AbortSignal.timeout(20000),
+      method:"POST",body:form,redirect:"manual",signal:AbortSignal.timeout(20000),
     });
-    if (!upstream.ok) return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
+    // Never follow redirects: the provider credential must stay on the fixed host.
+    if (!upstream.ok) {
+      try { await upstream.body?.cancel(); } catch (_) {}
+      return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
+    }
     const data = JSON.parse(await (await readBoundedUpload(upstream.body,65536,null)).text());
     if (data.success !== true || typeof data.data?.url !== "string") return imgbbUploadReply({ok:false,error:"rasm serveri xatosi"},502);
     const resultUrl = new URL(data.data.url);
