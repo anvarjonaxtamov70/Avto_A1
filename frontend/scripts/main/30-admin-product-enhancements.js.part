@@ -89,28 +89,60 @@ window.updateImgPreviews = (prefix) => {
 };
 
 // ---------- 4) RASM YUKLASH (progress bilan, XHR) ----------
-function uploadFileWithProgress(file, onProgress) {
+async function uploadFileWithProgress(file, onProgress) {
+    const mime = String(file && file.type || '').toLowerCase().replace(/^image\/jpg$/, 'image/jpeg');
+    if (!file || !file.size) throw new Error("Fayl yo'q");
+    if (file.size > 8 * 1024 * 1024) throw new Error("Rasm 8 MB dan katta");
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(mime)) throw new Error("JPEG, PNG, WebP yoki GIF tanlang");
+    let headers = null;
+    if (typeof window._a1UploadHeaders === 'function') {
+        headers = await window._a1UploadHeaders();
+    } else {
+        const init = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData;
+        if (init) headers = { 'X-Init-Data': String(init) };
+        else {
+            const user = window.firebase && firebase.auth().currentUser;
+            if (user) headers = { Authorization: 'Bearer ' + await user.getIdToken() };
+        }
+    }
+    if (!headers || (!!headers['X-Init-Data'] === !!headers.Authorization)) throw new Error("Admin hisobiga qayta kiring");
     return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-            const base64 = reader.result.split(',')[1];
-            const fd = new FormData();
-            fd.append('key', IMGBB_API_KEY);
-            fd.append('image', base64);
-            const xhr = new XMLHttpRequest();
-            xhr.open('POST', 'https://api.imgbb.com/1/upload');
-            xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(Math.round(e.loaded / e.total * 100)); };
-            xhr.onload = () => {
-                try { let j = JSON.parse(xhr.responseText); if (j && j.success) resolve(j.data.url); else reject(new Error(j && j.error && j.error.message ? j.error.message : 'ImgBB rad etdi')); }
-                catch (err) { reject(err); }
-            };
-            xhr.onerror = () => reject(new Error('Tarmoq xatosi'));
-            xhr.send(fd);
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', TG_PROXY + '/imgbb-upload');
+        xhr.timeout = 45000;
+        xhr.setRequestHeader('Content-Type', mime);
+        if (headers['X-Init-Data']) xhr.setRequestHeader('X-Init-Data', headers['X-Init-Data']);
+        else xhr.setRequestHeader('Authorization', headers.Authorization);
+        let last = 0;
+        const progress = pct => { if (typeof onProgress === 'function') { try { onProgress(pct); } catch (_) {} } };
+        xhr.upload.onprogress = e => {
+            if (!e.lengthComputable || !e.total) return;
+            const now = Date.now();
+            if (now - last < 110) return;
+            last = now;
+            progress(Math.min(99, Math.round(e.loaded / e.total * 100)));
         };
-        reader.onerror = () => reject(new Error("Fayl o'qilmadi"));
-        reader.readAsDataURL(file);
+        xhr.onload = () => {
+            if (xhr.status === 401 || xhr.status === 403) return reject(new Error("Admin ruxsati kerak"));
+            if (xhr.status === 503) return reject(new Error("Rasm serveri hali tayyor emas"));
+            try {
+                if (xhr.status < 200 || xhr.status >= 300) throw new Error();
+                const result = JSON.parse(xhr.responseText);
+                if (result.ok !== true || typeof result.url !== 'string') throw new Error();
+                const url = new URL(result.url);
+                if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash ||
+                    !['i.ibb.co', 'image.ibb.co'].includes(url.hostname)) throw new Error();
+                progress(100);
+                resolve(url.href);
+            } catch (_) { reject(new Error("Rasm yuklanmadi")); }
+        };
+        xhr.onerror = () => reject(new Error("Tarmoq xatosi"));
+        xhr.ontimeout = () => reject(new Error("Rasm yuklash vaqti tugadi"));
+        xhr.onabort = () => reject(new Error("Rasm yuklash bekor qilindi"));
+        xhr.send(file);
     });
 }
+
 
 window.handleMultiImgUpload = async function(event, prefix) {
     let existing = readImgUrls(prefix);

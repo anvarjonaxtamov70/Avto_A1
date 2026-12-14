@@ -1906,41 +1906,12 @@
             img.src = url;
         });
     }
-    function uploadImgbbBinary(file, onProgress) {
-        return new Promise(function (resolve, reject) {
-            var key = '';
-            try { key = typeof IMGBB_API_KEY !== 'undefined' ? IMGBB_API_KEY : ''; } catch (e) {}
-            if (!key) { reject(new Error('kalit yo\u2018q')); return; }
-            var fd = new FormData();
-            fd.append('key', key);
-            fd.append('image', file, file.name || 'image.jpg');
-            var xhr = new XMLHttpRequest(), last = 0;
-            xhr.open('POST', 'https://api.imgbb.com/1/upload');
-            xhr.upload.onprogress = function (e) {
-                if (!e.lengthComputable || !onProgress) return;
-                var now = Date.now(), pct = Math.round(e.loaded / e.total * 100);
-                if (pct < 100 && now - last < 110) return;   // DOM'ni har 50 ms da qayta chizmaymiz
-                last = now;
-                onProgress(pct);
-            };
-            xhr.onload = function () {
-                try {
-                    var j = JSON.parse(xhr.responseText);
-                    if (j && j.success && j.data && j.data.url) resolve(j.data.url);
-                    else reject(new Error(j && j.error && j.error.message ? j.error.message : 'ImgBB rad etdi'));
-                } catch (err) { reject(err); }
-            };
-            xhr.onerror = function () { reject(new Error('Tarmoq xatosi')); };
-            xhr.send(fd);
-        });
-    }
     (function patchUpload() {
         var orig = W.uploadFileWithProgress;
         if (typeof orig !== 'function' || orig.__a1sv) return;
         var wrapped = function (file, onProgress) {
-            return shrinkImage(file).then(function (f) {
-                return uploadImgbbBinary(f, onProgress).catch(function () { return orig(f, onProgress); });
-            });
+            // One authenticated upload only; never retry against the provider directly.
+            return shrinkImage(file).then(function (f) { return orig(f, onProgress); });
         };
         wrapped.__a1sv = true;
         W.uploadFileWithProgress = wrapped;

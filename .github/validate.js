@@ -37,36 +37,16 @@ try {
   fail('index.html o\'qilmadi: ' + e.message);
 }
 
-// ---------- 2) Ochiq token (maxfiy kalit) qidirish ----------
-// Telegram bot token shakli: <8-10 raqam>:<>=30 ta belgi>
-const tokenRe = /\b\d{8,10}:[A-Za-z0-9_-]{30,}\b/;
-
-// Repo ildizidagi text fayllarni yig'amiz (.git va .github dan tashqari)
-function collectFiles(dir, acc) {
-  for (const name of fs.readdirSync(dir)) {
-    if (name === '.git' || name === '.github' || name === 'node_modules') continue;
-    const full = path.join(dir, name);
-    const st = fs.statSync(full);
-    if (st.isDirectory()) collectFiles(full, acc);
-    // Faqat kod fayllari (html/js) va kengaytmasiz fayllar (eski HTML nusxalari kabi).
-    // SVG/CSS/JSON skip qilinadi — ularda noto'g'ri ishlamasligi uchun.
-    else if (/\.(html|js)$/i.test(name) || !name.includes('.')) acc.push(full);
-  }
-  return acc;
+// ---------- 2) Tracked text secret scanner ----------
+try {
+  const scanner = require('./secret-scan');
+  scanner.selfTest();
+  const result = scanner.scanTrackedFiles();
+  for (const hit of result.hits) fail('Possible secret [' + hit.rule + '] ' + JSON.stringify(hit.file) + ':' + hit.line);
+  if (!result.hits.length) ok('Secret scan: ' + result.textFiles + ' tracked text files clean for configured patterns; ' + result.skipped + ' binary/nonregular files skipped');
+} catch (_) {
+  fail('Secret scanner or its regression tests failed');
 }
-
-let leakFound = false;
-for (const f of collectFiles('.', [])) {
-  let txt;
-  try { txt = fs.readFileSync(f, 'utf8'); } catch { continue; }
-  txt.split('\n').forEach((line, idx) => {
-    if (tokenRe.test(line)) {
-      leakFound = true;
-      fail(`Ochiq Telegram token topildi: ${f}:${idx + 1}`);
-    }
-  });
-}
-if (!leakFound) ok('Hech qaysi faylda ochiq Telegram token topilmadi');
 
 // ---------- Yakun ----------
 if (failed) {
