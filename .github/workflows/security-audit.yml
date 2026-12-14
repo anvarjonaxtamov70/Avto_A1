@@ -20,6 +20,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: History report fail-closed regression
+        run: python3 .github/history-report.py --self-test
       - name: Gitleaks history scan (metadata only)
         shell: bash
         run: |
@@ -38,27 +40,7 @@ jobs:
             echo "::error::Gitleaks did not complete (exit $status)"
             exit 1
           fi
-          if [ ! -f "$out/report.json" ]; then
-            if [ "$status" -ne 0 ]; then echo "::error::Missing findings report"; exit 1; fi
-            echo "Gitleaks: completed with no findings"
-            exit 0
-          fi
-          python3 - "$out/report.json" <<'PY'
-          import json, sys
-          from collections import Counter
-          with open(sys.argv[1], encoding="utf-8") as f:
-              findings = json.load(f) or []
-          print("Historical findings:", len(findings))
-          for rule, count in sorted(Counter(x.get("RuleID", "unknown") for x in findings).items()):
-              print(json.dumps({"rule": rule, "count": count}))
-          # Only safe metadata, never Secret, Match, message, or raw file content.
-          for item in findings[:100]:
-              print(json.dumps({k: item.get(k) for k in ("RuleID", "File", "StartLine", "Commit")}))
-          if len(findings) > 100:
-              print("Additional findings omitted from logs")
-          sys.exit(1 if findings else 0)
-          PY
-          test "$status" -eq 0
+          python3 .github/history-report.py "$out/report.json" "$status"
   python:
     name: Python dependency audit (${{ matrix.project }})
     runs-on: ubuntu-latest
