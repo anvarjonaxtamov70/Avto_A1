@@ -1,0 +1,105 @@
+name: Isolated css-what compatibility candidate
+on:
+  push:
+    branches: [probe/android-css-what-810-20261214]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Resolve candidate against the existing lock
+        run: |
+          set -euo pipefail
+          cp package-lock.json "$RUNNER_TEMP/original-lock.json"
+          npm pkg set 'overrides.css-select@4.3.0.css-what=8.1.0'
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund --engine-strict
+          node <<'JS'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const old = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/original-lock.json'));
+          const next = require('./package-lock.json');
+          const pkg = require('./package.json');
+          assert.equal(pkg.overrides['css-select@4.3.0']['css-what'], '8.1.0');
+          const entries = Object.entries(next.packages).filter(([p]) => /(^|\/)node_modules\/css-what$/.test(p));
+          assert(entries.length > 0 && entries.every(([, v]) => v.version === '8.1.0'));
+          const keys = [...new Set([...Object.keys(old.packages), ...Object.keys(next.packages)])];
+          const changed = keys.filter(k => JSON.stringify(old.packages[k]) !== JSON.stringify(next.packages[k]));
+          assert(changed.length > 0 && changed.every(k => /(^|\/)node_modules\/css-what$/.test(k)), 'Unexpected dependency churn: ' + changed.join(','));
+          const delta = changed.map(k => [k, next.packages[k] || null]);
+          console.log('CANDIDATE_LOCK_DELTA=' + JSON.stringify(delta));
+          console.log('CANDIDATE_MANIFEST=' + JSON.stringify(pkg));
+          JS
+          sha256sum package-lock.json
+      - name: Require zero reported npm vulnerabilities
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=low
+      - name: Reproducible install
+        run: npm ci --no-audit --no-fund --engine-strict
+      - name: CommonJS and HTML selector compatibility
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { createRequire } = require('node:module');
+          const req = createRequire(require.resolve('css-select'));
+          const { parse, stringify } = req('css-what');
+          const selectors = ['manifest > application', 'application[android:name]', 'activity:not([disabled])', 'resources > string[name="app_name"]'];
+          for (const selector of selectors) assert.deepEqual(parse(stringify(parse(selector))), parse(selector));
+          const html = require('node-html-parser').parse('<manifest><application android:name="A1"><activity name="Main"/><activity disabled="yes"/></application></manifest>');
+          assert.equal(html.querySelector('manifest > application').getAttribute('android:name'), 'A1');
+          assert.equal(html.querySelector('activity:not([disabled])').getAttribute('name'), 'Main');
+          assert.equal(html.querySelectorAll('activity').length, 2);
+          console.log('CSS selector and CommonJS compatibility PASS');
+          JS
+      - name: Generate icons and sync native Android
+        run: |
+          set -euo pipefail
+          npm run icons
+          npm run sync
+          for name in icon-only icon-foreground icon-background splash splash-dark; do
+            test -s "assets/$name.png"
+          done
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const fs = require('node:fs');
+          const sharp = require('sharp');
+          (async () => {
+            const root = 'android/app/src/main/res';
+            for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+              for (const name of ['ic_launcher','ic_launcher_round','ic_launcher_background','ic_launcher_foreground']) {
+                const meta = await sharp(root + '/mipmap-' + density + '/' + name + '.png').metadata();
+                assert(meta.width > 0 && meta.width === meta.height);
+              }
+              for (const orientation of ['land', 'port']) {
+                for (const night of ['', '-night']) {
+                  const meta = await sharp(root + '/drawable-' + orientation + night + '-' + density + '/splash.png').metadata();
+                  assert(orientation === 'land' ? meta.width > meta.height : meta.height > meta.width);
+                }
+              }
+            }
+            assert(fs.existsSync(root + '/mipmap-anydpi-v26/ic_launcher.xml'));
+            console.log('Native icon and splash resource checks PASS');
+          })().catch(e => { console.error(e); process.exitCode = 1; });
+          JS
+      - name: Build unsigned Android APK and AAB
+        working-directory: android-app/android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug assembleRelease bundleRelease
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s app/build/outputs/bundle/release/app-release.aab
