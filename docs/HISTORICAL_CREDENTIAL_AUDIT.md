@@ -46,3 +46,35 @@ No history finding has been suppressed or approved. The full history audit stays
 | 27 | generic-api-key | `index.html` | 667 | `c04187f4673e6d8ed1bdd2fc3d5a34020ae18ac0` | ImgBB upload key |
 | 28 | generic-api-key | `index.html` | 1749 | `b3fcd5afdb2e94431a650443e92dc844a6483de2` | ImgBB upload key |
 | 29 | generic-api-key | `index.html` | 1572 | `11427b3e8a03672414cf6701c06997a60e01207e` | ImgBB upload key |
+
+## 2026-12-14 — exact occurrence reconciliation and operator evidence
+
+Read-only review of security audit run [48008292460](https://github.com/anvarjonaxtamov70/Avto_A1/actions/runs/48008292460), history job 147279879334, PR head `63d5d5197bbd8869d84957b38b56f1fb5c3891fa`. Compared all (RuleID, File, StartLine, Commit) tuples against the above ledger: 29/29 unique occurrences match, zero missing and zero new. All six other security-audit jobs succeeded. This is a source/CI finding inventory, not a provider-side revocation or deployment attestation.
+
+Historical source lines were retrieved at their exact commits and literal values compared in memory only. No credential values, hashes, prefixes or raw snippets were printed or committed. The following aliases are local inventory labels, not provider IDs. Row 21 contains multiple quoted strings; the ImgBB assignment, rather than unrelated string literals, identifies its group.
+
+| Inventory alias | Ledger rows | Occurrences | Required verification |
+| --- | --- | ---: | --- |
+| IMG-A | 2, 5, 10, 13 | 4 | Exposed historical upload key; also found in current main canonical bootstrap; coordinated cutover then revocation, or immediate revocation if abuse. |
+| IMG-B | 11 | 1 | Distinct historical upload key; identify provider account and establish revocation/non-validity. |
+| IMG-C | 12, 14–29 | 17 | Distinct historical upload key; identify provider account and establish revocation/non-validity. |
+| FB-A | 1, 6, 9 | 3 | One client key; verify intended Firebase-only use, API restrictions and authorization rules. |
+| FB-B | 8 | 1 | A different Firebase client key in historical Ivy frontend; verify its own project/account and restrictions separately. |
+| GOOG-A | 7 | 1 | Standalone Google key; determine owner and use, review restrictions, rotate/revoke if exposed or unnecessary. |
+| FIX-A | 3 | 1 | Distinct admin-reset test literal; establish fixture-only use and no deployed reuse. |
+| FIX-B | 4 | 1 | Separate admin-reset test literal; same verification as FIX-A. |
+
+The 22 ImgBB occurrences resolve to **three distinct historical upload-key literals**, the four Firebase occurrences to **two distinct client-key literals**. One standalone Google key and two separate test literals complete the inventory. Distinct source literals do not establish that any of them still authenticate.
+
+Current-main source cross-check at `9567ddb7d122d40fcb6b56f6df110af737d1cbd6`: IMG-A is still present in `frontend/scripts/main/01-bootstrap.js.part`. None of IMG-A/B/C is present in the corresponding PR bootstrap, PR stories module or PR Worker upload source. The PR Worker upload source references the server-side secret and explicit enable flag. This limited source check does not establish that no other copies exist, that the Worker is deployed or that any provider key is inactive.
+
+### Owner-controlled closure checklist (all pending)
+
+1. In the ImgBB account(s), match IMG-A/B/C to the historical assignment locations above privately. Record provider key identifiers only if non-secret, current status and UTC evidence timestamp. If an account cannot be located, leave that group unresolved; do not assume a missing account means the key is revoked. If unauthorized use is detected, revoke affected keys immediately even if uploads are temporarily interrupted.
+2. Create a fresh upload credential in an owner-controlled account. Configure `IMGBB_API_KEY` only as a secret on an isolated staging Worker; enable `IMGBB_UPLOAD_ENABLED` only there. Keep production unchanged. Test real product and story uploads, Telegram/Firebase admin authorization, non-admin rejection, supported formats, size caps and existing stored images.
+3. Obtain explicit release approval before changing production. Follow the ordered cutover in [SECURITY_AUDIT.md](SECURITY_AUDIT.md). Verify the replacement route before switching clients, revoke the old credential(s), and verify old credentials cannot authorize uploads using provider-side evidence or an owner-controlled minimal test. Do not expose keys or raw responses in screenshots, chat, CI, PRs or evidence artifacts. Never delete hosted images as part of key rotation.
+4. For FB-A and FB-B, verify the corresponding Firebase project ownership, API restrictions, enabled APIs, and RTDB/Firestore/Storage authorization rules as applicable. Treat GOOG-A separately: inspect the owner project, API use, restrictions and billing/usage; rotate or revoke if required. Do not indiscriminately revoke Firebase client keys.
+5. Establish fixture-only use for FIX-A and FIX-B; independently provision a fresh high-entropy `ADMIN_RESET_PASSWORD` as a staging Worker secret and verify missing/invalid configuration fails closed. Any production secret change needs a separate approved release.
+6. Record for each alias: owner/account verified, classification, action taken, UTC timestamp, evidence reference with no secret material, reviewer and remaining risk. All eight groups remain unverified at the provider/deployment boundary as of this review. Reconcile against a new strict scan; never convert source classification alone into an allowlist or a passing audit. No history rewrite, force push, scanner suppression or production deployment is authorized by this inventory.
+
+Official references: https://api.imgbb.com/ and https://firebase.google.com/docs/projects/api-keys .
