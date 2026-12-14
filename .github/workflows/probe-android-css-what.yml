@@ -4,6 +4,9 @@ on:
     branches: [probe/android-css-what-810-20261214]
 permissions:
   contents: read
+concurrency:
+  group: android-css-what-candidate
+  cancel-in-progress: true
 jobs:
   candidate:
     runs-on: ubuntu-latest
@@ -26,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           cp package-lock.json "$RUNNER_TEMP/original-lock.json"
-          npm pkg set 'overrides.css-select@4.3.0.css-what=8.1.0'
+          node -e 'const fs=require("node:fs"); const p=require("./package.json"); p.overrides["css-select@4.3.0"]={"css-what":"8.1.0"}; fs.writeFileSync("package.json",JSON.stringify(p,null,2)+"\n")'
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund --engine-strict
           node <<'JS'
           const fs = require('node:fs');
