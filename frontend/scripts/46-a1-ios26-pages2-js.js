@@ -9,7 +9,6 @@
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
     function $(id) { return document.getElementById(id); }
     function hap(k) { try { if (typeof window._hap === 'function') window._hap(k); } catch (e) {} }
-    function isDark() { return document.documentElement.getAttribute('data-theme') !== 'light'; }
     var I = {
         x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
         back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>',

@@ -10,10 +10,29 @@ const cssPath = 'light-skyglass-preview/avtoa1-light-only.css';
 const css = fs.readFileSync(cssPath, 'utf8');
 const doc = fs.readFileSync('light-skyglass-preview/index.html', 'utf8');
 
-const href = 'href="' + cssPath + '?v=1"';
-assert.equal(html.split(href).length - 1, 1, 'Sky Glass CSS link must occur exactly once');
-assert.match(html, /setAttribute\('data-theme',\s*[^)]*['"]light['"]/,
-             'The original Light/Dark theme marker should remain');
+// The archived design demo stays separate from the retail Mini App.
+assert.match(html, /<html lang="uz" data-theme="dark">/);
+assert.match(html, /name="color-scheme" content="dark"/);
+assert.doesNotMatch(html.replace(/\/\*[\s\S]*?\*\//g, ''), /light-skyglass-preview|p2-theme-btn|p2-theme-ripple|toggleTheme|data-theme=["']light|r\.theme\b|patch\.theme\b/);
+const privacy = fs.readFileSync('privacy.html', 'utf8');
+assert.match(privacy, /data-theme="dark"/);
+assert.doesNotMatch(privacy, /prefers-color-scheme:\s*light|URLSearchParams/);
+const vm = require('node:vm');
+const phase = fs.readFileSync('frontend/scripts/15-a1-phase2-js.js', 'utf8');
+const state = {};
+const colors = {};
+const app = {};
+for (const method of ['setHeaderColor','setBackgroundColor','setBottomBarColor']) app[method] = color => { colors[method] = color; };
+const context = {P:state, LS_KEY:'avto_phase2', defaultState:()=>({}), localStorage:{getItem:()=>JSON.stringify({theme:'light',lang:'uz'})}, window:{Telegram:{WebApp:app}}, document:{documentElement:{setAttribute:(key,value)=>{colors[key]=value;}}}};
+for (const name of ['loadLocal','applyTheme']) {
+  const start = phase.indexOf('function '+name+'() {');
+  assert.ok(start >= 0);
+  vm.runInNewContext(phase.slice(start,phase.indexOf('\n    }',start)+6)+'\n'+name+'();',context);
+}
+assert.equal(state.state.theme,'dark');
+assert.equal(state.state.lang,'uz');
+assert.equal(colors['data-theme'],'dark');
+for (const key of Object.keys(app)) assert.equal(colors[key],'#000000');
 assert.match(html, /id="main-slider"/, 'Existing managed banner slider must remain');
 assert.match(html, /id="home-products"/, 'Original product catalogue must remain');
 assert.match(html, /class="bottom-nav"/, 'Original navigation must remain');

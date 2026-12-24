@@ -10781,8 +10781,6 @@ window.openDeliveryModal = () => {
             .dlv-addr-del svg{width:15px;height:15px;display:block;}
             .dlv-addr-del:hover{background:rgba(255,69,58,0.15);color:#ff453a;}
             .dlv-addr-del:active{transform:scale(0.82);background:rgba(255,69,58,0.28);color:#ff453a;}
-            html[data-theme="light"] .dlv-addr-del{background:rgba(0,0,0,0.04);color:rgba(0,0,0,0.35);}
-            html[data-theme="light"] .dlv-addr-del:hover{background:rgba(255,69,58,0.12);color:#e3002f;}
             #map-picker-overlay{position:fixed;inset:0;z-index:99999;background:#000;display:flex;flex-direction:column;}
             #map-picker-map{flex:1;width:100%;position:relative;}
             #map-picker-bar{padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));background:rgba(15,15,17,0.97);display:flex;gap:10px;align-items:center;}
@@ -11016,7 +11014,6 @@ window._mapEngine = 'leaflet';
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
     function hap(k) { try { if (typeof _hap === 'function') _hap(k); } catch (e) {} }
     function $(id) { return document.getElementById(id); }
-    function isDark() { return document.documentElement.getAttribute('data-theme') !== 'light'; }
     function fmtLL(lat, lng) { return lat.toFixed(5) + ', ' + lng.toFixed(5); }
 
     /* ——— Leaflet yuklash (unpkg → jsDelivr zaxira) ——— */
@@ -11179,7 +11176,7 @@ window._mapEngine = 'leaflet';
         }, 380);
     }
     function applyTiles() {
-        var dark = isDark();
+        var dark = true;
         S.dark = dark;
         var el = $('map-picker-map'); if (el) el.classList.toggle('mp-dark', dark);
         if (S.tiles) return;

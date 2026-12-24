@@ -125,7 +125,7 @@
     W.a1CloseDoc = closeDoc;
     // Sahifa ilova mavzusida (qorong'i/yorug') ochiladi
     W.a1OpenPrivacy = function () {
-        var th = D.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+        var th = 'dark';
         openDoc(SITE + 'privacy.html?theme=' + th, 'Maxfiylik siyosati');
     };
 

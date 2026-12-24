@@ -8,18 +8,14 @@ const img=read('light-skyglass-preview/approved-banner-images.css');
 const js=read('light-skyglass-preview/approved-banner-live.js');
 const n=(s,needle)=>s.split(needle).length-1;
 
-assert.equal(n(html,'id="a1-sky-light-carousel"'),1,'One Light-only banner carousel');
+assert.equal(n(html,'id="a1-sky-light-carousel"'),0,'No Light carousel in retail');
 assert.equal(n(html,'id="a1-legacy-home-slider"'),1,'Original admin slider remains mounted');
 assert.equal(n(html,'id="main-slider"'),1,'Original Firebase slider ID not changed');
 assert.ok(html.includes('window.AvtoBanners = AvtoBanners'),'Admin banner service remains');
 assert.ok(html.includes('function renderSlider()'),'Existing DB renderer remains');
-assert.equal(n(html,'class="sky-slide"'),3,'Three approved slides');
-for(const action of ['catalog','promos','contact']) {
-  assert.equal(n(html,'data-action="'+action+'"'),1,'One real action button: '+action);
-}
-for(const f of ['approved-banner-images.css?v=1','approved-banner-live.css?v=1','approved-banner-live.js?v=1']) {
-  assert.equal(n(html,f),1,'Asset link exactly once: '+f);
-}
+assert.equal(n(html,'class="sky-slide"'),0,'No duplicate banner slides');
+assert.ok(!html.includes('light-skyglass-preview/'),'No legacy theme requests');
+// Keep verifying the archived artwork separately.
 const parts=[...img.matchAll(/data:image\/webp;base64,([A-Za-z0-9+/=]+)/g)];
 assert.equal(parts.length,3,'Three embedded approved banner images');
 for(const [i,m] of parts.entries()){

@@ -3,8 +3,7 @@
         'use strict';
         var root = document.documentElement;
         root.classList.add('a1-boot');
-        try { var s = JSON.parse(localStorage.getItem('avto_phase2') || '{}'); root.setAttribute('data-theme', s.theme === 'light' ? 'light' : 'dark'); }
-        catch (e) { root.setAttribute('data-theme', 'dark'); }
+        root.setAttribute('data-theme', 'dark');
 
         var T0 = Date.now();
         var CACHE_ENTER_MS = 8000;   // kesh bor, server javob bermayapti -> keshdan kiramiz
