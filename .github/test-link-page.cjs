@@ -59,12 +59,33 @@ const assets = {
   '/icons/icon-192.png': ['icons/icon-192.png','image/png']
 };
 for(const [url,[file,mime]] of Object.entries({...assets})){
-  if(url.startsWith('/links/'))assets[url.slice('/links'.length)]=['deploy/avtoa1-web/dist/'+file.slice('links/'.length),mime];
+  if(url.startsWith('/links/'))assets[url.slice('/links'.length)]=[file,mime];
 }
 assets['/robots.txt']=['deploy/avtoa1-web/dist/robots.txt','text/plain; charset=utf-8'];
 assets['/sitemap.xml']=['deploy/avtoa1-web/dist/sitemap.xml','application/xml; charset=utf-8'];
 assets['/icons/icon-512.png']=['deploy/avtoa1-web/dist/icons/icon-512.png','image/png'];
 const csp=readFileSync(join(dist,'_headers'),'utf8').split('\n').find(line=>line.trim().startsWith('Content-Security-Policy:')).split(':').slice(1).join(':').trim();
+// Preserve the legacy /links/ fixtures above. Exercise the Worker output separately.
+for(const file of ['index.html','gold.css','gold.js','gallery.js','gazel.webp','parts.webp','piston.webp','disc.webp','bearing.webp','icons/icon-192.png']){
+ const mime={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',webp:'image/webp',png:'image/png'}[file.split('.').pop()];
+ assets['/v7/'+(file==='index.html'?'':file)]=['deploy/avtoa1-web/dist/'+file,mime];
+}
+async function verifyGold(browser,base,width){
+ const page=await browser.newPage({viewport:{width,height:844},reducedMotion:'reduce'});
+ try{
+  const errors=[];
+  page.on('pageerror',e=>errors.push(String(e)));
+  await page.goto(base+'/v7/');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(await page.locator('.shops .action').nth(1).innerText(),'Optum');
+  await page.locator('.tabs button').nth(2).click();
+  await page.waitForFunction(()=>document.querySelector('#modelname').textContent==='Podshipnik');
+  assert.match(decodeURIComponent(await page.locator('#ask').getAttribute('href')),/podshipnik/);
+  await page.click('#lang');
+  assert.equal(await page.locator('#modelname').textContent(),'Подшипник');
+  assert.deepEqual(errors,[]);
+ }finally{await page.close();}
+}
 const server = createServer((req,res) => {
   if(req.url==='/links/media/hero.mp4'){
     const clip=readFileSync(join(__dirname,'fixtures/cinematic-test.mp4'));
@@ -966,6 +987,7 @@ async function verifyDeployedRoot(browser,base){
     for(const engine of engines){
       const browser=await engine.launch(engine===chromium?{args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}:{});
       try{
+        for(const width of [320,390,1440])await verifyGold(browser,base,width);
         for(const [w,h] of [[320,700],[390,844],[430,932],[768,1024],[1024,768],[1440,900]]) await verify(browser,base,w,h,'no-preference',true);
         await verify(browser,base,390,844,'reduce',true);
         await verify(browser,base,390,844,'no-preference',false);
