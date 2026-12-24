@@ -77,7 +77,7 @@ async function verifyGold(browser,base,width){
   page.on('pageerror',e=>errors.push(String(e)));
   await page.goto(base+'/v7/');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  assert.equal(await page.locator('.shops .action').nth(1).innerText(),'Optum');
+  assert.equal((await page.locator('.shops .action').nth(1).innerText()).trim(),'Optum');
   await page.locator('.tabs button').nth(2).click();
   await page.waitForFunction(()=>document.querySelector('#modelname').textContent==='Podshipnik');
   assert.match(decodeURIComponent(await page.locator('#ask').getAttribute('href')),/podshipnik/);
