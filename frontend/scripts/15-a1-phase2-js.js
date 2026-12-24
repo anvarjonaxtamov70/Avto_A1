@@ -141,7 +141,7 @@
     function loadLocal() {
         try {
             var raw = localStorage.getItem(LS_KEY);
-            if (raw) P.state = Object.assign(defaultState(), JSON.parse(raw));
+            if (raw) P.state = Object.assign(defaultState(), JSON.parse(raw), { theme: "dark" });
         } catch (e) {}
     }
     function saveRemote() {
@@ -156,7 +156,6 @@
             //    qilamiz (aks holda multi-path update TO'LIQ rad etilardi).
             var s = P.state || {};
             var patch = {};
-            if (typeof s.theme !== 'undefined') patch.theme = s.theme;
             if (typeof s.themeSwitched !== 'undefined') patch.themeSwitched = !!s.themeSwitched;
             if (typeof s.lang !== 'undefined') patch.lang = s.lang;
             if (typeof s.wishlistCount !== 'undefined') patch.wishlistCount = s.wishlistCount;
@@ -180,45 +179,13 @@
     function clean(obj) { try { return JSON.parse(JSON.stringify(obj)); } catch (e) { return obj; } }
 
     /* ============================================================
-       🌙 1. DARK / LIGHT THEME
-       ============================================================ */
-    function applyTheme(t) {
-        document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
-        var btn = document.getElementById('p2-theme-btn');
-        if (btn) btn.textContent = t === 'light' ? '🌙' : '☀️';
-        // Telegram header rangini ham moslashtiramiz (mavjud bo'lsa)
-        try {
-            if (window.tg && tg.setHeaderColor) tg.setHeaderColor(t === 'light' ? '#eef1f6' : '#000000');
-            if (window.tg && tg.setBackgroundColor) tg.setBackgroundColor(t === 'light' ? '#e9edf3' : '#000000');
-        } catch (e) {}
-    }
-
-    P.toggleTheme = function (ev) {
-        var next = (P.state.theme === 'light') ? 'dark' : 'light';
-        P.state.theme = next;
-        if (!P.state.themeSwitched) { P.state.themeSwitched = true; }
-        rippleTheme(ev, next);
-        hap('selection');
-        save();
-        setTimeout(evaluateAchievements, 60);
-    };
-
-    function rippleTheme(ev, next) {
-        if (reduceMotion || !ev) { applyTheme(next); return; }
-        var x = (ev.clientX != null) ? ev.clientX : window.innerWidth - 35;
-        var y = (ev.clientY != null) ? ev.clientY : 35;
-        var bg = (next === 'light') ? '#eef1f6' : '#0a0a0c';
-        var r = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
-        var el = document.createElement('div');
-        el.id = 'p2-theme-ripple';
-        el.style.cssText = 'left:' + (x - r) + 'px;top:' + (y - r) + 'px;width:' + (2 * r) + 'px;height:' + (2 * r) + 'px;background:' + bg + ';opacity:1;transition:transform .5s cubic-bezier(.2,.8,.2,1),opacity .35s ease .35s;';
-        document.body.appendChild(el);
-        // reflow keyin theme'ni almashtirib, ripple ostida silliq o'tkazamiz
-        requestAnimationFrame(function () {
-            el.style.transform = 'scale(1)';
-            setTimeout(function () { applyTheme(next); }, 230);
-            setTimeout(function () { el.style.opacity = '0'; }, 520);
-            setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 900);
+       Telegram Mini App */
+    function applyTheme() {
+        document.documentElement.setAttribute('data-theme', 'dark');
+        var app = (window.Telegram && window.Telegram.WebApp) || window.tg;
+        if (!app) return;
+        ['setHeaderColor', 'setBackgroundColor', 'setBottomBarColor'].forEach(function (method) {
+            try { if (typeof app[method] === 'function') app[method]('#000000'); } catch (e) {}
         });
     }
 
@@ -855,13 +822,14 @@
         var box = document.getElementById('p2-ach-body');
         if (box) {
             var c = computeContext();
-            var done = ACH.filter(function (a) { return P.state.achievements[a.id]; }).length;
+            var visible = ACH.filter(function (a) { return a.id !== 'night_owl' || P.state.achievements[a.id]; });
+            var done = visible.filter(function (a) { return P.state.achievements[a.id]; }).length;
             box.innerHTML =
                 '<div style="text-align:center;margin-bottom:18px;">' +
-                '<div style="font-size:34px;font-weight:900;color:var(--luxury-gold);">' + done + '<span style="font-size:18px;color:var(--text-muted);">/' + ACH.length + '</span></div>' +
+                '<div style="font-size:34px;font-weight:900;color:var(--luxury-gold);">' + done + '<span style="font-size:18px;color:var(--text-muted);">/' + visible.length + '</span></div>' +
                 '<div style="font-size:12px;color:var(--text-muted);">yutuq ochildi</div></div>' +
                 '<div class="p2-ach-grid">' +
-                ACH.map(function (a) {
+                visible.map(function (a) {
                     var un = P.state.achievements[a.id];
                     var prog = Math.max(0, Math.min(1, a.goal(c)));
                     return '<div class="p2-ach ' + (un ? 'unlocked' : '') + '">' +
@@ -1041,7 +1009,6 @@
             tile('📊', 'Analitika', 'Phase2.openAnalytics()', '') +
             tile('🛡', 'Tovarlar kafolati', 'Phase2.openWarranty()', warrBadgeHTML()) +
             tile('🔔', 'Xabarlar', 'Phase2.openNotifs()', '<span class="p2-tile-badge" id="p2-tile-notif-badge"></span>') +
-            tile(P.state.theme === 'light' ? '🌙' : '☀️', 'Mavzu', 'Phase2.toggleTheme(event)', '') +
             (window.A1Perf ? tile('⚡', 'Ko\u2018rinish', 'A1Perf.openPicker()', '') : '') +
             '</div>';
         // balansni animatsiya bilan ko'rsatamiz
@@ -1097,19 +1064,12 @@
         var header = document.querySelector('.header');
         if (!header || document.getElementById('p2-bell-btn')) return;
         header.style.position = 'relative';  /* header QOTMAYDI — kontent bilan aylanadi */
-        var theme = document.createElement('button');
-        theme.id = 'p2-theme-btn';
-        theme.className = 'p2-hdr-btn';
-        theme.setAttribute('aria-label', 'Mavzu');
-        theme.textContent = P.state.theme === 'light' ? '🌙' : '☀️';
-        theme.onclick = function (e) { P.toggleTheme(e); };
         var bell = document.createElement('button');
         bell.id = 'p2-bell-btn';
         bell.className = 'p2-hdr-btn';
         bell.setAttribute('aria-label', 'Bildirishnomalar');
         bell.innerHTML = '🔔<span class="p2-bell-badge" id="p2-bell-badge">0</span>';
         bell.onclick = function () { P.openNotifs(); };
-        header.appendChild(theme);
         header.appendChild(bell);
         updateBell(false);
     }
@@ -1349,7 +1309,7 @@
                 //    nolga tushadi — aks holda eski balans ko'rinib turar va keyingi
                 //    save() bilan serverga qaytib yozilardi. Mavzu va til saqlanadi.
                 if (Number(r.resetAt) > (Number(P.state.resetAt) || 0)) {
-                    var keepUi = { theme: P.state.theme, themeSwitched: !!P.state.themeSwitched, resetAt: Number(r.resetAt) };
+                    var keepUi = { theme: 'dark', themeSwitched: !!P.state.themeSwitched, resetAt: Number(r.resetAt) };
                     if (typeof P.state.lang !== 'undefined') keepUi.lang = P.state.lang;
                     P.state = Object.assign(defaultState(), keepUi);
                 }
@@ -1397,12 +1357,11 @@
                 if (r.notifications) P.state.notifications = toArray(r.notifications);
                 if (r.warranties) P.state.warranties = toArray(r.warranties);
                 if (typeof r.themeSwitched === 'boolean') P.state.themeSwitched = r.themeSwitched;
-                if (r.theme) P.state.theme = r.theme;
                 saveLocal();
                 P._remoteSeen = true;
             }
         }
-        applyTheme(P.state.theme);
+        applyTheme();
         // 🎁 Buyurtmalarni qayta hisoblash: yetkazilganlarga cashback+kafolat,
         //    bekor qilinganlardan qaytarib olish (ishonchli yo'l — har sync'da).
         reconcileOrders(getOrders());
@@ -1422,7 +1381,7 @@
        ============================================================ */
     function init() {
         loadLocal();
-        applyTheme(P.state.theme);
+        applyTheme();
         buildModals();
         injectHeaderControls();
         updateBell(false);

@@ -245,11 +245,6 @@
         var e = document.createElement('div'); e.id = 'a1-tab-edge'; e.setAttribute('aria-hidden', 'true');
         document.body.appendChild(e);
         var root = document.documentElement;
-        var setRGB = function () {
-            var light = root.getAttribute('data-theme') === 'light';
-            root.style.setProperty('--a3-page-rgb', light ? '244,245,247' : '10,10,11');
-        };
-        setRGB();
-        try { new MutationObserver(setRGB).observe(root, { attributes: true, attributeFilter: ['data-theme'] }); } catch (x) {}
+        root.style.setProperty('--a3-page-rgb', '10,10,11');
     })();
 })();
