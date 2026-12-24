@@ -34,7 +34,7 @@ function googlebotAllowed(body,path){
   }
   return allowed;
 }
-const publicPaths=['/','/sitemap.xml','/style.css','/signature.css','/motion.js','/experience.js','/cinematic.js','/analytics.js','/studio.js'];
+const publicPaths=['/','/sitemap.xml','/gold.css','/gold.js','/gallery.js','/gazel.webp','/piston.webp','/disc.webp','/parts.webp','/bearing.webp'];
 const expectedPolicy="default-src 'none'; script-src 'self' https://www.googletagmanager.com; style-src 'self'; img-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com; connect-src 'self' https://www.google-analytics.com https://region1.google-analytics.com https://www.googletagmanager.com; media-src 'self'; font-src 'self'; frame-src 'none'; worker-src 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
 function policyDirectives(value){
   const entries=value.split(';').map(part=>part.trim().split(/\s+/)).filter(parts=>parts[0]);
@@ -74,10 +74,10 @@ function inspect(response,body,kind){
     assert.doesNotMatch(robot,/\bnoindex\b/i);
   }else if(kind==='studio'){
     assert.match(type,/^(application|text)\/(javascript|ecmascript)\b/i);
-    assert.ok(body.includes('scrollPose')&&body.includes('studio-ready'),'3D renderer markers');
+    assert.ok(body.includes('pointerup')&&body.includes('anvaraxtamov2004'),'Gallery markers');
   }else if(kind==='style'){
     assert.match(type,/^text\/css\b/i);
-    assert.ok(body.includes('.studio-controls'),'Landing stylesheet marker');
+    assert.ok(body.includes('.stage'),'Landing stylesheet marker');
   }else throw Error('Unknown kind');
 }
 async function get(url,kind){
@@ -91,13 +91,15 @@ const {createHash}=require('node:crypto');
 const fs=require('node:fs'),path=require('node:path');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function releaseAssets(html){
-  const expected=['style.css','signature.css','motion.js','analytics.js','experience.js','cinematic.js','studio.js'];
+  const expected=['gold.css','gold.js','gallery.js'];
   const found=[...html.matchAll(/(?:src|href)="\.\/([a-z-]+\.(?:js|css))([^"]*)"/g)].map(m=>{
     assert.match(m[2],/^\?v=\d+$/,'Invalid versioned release asset: '+m[1]);
     return {file:m[1],url:'/'+m[1]+m[2]};
   });
   assert.deepEqual(found.map(x=>x.file).sort(),expected.sort(),'Missing, duplicate or unversioned release asset');
-  return [{file:'index.html',url:'/'},...found];
+  const photos=[...html.matchAll(/src="([a-z]+[.]webp)"/g)].map(m=>m[1]).sort();
+  assert.deepEqual(photos,['bearing.webp','disc.webp','gazel.webp','parts.webp','piston.webp']);
+  return [{file:'index.html',url:'/'},...found,...photos.map(file=>({file,url:'/'+file}))];
 }
 function verifyBytes(expected,actual,label){
   assert.equal(digest(actual),digest(expected),'Release mismatch: '+label);
@@ -105,7 +107,7 @@ function verifyBytes(expected,actual,label){
 function releasePlan(html,source){
   const assets=releaseAssets(html).map(asset=>({...asset,bytes:fs.readFileSync(path.join(source,asset.file))}));
   const {selectMedia}=require('./media.cjs');
-  for(const {ref,bytes} of selectMedia(html,source))assets.push({file:ref,url:'/'+ref,bytes,media:true});
+  for(const {ref,bytes} of (html.includes('data-cinematic-src=')?selectMedia(html,source):[]))assets.push({file:ref,url:'/'+ref,bytes,media:true});
   return assets;
 }
 // A matching hash is insufficient if a proxy serves the wrong content type.
@@ -113,7 +115,7 @@ function releasePlan(html,source){
 // is deliberately not used as an equality check.
 async function verifyAsset(res,asset,url){
   assert.equal(res.status,200,url+' HTTP status');
-  const mime=asset.media?/^video\/mp4\b/i:asset.file.endsWith('.css')?/^text\/css\b/i:asset.file.endsWith('.js')?/^(application|text)\/(javascript|ecmascript)\b/i:asset.file.endsWith('.png')?/^image\/png\b/i:/^text\/html\b/i;
+  const mime=asset.file.endsWith('.webp')?/^image\/webp\b/i:asset.media?/^video\/mp4\b/i:asset.file.endsWith('.css')?/^text\/css\b/i:asset.file.endsWith('.js')?/^(application|text)\/(javascript|ecmascript)\b/i:asset.file.endsWith('.png')?/^image\/png\b/i:/^text\/html\b/i;
   try{
     assert.match(res.headers.get('content-type')||'',mime,url+' content type');
     assert.ok(res.body,url+' missing body');
@@ -146,7 +148,7 @@ async function runChecks(tasks,check){
   assert.equal(failures.length,0,'Release checks failed:\n'+failures.join('\n'));
 }
 async function verifyRelease(){
-  const source=path.resolve(__dirname,'../../links');
+  const source=path.resolve(__dirname,'../../black-gold');
   const html=fs.readFileSync(path.join(source,'index.html'),'utf8');
   const assets=releasePlan(html,source);
   for(const file of ['icon-192.png','icon-512.png']){
@@ -161,7 +163,7 @@ async function verifyRelease(){
   });
 }
 async function main(){
-  const publicChecks=[[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/studio.js','studio'],[OFFICIAL+'/signature.css','style'],[FALLBACK+'/','fallback']];
+  const publicChecks=[[OFFICIAL+'/','home'],[OFFICIAL+'/robots.txt','robots'],[OFFICIAL+'/sitemap.xml','sitemap'],[OFFICIAL+'/gallery.js','studio'],[OFFICIAL+'/gold.css','style'],[FALLBACK+'/','fallback']];
   await runChecks(publicChecks,async([url,kind])=>get(url,kind));
   const privatePaths=['/.env','/backend/index.js','/_headers','/media.cjs','/media/unapproved.mp4','/showcase.js'];
   await runChecks([OFFICIAL,FALLBACK].flatMap(origin=>privatePaths.map(path=>origin+path)),async url=>{
