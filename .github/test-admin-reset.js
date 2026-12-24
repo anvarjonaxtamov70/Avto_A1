@@ -725,7 +725,7 @@ async function phase2Tests() {
   eq([P.state.cashbackTotal, P.state.cashbackSpent, P.state.cashbackRefunded], [0, 0, 0], 'keshbek hisoblagichlari nolga tushdi');
   ok(!hasId(P.state.notifications, 'old') && P.state.cashbackHistory.length === 0, 'eski bildirishnoma va keshbek tarixi tozalandi');
   ok(!P.state.achievements.stale_ach && !Object.keys(P.state.processedOrders).length && !P.state.warranties.length, 'eski yutuq, ishlangan buyurtmalar va kafolatlar tozalandi');
-  eq([P.state.theme, P.state.themeSwitched, P.state.resetAt], ['light', true, T], 'mavzu saqlandi, resetAt eslab qolindi');
+  eq([P.state.theme, P.state.themeSwitched, P.state.resetAt], ['dark', true, T], 'Eski oq rejim tiklanmadi, yutuq belgisi va resetAt saqlandi');
   const saved = JSON.parse(store.avto_phase2);
   ok(saved.resetAt === T && saved.cashbackTotal === 0 && !hasId(saved.notifications, 'old'), 'telefon xotirasi ham yangilandi');
   updates.length = 0;
@@ -736,6 +736,7 @@ async function phase2Tests() {
     Array.isArray(after.patch.cashbackHistory) && after.patch.cashbackHistory.length === 0,
   'keyingi yozuvda eski ma\'lumot serverga QAYTMAYDI');
   P.sync({ phase2: { theme: 'light', resetAt: T, cashbackTotal: 700, notifications: { sa_1: { id: 'sa_1', title: 'Javob', date: 2 } } } }, 'U1', []);
+  eq(P.state.theme, 'dark', 'Takroriy sinxronlashda ham qora rejim saqlandi');
   await tick();
   ok(P.balance() === 700 && hasId(P.state.notifications, 'sa_1'), 'xuddi shu resetAt — yangi server ma\'lumoti odatdagidek qabul qilinadi');
   // resetAt yo'q — odatdagi xatti-harakat o'zgarmagan
