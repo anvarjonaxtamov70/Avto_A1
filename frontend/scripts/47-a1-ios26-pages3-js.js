@@ -201,7 +201,7 @@
             box.classList.toggle('a1s-stuck', bt <= stickTop + 1 && head.getBoundingClientRect().bottom < bt);
         }
         window.a1sStuck = stuck;
-        document.addEventListener('scroll', function () { if (!stuckRaf) stuckRaf = requestAnimationFrame(stuck); }, { passive: true, capture: true });
+        document.addEventListener('scroll', function () { if (body.classList.contains('a1-srch') && !stuckRaf) stuckRaf = requestAnimationFrame(stuck); }, { passive: true, capture: true });
 
         cb.addEventListener('pointerdown', function (e) { e.preventDefault(); });
         cb.addEventListener('click', function () {

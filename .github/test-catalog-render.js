@@ -133,3 +133,37 @@ console.log('Product photo alternatives and bounded fallback: OK');
  assert.equal(timers.size,0);assert.equal(observed.size,0);
 }
 console.log('Visible stalled fifth card, bounded hedged recovery and cleanup: OK');
+
+// Scroll bursts should queue a single frame, even when both scroll roots report events.
+{
+ const frames=[],listeners={};let checks=0;
+ const ctx={window:{addEventListener:(k,cb)=>listeners.win=cb, requestAnimationFrame:f=>frames.push(f)},
+ document:{querySelector:()=>({addEventListener:(k,cb)=>listeners.sc=cb})},_isLoadingMore:false,
+ activeModal:null,searchActive:false,limitCount:12,displayDB:Array(24),_maybeLoadMoreOnScroll:()=>checks++};
+ vm.createContext(ctx);
+ vm.runInContext(cut('(function attachInfiniteScroll()', 'function loadMoreProducts('),ctx);
+ for(let i=0;i<120;i++){listeners.sc();listeners.win()}
+ assert.equal(frames.length,1);frames.shift()();assert.equal(checks,1);
+ ctx.limitCount=24;listeners.sc();assert.equal(frames.length,0);
+ ctx.limitCount=12;ctx.activeModal='productModal';listeners.sc();assert.equal(frames.length,0);
+}
+{
+ const classes=new Set(), watched=new Set(),events={},timers=new Set();
+ let observer, nodes=[];
+ const target=()=>{const c=new Set();return {isConnected:true,classList:{toggle:(k,b)=>b?c.add(k):c.delete(k),contains:k=>c.has(k)}}};
+ class IO{constructor(cb){observer=cb}observe(el){watched.add(el)}unobserve(el){watched.delete(el)}}
+ const listen=(k,cb)=>events[k]=cb;
+ const ctx={window:{addEventListener:listen},document:{body:{classList:{add:k=>classes.add(k),remove:k=>classes.delete(k)}},addEventListener:listen,querySelectorAll:()=>nodes},
+ IntersectionObserver:IO,setTimeout:f=>{timers.add(f);return f},clearTimeout:f=>timers.delete(f)};
+ vm.createContext(ctx);vm.runInContext(cut('(function scrollPerf()', '</script>'),ctx);
+ const card=target();nodes=[card];ctx.window._a1WatchEffects();ctx.window._a1WatchEffects();
+ assert.equal(watched.size,1);observer([{target:card,isIntersecting:true}]);assert.ok(card.classList.contains('a1-live-fx'));
+ observer([{target:card,isIntersecting:false}]);assert.ok(!card.classList.contains('a1-live-fx'));
+ events.scroll({target:{id:'main-slider'}});assert.equal(timers.size,0);
+ for(let i=0;i<60;i++)events.scroll({target:{}});
+ assert.equal(timers.size,1);assert.ok(classes.has('is-scrolling'));events.pagehide();assert.equal(classes.size,0);assert.equal(timers.size,0);
+ card.isConnected=false;nodes=[];ctx.window._a1WatchEffects();assert.equal(watched.size,0);
+}
+console.log('Scroll coalescing, offscreen motion and pagehide: OK');
+assert.match(html,/@keyframes cardFadeIn\s*\{/,'comparison bar keeps its entry animation');
+assert.doesNotMatch(html,/\.items-grid\s*>\s*\.luxury-card\s*\{\s*animation:\s*cardFadeIn/);

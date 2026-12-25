@@ -1995,10 +1995,10 @@ document.addEventListener('visibilitychange', function() {
     function _isNearListBottom() {
         var sc = document.querySelector('.container');
         if (sc && sc.scrollHeight > sc.clientHeight + 1) {
-            return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 300;
+            return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 640;
         }
         var st = window.scrollY || document.documentElement.scrollTop || 0;
-        return window.innerHeight + st >= (document.documentElement.scrollHeight || document.body.offsetHeight) - 300;
+        return window.innerHeight + st >= (document.documentElement.scrollHeight || document.body.offsetHeight) - 640;
     }
     function _maybeLoadMoreOnScroll() {
         if (_isLoadingMore) return;
@@ -2025,12 +2025,21 @@ document.addEventListener('visibilitychange', function() {
                     _isLoadingMore = false;
                 }
             });
-        }, 550);
+        }, 32);
     }
     (function attachInfiniteScroll() {
         var sc = document.querySelector('.container');
-        if (sc) sc.addEventListener('scroll', _maybeLoadMoreOnScroll, { passive: true });
-        window.addEventListener('scroll', _maybeLoadMoreOnScroll, { passive: true });
+        let queued = false;
+        function onListScroll() {
+            if (queued || _isLoadingMore || activeModal || searchActive || limitCount >= displayDB.length) return;
+            queued = true;
+            window.requestAnimationFrame(function () {
+                queued = false;
+                _maybeLoadMoreOnScroll();
+            });
+        }
+        if (sc) sc.addEventListener('scroll', onListScroll, { passive: true });
+        window.addEventListener('scroll', onListScroll, { passive: true });
     })();
 
    
@@ -2045,7 +2054,7 @@ document.addEventListener('visibilitychange', function() {
                 hc.insertAdjacentHTML('beforeend', newItems.map(x => cardHTML(x)).join(''));
                 
                 // 🔥 MANA SHU QATOR QO'SHILDI: Pastga skroll qilinganda yangi kelganlarni ham animatsiyaga ulaymiz
-                setTimeout(initReveal, 100);
+                window.requestAnimationFrame(initReveal);
             }
         }
     }
@@ -2127,7 +2136,7 @@ function _a1WatchGrid(c) {
         });
         
         // 🔥 MANA SHU QATOR QO'SHILDI: Tovarlar chizilgach, ularni "suzib chiqishi" uchun motorni yoqamiz
-        setTimeout(initReveal, 100);
+        window.requestAnimationFrame(initReveal);
 
         // ⚡ BOOT SMOOTHING TUGADI: tovarlar chizildi -> zaif bo'lmagan telefonda
         //    vaqtincha yoqilgan 'lite'ni olib tashlaymiz (premium ko'rinish tiklanadi).
@@ -7670,7 +7679,7 @@ const revealObserver = typeof IntersectionObserver === 'function' ? new Intersec
             observer.unobserve(el);
             revealObserved.delete(el);
             if (reduce || lite) { el.classList.add('active'); return; }
-            var delay = Math.min(i, 8) * 45;   // eng ko'pi 8 ta karta staggerlanadi
+            var delay = Math.min(i, 2) * 22;
             i++;
             if (delay > 0) setTimeout(function(){ if (el.isConnected) el.classList.add('active'); }, delay);
             else el.classList.add('active');
@@ -7678,18 +7687,19 @@ const revealObserver = typeof IntersectionObserver === 'function' ? new Intersec
     });
 }, { 
     threshold: 0.05,
-    rootMargin: '0px 0px -10px 0px'
+    rootMargin: '100px 0px 160px 0px'
 }) : null;
 
 function initReveal() {
     try { if (window._a1WatchCardImages) window._a1WatchCardImages(document); } catch(e) {}
+    if (window._a1WatchEffects) window._a1WatchEffects();
     revealObserved.forEach(el => {
         if (!el.isConnected || el.classList.contains('active')) {
             if (revealObserver) revealObserver.unobserve(el);
             revealObserved.delete(el);
         }
     });
-    document.querySelectorAll('.luxury-card, .section-title, .neon-brand-card').forEach(el => {
+    document.querySelectorAll('.luxury-card:not(.reveal-item), .section-title:not(.reveal-item), .neon-brand-card:not(.reveal-item)').forEach(el => {
         // Agar allaqachon ko'ringan bo'lsa — o'tkazib yuboramiz
         // Bu tepaga qaytganda rasmlar o'chib-yonishini to'xtatadi
         if (el.classList.contains('active')) return;
@@ -7722,7 +7732,7 @@ function initReveal() {
         //    har skroll kadrida rasm o'lchamini o'qib, transform yozish butun
         //    sahifa uslubini qayta hisoblatardi (o'lchovda 400+ marta) — skroll
         //    va rasmlar ochilishidagi asosiy «tutilish» shu edi.
-        try { return reduce || document.documentElement.classList.contains('lite') || window.__perfLite; }
+        try { return reduce || document.documentElement.classList.contains('a1-app') || document.documentElement.classList.contains('lite') || window.__perfLite; }
         catch(e){ return true; }
     }
 
@@ -7756,15 +7766,17 @@ function initReveal() {
         if (disabled() || document.hidden) return;
         var vh = window.innerHeight || document.documentElement.clientHeight || 1;
         var mid = vh / 2;
+        var updates = [];
         visible.forEach(function(img){
             if (!img.isConnected) { visible.delete(img); observed.delete(img); if (io) io.unobserve(img); return; }
-            var r = img.getBoundingClientRect();
+            var r = (img.parentElement || img).getBoundingClientRect();
             var c = r.top + r.height / 2;
             var rel = (c - mid) / vh;                       // -1 (tepa) .. +1 (past)
             if (rel > 1) rel = 1; else if (rel < -1) rel = -1;
             var y = (rel * AMP).toFixed(2);
-            img.style.transform = 'scale(1.08) translate3d(0,' + y + 'px,0)';
+            updates.push([img, y]);
         });
+        updates.forEach(function (pair) { pair[0].style.transform = 'scale(1.08) translate3d(0,' + pair[1] + 'px,0)'; });
     }
     function schedule(){
         if (ticking || disabled() || document.hidden || !visible.size) return;

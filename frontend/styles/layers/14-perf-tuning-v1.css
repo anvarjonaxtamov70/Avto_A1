@@ -7,8 +7,8 @@
      ta'sir qilmaydi. */
 
   /* ——— 2) Skroll paytida og'ir effektlarni pauza qilish ———
-     body.is-scrolling vaqtida cheksiz animatsiyalar va grain to'xtaydi,
-     shunda barmoq ostida skroll 60fps qoladi. Skroll tugagach tiklanadi. */
+     Only decorative animations pause during a gesture.
+     Buttons and sheets keep responding. */
   body.is-scrolling #polish-grain,
   body.is-scrolling .slider .slide img,
   body.is-scrolling .es-btn,
@@ -17,26 +17,21 @@
   body.is-scrolling .story-ring.new{
     animation-play-state: paused !important;
   }
-  /* Skroll paytida karta::before gradientini vaqtincha o'chirib paintni kamaytiramiz */
-  body.is-scrolling .luxury-card::before{ opacity:0 !important; }
-
-  /* 🔧 FIX (jank): skroll DAVOMIDA barcha cheksiz animatsiyalarni pauza qilamiz
-     (shimmer, gearSpin, storyRingSpin, float, gold-shimmer va h.k.) — skroll
-     tugashi bilan (140ms) darhol tiklanadi, shuning uchun ko'zga ko'rinmaydi,
-     lekin har kadrdagi qayta-bo'yash (repaint) keskin kamayadi -> 60fps. */
-  body.is-scrolling .skeleton,
-  body.is-scrolling [class*="shimmer"],
-  body.is-scrolling .story-ring,
-  body.is-scrolling .nav-badge,
-  body.is-scrolling .slider-partner-badge{
-    animation-play-state: paused !important;
+  /* Keep the glass material stable across touch start and stop. */
+  html body .bottom-nav.bottom-nav {
+      -webkit-backdrop-filter: saturate(160%) blur(11px) !important;
+      backdrop-filter: saturate(160%) blur(11px) !important;
   }
-  /* Fiksirlangan shisha panellardagi og'ir blurni skroll paytida yengillashtirish
-     (backdrop-filter har kadrda qayta hisoblanadi — mobil GPU uchun eng qimmati). */
-  body.is-scrolling .bottom-nav,
-  body.is-scrolling .header{
-    backdrop-filter: blur(7px) saturate(140%) !important;
-    -webkit-backdrop-filter: blur(7px) saturate(140%) !important;
+  html body .luxury-card :is(.btn-wishlist, .btn-compare-card, .ac-chip, .bm-chip, .badge) {
+      backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  }
+  .luxury-card:not(.a1-live-fx) .cmp-rock { animation: none; }
+  html body .luxury-card.ac-card:not(.a1-live-fx) .btn-add-cart.ac-add.ac-add.ac-add::before {
+      animation: none !important;
+  }
+  body.is-scrolling .a1-live-fx .cmp-rock,
+  html body.is-scrolling .luxury-card.ac-card.a1-live-fx .btn-add-cart.ac-add.ac-add.ac-add::before {
+      animation-play-state: paused !important;
   }
 
   @media (prefers-reduced-motion: reduce){
