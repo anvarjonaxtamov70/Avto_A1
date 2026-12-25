@@ -2,8 +2,8 @@
 (function orderLoader() {
     'use strict';
 
-    var MIN_SPIN = 2000;   // soatcha KAMIDA shuncha aylanadi (mijoz ko'rib qolsin)
-    var HOLD_OK  = 1150;   // pticha ekranda turadigan vaqt
+    var MIN_SPIN = 300, loaderSession = 0;
+    var HOLD_OK = 520;
     var el = null;
     var t0 = 0;
     // show(text, {minSpin, hold, sub}) — joriy seans sozlamasi. Admin holat
@@ -64,6 +64,7 @@
     }
 
     function show(text, opts) {
+        loaderSession++;
         build();
         opts = opts || {};
         curMin = opts.minSpin != null ? Math.max(0, +opts.minSpin || 0) : MIN_SPIN;
@@ -84,6 +85,7 @@
     }
 
     function hide() {
+        loaderSession++;
         window._ordlActive = false;
         if (!el) return;
         el.classList.remove('show', 'is-load', 'is-ok', 'is-err');
@@ -97,6 +99,7 @@
      */
     function finish(ok, text) {
         if (!el || !el.classList.contains('show')) return Promise.resolve();
+        var session = loaderSession;
         var rm = reduced();
         var minSpin = rm ? Math.min(250, curMin) : curMin;
         var hold = rm ? Math.min(450, curHold) : curHold;
@@ -104,6 +107,7 @@
 
         return new Promise(function (resolve) {
             setTimeout(function () {
+                if (session !== loaderSession) { resolve(); return; }
                 try {
                     setMark(!!ok);
                     el.classList.remove('is-load');
@@ -112,7 +116,7 @@
                     window._ordlCheckShown = Date.now();
                     if (typeof window._hap === 'function') window._hap(ok ? 'success' : 'warning');
                 } catch (e) {}
-                setTimeout(function () { hide(); resolve(); }, hold);
+                setTimeout(function () { if (session === loaderSession) hide(); resolve(); }, hold);
             }, wait);
         });
     }

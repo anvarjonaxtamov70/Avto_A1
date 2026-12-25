@@ -93,7 +93,7 @@
     //    (to'liq limit bilan) yuboradi. `keepalive` — Telegram oynasi darhol
     //    yopilsa ham so'rov yetib boradi. Yiqilsa bir marta qayta uradi;
     //    baribir yetmasa bot watchdog ~1.5 daqiqada yuboradi (yo'qolmaydi).
-    window._a1OrderDeliver = function (outboxKey) {
+    window._a1OrderDeliver = function (outboxKey, acceptedCred) {
         if (!outboxKey || typeof outboxKey !== 'string') return Promise.resolve(false);
         var post = function (cred) {
             var b = { outboxKey: outboxKey };
@@ -107,13 +107,13 @@
             }).then(function (r) { return { status: r.status }; }, function () { return { status: 0 }; });
         };
         var attempt = function (n, preferToken) {
-            return Promise.resolve(window._authCred ? window._authCred(preferToken ? { preferToken: true } : null) : null)
+            return Promise.resolve(!n && acceptedCred ? acceptedCred : window._authCred ? window._authCred(preferToken ? { preferToken: true } : null) : null)
                 .catch(function () { return null; })
                 .then(post)
                 .then(function (r) {
                     if (r.status >= 200 && r.status < 300) return true;
                     if (n >= 1 || (r.status >= 400 && r.status < 500 && r.status !== 401 && r.status !== 429)) return false;
-                    return new Promise(function (res) { setTimeout(res, 2500); })
+                    return new Promise(function (res) { setTimeout(res, r.status === 401 ? 0 : (r.status === 429 ? 2500 : 650)); })
                         .then(function () { return attempt(n + 1, r.status === 401); });
                 });
         };

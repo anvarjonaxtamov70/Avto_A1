@@ -14,7 +14,7 @@
         MAP = m;
     }
     function ensureMap() {
-        var c = window._usersSnapCache;
+        var c = window._usersSnapCache; if (c && c.uid !== String(currentUser)) c = null;
         if (c && c.snap) { fromSnap(c.snap); return Promise.resolve(); }
         if (loading) return loading;
         if (typeof window._getUsersSnap !== 'function' || !admin()) return Promise.resolve();
@@ -27,9 +27,10 @@
         if (!url) { if (img) img.remove(); return; }
         if (img && img.getAttribute('src') === url) return;
         if (!img) { img = document.createElement('img'); img.className = 'a6-img'; img.alt = ''; img.decoding = 'async'; img.loading = 'lazy'; el.insertBefore(img, el.firstChild); }
+        img.hidden = false;
         img.classList.remove('on');
         img.onload = function () { img.classList.add('on'); };
-        img.onerror = function () { img.remove(); };
+        img.onerror = function () { img.hidden = true; };
         img.src = url;
     }
     var ORD_RE = /openAdminOrderDetail\('([^']*)'/;
@@ -56,7 +57,7 @@
                     var t = muts[i].target;
                     if (t.classList && t.classList.contains('a6-img')) continue;
                     var add = muts[i].addedNodes, own = true;
-                    for (var j = 0; j < add.length; j++) if (!(add[j].classList && add[j].classList.contains('a6-img'))) own = false;
+                    for (var j = 0; j < add.length; j++) if (add[j].nodeType === 1 && !(add[j].classList && add[j].classList.contains('a6-img'))) own = false;
                     if (!own || !add.length) { schedule(); return; }
                 }
             }).observe(el, { childList: true, subtree: true });
@@ -94,9 +95,10 @@
             try { if (typeof window._hap === 'function') window._hap('success'); } catch (e) {}
         }
     }
+    var pendingHandler;
     function detachOrders() {
         var old = ref; ref = null;
-        if (old) { try { old.off('value'); } catch (e) { if (window._dwarn) window._dwarn('Orders detach', e); } }
+        if (old) { try { old.off('value', pendingHandler); } catch (e) { if (window._dwarn) window._dwarn('Orders detach', e); } }
     }
     function listen() {
         if (!admin()) { detachOrders(); return; }
@@ -105,7 +107,7 @@
         try {
             var query = d.ref('orders').orderByChild('status').equalTo('kutilmoqda');
             ref = query;
-            query.on('value', function (s) {
+            query.on('value', pendingHandler = function (s) {
                 if (ref !== query || !admin()) return;
                 var keys = {}; s.forEach(function (c) { keys[c.key] = 1; var v = c.val() || {}; if (v.uid != null && v.id != null) keys[v.uid + '_' + v.id] = 1; });
                 window._a6NewKeys = keys;
@@ -120,6 +122,7 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
     window.addEventListener('load', init);
     try { firebase.auth().onAuthStateChanged(function (u) {
+        if (window._aoStopInbox) window._aoStopInbox();
         detachOrders();
         MAP = {}; mapFrom = null; lastUid = ''; count = -1;
         window._a6NewKeys = {};

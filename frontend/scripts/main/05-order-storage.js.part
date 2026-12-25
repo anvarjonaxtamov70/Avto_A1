@@ -50,14 +50,18 @@
     window._usersSnapCache = null;
     window._USERS_CACHE_TTL = 20000; // 20s — navigatsiya "burst"ini dedupe qiladi
     window._getUsersSnap = function () {
-        var c = window._usersSnapCache;
-        if (c && (Date.now() - c.at) < window._USERS_CACHE_TTL) return Promise.resolve(c.snap);
-        return db.ref('users').once('value').then(function (snap) {
-            window._usersSnapCache = { at: Date.now(), snap: snap };
+        var c = window._usersSnapCache, uid = String(currentUser);
+        if (c && c.uid === uid && Date.now() - c.at < window._USERS_CACHE_TTL) return Promise.resolve(c.snap);
+        var job = window._usersRead;
+        if (job && job.uid === uid && Date.now() - job.at < window._USERS_CACHE_TTL) return job.promise;
+        job = window._usersRead = { uid: uid, at: Date.now() };
+        job.promise = db.ref('users').once('value').then(function (snap) {
+            if (window._usersRead === job && String(currentUser) === uid) window._usersSnapCache = { uid: uid, at: Date.now(), snap: snap };
             return snap;
-        });
+        }).finally(function () { if (window._usersRead === job) window._usersRead = null; });
+        return job.promise;
     };
-    window._invalidateUsersCache = function () { window._usersSnapCache = null; };
+    window._invalidateUsersCache = function () { window._usersRead = null; window._usersSnapCache = null; };
     function getStatusHTML(s) { if(s === 'qabul') return '<span class="status-badge st-qabul">' + icon('check') + ' Qabul qildik</span>'; if(s === 'yolda') return '<span class="status-badge st-yolda">' + icon('truck') + ' Yo\'lga chiqdi</span>'; if(s === 'yetkazildi') return '<span class="status-badge st-yetkazildi">' + icon('flag') + ' Yetkazib berildi</span>'; if(s === 'bekor_qilingan') return '<span class="status-badge" style="background:var(--accent-red); color:white;">' + icon('cancel') + ' Bekor qilingan</span>'; return '<span class="status-badge st-kutilmoqda">' + icon('clock') + ' Kutilmoqda</span>'; }
     function updateProfileUI() { let dN = myProfile.name || "Mijoz"; var _und = document.getElementById('user-name-display'); if (_und) _und.innerText = dN; document.getElementById('pf-name').innerText = dN; document.getElementById('pf-avatar').innerText = dN.charAt(0).toUpperCase(); document.getElementById('pf-id').innerText = "ID: " + (window.currentUser || "Noma'lum"); document.getElementById('user-edit-name').value = dN; document.getElementById('user-edit-phone').value = myProfile.phone || ""; if(document.getElementById('user-edit-address')) document.getElementById('user-edit-address').value = myProfile.address || ""; _updateVipStatus(); }
 

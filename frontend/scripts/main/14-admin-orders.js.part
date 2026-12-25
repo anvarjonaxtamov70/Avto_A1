@@ -27,6 +27,7 @@ window._aoUnread = function (o) {
     var n = 0;
     if (o && o.messages) {
         for (var i = o.messages.length - 1; i >= 0; i--) {
+                if (!o.messages[i]) continue;
             if (o.messages[i].sender === 'admin') break;
             if (o.messages[i].sender === 'mijoz') n++;
         }
@@ -55,15 +56,20 @@ window.renderAdminOrdersUI = (ordersArr) => {
         window.adminOrdersLimit = 20;
         window.lastOrdersRef = ordersArr;
     }
+    var more = box.querySelector('.ao-more');
+    var append = !isFresh && more && box._count && window.adminOrdersLimit > box._count;
     box.classList.toggle('ao-anim', isFresh);
     try { window._aoUpdateCounts && window._aoUpdateCounts(); } catch (e) {}
 
     if(ordersArr.length === 0) { 
+        box._html = null; box._count = 0;
         box.innerHTML = '<div class="ao-empty"><div class="ao-empty-ic">' + I.box + '</div><b>Buyurtmalar topilmadi</b>Bu bo\'limda hozircha buyurtma yo\'q.</div>'; 
         return; 
     }
     
-    let visibleOrders = ordersArr.slice(0, window.adminOrdersLimit);
+    var start = append ? box._count : 0;
+    let visibleOrders = ordersArr.slice(start, window.adminOrdersLimit);
+    box._count = start + visibleOrders.length;
 
     // 📅 Kun bo'yicha guruhlash: "Bugun", "Kecha", sana
     let _now = new Date();
@@ -71,7 +77,7 @@ window.renderAdminOrdersUI = (ordersArr) => {
     let _yest = new Date(_now.getTime() - 864e5).toLocaleDateString('uz-UZ');
     let dayCount = {};
     ordersArr.forEach(o => { let k = o.date || ''; dayCount[k] = (dayCount[k] || 0) + 1; });
-    let lastDay = null;
+    let lastDay = start ? (ordersArr[start - 1].date || '') : null;
 
     let html = visibleOrders.map((o, idx) => {
         let st = o.status || 'kutilmoqda';
@@ -81,7 +87,7 @@ window.renderAdminOrdersUI = (ordersArr) => {
         let sub = [`<b>#${escHtml(o.code || o.id)}</b>`];
         if (o.time) sub.push(escHtml(String(o.time).slice(0, 5)));
         if (n) sub.push(n + ' ta');
-
+    
         let head = '';
         let dk = o.date || '';
         if (dk !== lastDay) {
@@ -99,7 +105,7 @@ window.renderAdminOrdersUI = (ordersArr) => {
             </span>
             <span class="ao-o-end">
                 <span class="ao-pill">${window._AO_ST[st] || escHtml(st)}</span>
-                <span class="ao-o-sum">${(Number(o.total)||0).toLocaleString()}<small>so'm</small></span>
+                <span class="ao-o-sum">${(Number(o.payable != null ? o.payable : (Number(o.total)||0) - (Number(o.cashbackUsed)||0))||0).toLocaleString('fr-FR')}<small>so'm</small></span>
             </span>
             <span class="ao-chev">\u203A</span>
         </button>`;
@@ -109,7 +115,9 @@ window.renderAdminOrdersUI = (ordersArr) => {
         html += `<div class="ao-more"><span class="ao-spin"></span>Yana yuklanmoqda\u2026</div>`;
     }
     
-    box.innerHTML = html;
+    if (append) { more.remove(); box.insertAdjacentHTML('beforeend',html); }
+    else if (isFresh || box._html !== html || box._added) box.innerHTML = html;
+    box._added = !!append; box._html = html;
 };
 
 // =====================================
@@ -175,9 +183,9 @@ window._aoLines = function (o) {
     if (o && Array.isArray(o.itemDetails) && o.itemDetails.length) {
         o.itemDetails.forEach(function (it) {
             if (!it) return;
-            var p = pdb.find(function (x) { return x.id == it.id; });
+            var p = pdb.find(function (x) { return x && x.id == it.id; });
             var qty = Number(it.qty) || 0;
-            var unit = Number(it.unitPrice) || (p ? Number(p.price) || 0 : 0);
+            var unit = it.unitPrice != null ? Number(it.unitPrice) || 0 : (p ? Number(p.price) || 0 : 0);
             var line = (it.lineTotal != null) ? (Number(it.lineTotal) || 0) : unit * qty;
             out.push({ name: it.name || (p && p.name) || '', opt: (it.size && it.size !== 'Universal') ? it.size : (it.carModel || ''), qty: qty, unit: unit, line: line, img: p ? (p.img || p.image || '') : '' });
         });
@@ -185,7 +193,7 @@ window._aoLines = function (o) {
     }
     for (var pid in (o && o.items ? o.items : {})) {
         var parts = String(pid).split('||');
-        var p2 = pdb.find(function (x) { return x.id == parts[0]; });
+        var p2 = pdb.find(function (x) { return x && x.id == parts[0]; });
         if (!p2) continue;
         var co = parts[1] ? parts[1].replace(/_dot_/g, '.') : '';
         var q2 = Number(o.items[pid]) || 0;
@@ -199,7 +207,7 @@ window._aoRenderDetail = function (animate) {
     var o = window._aoFindOrder(k.uid, k.id); if (!o) return;
     var box = document.getElementById('ao-detail'); if (!box) return;
     var I = window._AOI, st = o.status || 'kutilmoqda', uid = o.uI, id = o.id;
-    var fmt = function (n) { return (Number(n) || 0).toLocaleString(); };
+    var fmt = function (n) { return (Number(n) || 0).toLocaleString('fr-FR').replace(/\s/g,' '); };
 
     // — Holat bosqichlari
     var FLOW = ['kutilmoqda', 'qabul', 'yolda', 'yetkazildi'];
@@ -216,8 +224,8 @@ window._aoRenderDetail = function (animate) {
     var hero = '<section class="ao-hero ao-st-' + escHtml(st) + '">' +
         '<div class="ao-hero-top"><span class="ao-hero-code">#' + escHtml(o.code || o.id) + '</span>' + getStatusHTML(st) + '</div>' +
         (when ? '<div class="ao-hero-when">' + when + '</div>' : '') +
-        '<div class="ao-hero-sum"><b>' + fmt(o.total) + '</b><small>so\'m</small></div>' +
-        steps + '</section>';
+        '<div class="a1-due">To‘lanadi</div><div class="ao-hero-sum"><b>' + fmt(o.payable != null ? o.payable : (Number(o.total)||0) - (Number(o.cashbackUsed)||0)) + '</b><small>so‘m</small></div>' +
+        '<div class="a1-route">' + steps + '</div></section>';
 
     // — Mijoz
     var rawName = o.customerName || o.uN || 'Ismsiz mijoz';
@@ -265,10 +273,11 @@ window._aoRenderDetail = function (animate) {
     var pm = String((o.payment && o.payment.method) || o.paymentMethod || '');
     var cb = Number(o.cashbackUsed) || 0;
     var payable = (o.payable != null) ? Number(o.payable) || 0 : (Number(o.total) || 0) - cb;
+    var badges = '<div class="a1-order-meta"><span>' + I.truck + escHtml(DLV[dm] || dm || 'Yetkazish') + '</span><span>' + I.card + escHtml(pm || 'Aniqlanmagan') + '</span></div>';
     var pay = '<div class="ao-dsec"><span>To\'lov</span></div><div class="ao-group">' +
         (pm ? '<div class="ao-kv"><span>Usul</span><b>' + escHtml(pm) + '</b></div>' : '') +
         (dm ? '<div class="ao-kv"><span>Yetkazish</span><b>' + escHtml(DLV[dm] || dm) + '</b></div>' : '') +
-        '<div class="ao-kv"><span>Mahsulotlar</span><b>' + fmt(o.total) + ' so\'m</b></div>' +
+        '<div class="ao-kv"><span>Mahsulotlar jami</span><b>' + fmt(o.total) + ' so\'m</b></div>' +
         (cb > 0 ? '<div class="ao-kv is-green"><span>Cashback</span><b>\u2212' + fmt(cb) + ' so\'m</b></div>' : '') +
         '<div class="ao-kv is-total"><span>To\'lanadi</span><b>' + fmt(payable) + ' so\'m</b></div>' +
         '</div>';
@@ -301,21 +310,9 @@ window._aoRenderDetail = function (animate) {
     var dock = '<div class="ao-dock-sp"></div><div class="ao-dock' + (hasBtns ? '' : ' is-empty') + '">' + chat +
         (hasBtns ? '<div class="ao-actions"><div class="ao-actions-sub ao-row-acts">' + cancel + primary + '</div></div>' : '') + '</div>';
 
-    box.innerHTML = '<div class="' + (animate ? 'ao-push' : '') + '">' + hero + cust + items + pick + pay + notes + '</div>' + dock;
-    window._aoBindFabScroll();
+    box.innerHTML = '<div class="' + (animate ? 'ao-push' : '') + '">' + hero + badges + cust + notes + items + pick + pay + '</div>' + dock;
+
 };
 
-window._aoBindFabScroll = function () {
-    var m = document.getElementById('adminOrderSheetModal');
-    if (!m || m.__aoFab) return;
-    m.__aoFab = true;
-    var t = null;
-    m.addEventListener('scroll', function () {
-        var f = m.querySelector('.ao-chatfab');
-        if (!f) return;
-        if (!f.classList.contains('is-mini')) f.classList.add('is-mini');
-        clearTimeout(t);
-        t = setTimeout(function () { f.classList.remove('is-mini'); }, 650);
-    }, { passive: true });
-};
+
     

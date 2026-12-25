@@ -230,6 +230,30 @@ function makeCtx(opts) {
   ok(t.calls.toasts.some((m) => /QAYTARILMADI[\s\S]*Eski filtr/.test(m)), 'qaytarilmagan tovar adminga ko\'rsatildi');
 
   // ===== 5) Mijozning bekor qilishi =====
+  console.log('▶ Parallel taps, late checkout, identity and disconnected storage');
+  t = makeCtx({ responses: [{status:201,data:{ok:true,committed:true,order,notify:'server'}}] });
+  const pair = await Promise.all([t.ctx.confirmOrder('Naqd'), t.ctx.confirmOrder('Naqd')]);
+  ok(pair[0].ok && pair[1].reason === 'busy' && t.calls.fetch.length === 1, 'double tap makes one commit');
+  t = makeCtx();
+  t.ctx._a1CommitTimeout = 35;
+  let releaseCommit;
+  t.ctx._workerPost = () => new Promise(resolve => { releaseCommit = resolve; });
+  const lost = await t.ctx.confirmOrder('Naqd');
+  ok(!lost.ok && t.ctx.cart['1||'] === 2 && !t.ctx._a1Committing, 'no reply keeps cart and releases spinner');
+  releaseCommit({resp:{ok:true}, data:{ok:true,committed:true,order,deliver:'777_o1'}});
+  await new Promise(resolve=>setTimeout(resolve,10));
+  ok(t.calls.fetch.length === 1 && t.calls.fetch[0].url.endsWith('/order-deliver'), 'late commit sends notification without a second commit');
+  t = makeCtx();
+  t.ctx.localStorage.getItem = () => { throw new Error('storage disabled'); };
+  vm.runInContext(slice('function _randAttemptId()', 'window.confirmOrder = async (paymentMethod)', 'attempt memory'), t.ctx);
+  const firstAttempt = t.ctx._orderAttemptId('same');
+  ok(firstAttempt === t.ctx._orderAttemptId('same'), 'same cart keeps attempt without storage');
+  t.ctx._orderAttemptClear();
+  ok(firstAttempt !== t.ctx._orderAttemptId('same'), 'next purchase gets its own attempt');
+  t = makeCtx({myOrders:[{id:'abc',status:'kutilmoqda'}]});
+  await Promise.all([t.ctx.cancelMyOrder('abc'),t.ctx.cancelMyOrder('abc')]);
+  ok(t.calls.fetch.length === 1 && t.calls.confirms.length === 1, 'double cancel requests once');
+
   console.log('▶ 5) cancelMyOrder');
   const mine = { id: 'o5', code: 'A1-5', status: 'kutilmoqda' };
   t = makeCtx({ myOrders: [mine] });
