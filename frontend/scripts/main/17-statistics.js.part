@@ -22,6 +22,7 @@ window.animateValue = (id, end) => {
     window.requestAnimationFrame(step);
 };
 window.openAdminStats = () => {
+    if (activeModal === 'adminStatsModal') return;
     document.getElementById('adminModal').style.display = 'none';
     let sM = document.getElementById('adminStatsModal');
     sM.style.display = 'flex';
@@ -29,11 +30,15 @@ window.openAdminStats = () => {
     window.history.pushState({ modal: 'adminStatsModal' }, "");
 
     let c = document.getElementById('admin-stats-content');
+    const revision = c.__statsRevision = (c.__statsRevision || 0) + 1;
     c.innerHTML = '<p style="text-align:center; margin-top:30px;"><span class="hourglass" style="transform:scale(0.5); display:inline-block;"></span><br><span style="color:var(--luxury-gold); font-size:12px; margin-top:10px; display:block;">Hisob-kitob qilinmoqda...</span></p>';
 
     window._getUsersSnap().then((s) => {
+        if (c.__statsRevision !== revision || activeModal !== 'adminStatsModal') return;
         window._statsUsers = s.exists() ? s.val() : {};
         window._renderStats();
+    }).catch(() => {
+        if (c.__statsRevision === revision && activeModal === 'adminStatsModal') c.textContent = 'Statistika yuklanmadi. Qayta ochib ko‘ring.';
     });
 };
 

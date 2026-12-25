@@ -186,20 +186,21 @@
         $('drafts-modal-title').textContent = 'Qoralamalar';
         var cb = $('drafts-close-btn'); if (cb) { cb.innerHTML = I.x; cb.setAttribute('aria-label', 'Yopish'); }
         var drafts = (window.productsDB || (typeof productsDB !== 'undefined' ? productsDB : [])).filter(function (p) { return p && p.is_draft; });
-        var folders = {}, order = [];
+        var folders = Object.create(null), order = [];
         drafts.forEach(function (p) { var b = p.batch_id || 'Boshqalar'; if (!folders[b]) { folders[b] = 0; order.push(b); } folders[b]++; });
         var clr = document.querySelector('#adminDraftsModal > .dr-clear'); if (clr) clr.classList.toggle('is-off', !drafts.length);
         var lead = document.querySelector('#draft-folders-view > p');
         if (lead) lead.textContent = drafts.length ? 'Ro\u2018yxat qilib qo\u2018shilgan tovarlar papkalarda saqlanadi. Papkani ochib, rasm va narxni to\u2018ldiring.' : '';
-        var html = order.map(function (b, i) {
+        var renderFolder = function (b, i) {
             var jb = esc(b).replace(/'/g, "\\'");
             return '<button type="button" class="dr-f" style="--i:' + i + '" onclick="openDraftFolder(\'' + jb + '\')">' +
                 '<span class="dr-f-acts"><span role="button" aria-label="Nomini o\u2018zgartirish" onclick="renameFolder(event,\'' + jb + '\')">' + I.edit + '</span>' +
                 '<span role="button" class="is-del" aria-label="Papkani o\u2018chirish" onclick="deleteFolder(event,\'' + jb + '\')">' + I.trash + '</span></span>' +
                 '<span class="dr-f-ic">' + I.folder + '</span><b>' + esc(prettyB(b)) + '</b><small>' + folders[b] + ' ta tovar</small></button>';
-        }).join('');
+        };
+        var html = '';
         if (!order.length) html = '<div class="a1-empty"><span class="a1-empty-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><b>Qoralamalar yo\u2018q</b><p>Ro\u2018yxat yoki AI orqali qo\u2018shilgan, hali tugallanmagan tovarlar shu yerda papkalarda saqlanadi.</p></div>';
-        $('draft-folders-list').innerHTML = html;
+        window._a1AdminRows($('draft-folders-list'), order, renderFolder, html);
     };
     (function () {
         var orig = window.openDraftFolder;

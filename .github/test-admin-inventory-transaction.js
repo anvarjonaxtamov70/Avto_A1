@@ -39,3 +39,34 @@ function input(id,value,expected,size){const el={value:String(value),dataset:{ex
  assert.ok(active.includes('escHtml(p.code)')&&active.includes('escHtml(s.size)')&&active.includes('data-expected-stock')&&active.includes('catalogRenderId(p.id)'));
  console.log('Inventory CAS, sparse keys, exact sizes, concurrent movement, duplicate IDs and coalesced reads OK');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
+ // Admin back/reopen must never let an old close timer hide the current route.
+ {
+   let seq=0;
+   const frames=new Map(),timers=new Map(),w={};
+   w.requestAnimationFrame=fn=>{frames.set(++seq,fn);return seq};
+   w.cancelAnimationFrame=id=>frames.delete(id);
+   const ctx={window:w,document:{createElement:()=>({content:{},set innerHTML(v){this.content.html=v}})},
+     setTimeout:fn=>{timers.set(++seq,fn);return seq},clearTimeout:id=>timers.delete(id),
+     Motion:{reduced:()=>false,lite:()=>false}};
+   vm.createContext(ctx);
+   vm.runInContext(cut('function cancelClose(el) {','if (typeof window.openModal === \'function\' && !window._origOpenModal_mo)'),ctx);
+   vm.runInContext(cut('window._a1AdminRows = function','window.renderAdminInventory = () => {'),ctx);
+   const box={isConnected:true,replaceChildren(f){this.lastElementChild=f;this.rows=f.html},
+     appendChild(f){this.lastElementChild=f;this.rows+=f.html}};
+   const paint=(n,prefix)=>w._a1AdminRows(box,Array.from({length:n},(_,i)=>i),i=>'['+i+']',prefix);
+   const modal={style:{},classList:{remove(){},add(){}},querySelectorAll:()=>[box]};
+   for (const id of ['adminModal','adminCustomersModal','adminInventoryModal','adminDraftsModal','bulkDiscountModal','adminStatsModal','adminOrdersModal','adminStoriesModal','bannerAdminModal']) {
+     modal.id=id;modal.style.display='flex';paint(1000,'old');
+     assert.ok(frames.size===1 && !box.rows.includes('[999]'));
+     w._modalHide(modal);
+     assert.equal(modal.style.display,'none');assert.equal(timers.size,0);assert.equal(frames.size,0);
+   }
+   paint(1000,'old');const stale=[...frames.values()][0];paint(1,'filtered');stale();
+   assert.equal(box.rows,'filtered[0]');
+   paint(1000,'new');
+   for(let n=0;n<100&&frames.size;n++)for(const [id,fn] of [...frames]){frames.delete(id);fn()}
+   assert.equal(box.rows,'new'+Array.from({length:1000},(_,i)=>'['+i+']').join(''));
+   modal.id='cartModal';w._modalHide(modal);assert.equal(timers.size,1);
+   console.log('Admin rapid reopen, interrupted filtering and batched rows passed');
+ }

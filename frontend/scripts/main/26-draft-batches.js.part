@@ -12,11 +12,15 @@ window._draftResetFilter = function () {
 };
 
 window.openAdminDrafts = () => {
-    document.getElementById('adminModal').style.display = 'none';
+    if (activeModal === 'adminDraftsModal') return;
+    const fromBulk = activeModal === 'aiBulkModal';
+    const parent = document.getElementById(fromBulk ? 'aiBulkModal' : 'adminModal');
+    if (parent) parent.style.display = 'none';
     let m = document.getElementById('adminDraftsModal');
     m.style.display = 'flex';
     activeModal = 'adminDraftsModal';
-    window.history.pushState({ modal: 'adminDraftsModal' }, "");
+    if (fromBulk) window.history.replaceState({ modal: 'adminDraftsModal' }, '');
+    else window.history.pushState({ modal: 'adminDraftsModal' }, '');
     showDraftFolders();
 };
 
@@ -119,6 +123,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
     if (filterBrand) window.currentDraftFilter = filterBrand;
     let q = document.getElementById('draft-search-input').value.toLowerCase().trim();
     let c = document.getElementById('admin-drafts-list');
+    if (c.__a1Rows) c.__a1Rows();
     
     let drafts = productsDB.filter(p => p && catalogRenderId(p.id) !== null && p.is_draft === true && (p.batch_id || "Boshqalar") === window.currentDraftFolder);
     let totalInFolder = drafts.length;   // marka filtridan OLDINGI son
@@ -160,7 +165,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
         return;
     }
 
-    c.innerHTML = drafts.map(p => {
+    window._a1AdminRows(c, drafts, p => {
         const safeId = catalogRenderId(p.id);
         let firstCat = (p.categories && p.categories[0]) ? p.categories[0].split('-').slice(0,2).join(' ').toUpperCase().replace(/CHEVY/g, 'CHEVROLET') : '';
         let conflictBadge = p.has_conflict ? `<div style="color:#ff453a; font-size:10px; font-weight:bold; margin-bottom:4px;">⚠️ DUBLIKAT (Eskisi yashirildi)</div>` : '';
@@ -178,7 +183,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
             </div>
         </div>
         `;
-    }).join('');
+    }, '');
 };
 
 window.editDraft = (id) => {

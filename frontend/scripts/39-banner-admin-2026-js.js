@@ -80,9 +80,10 @@
        ota oyna yashiriladi, yangisi flex bo'ladi, history'ga pushState.
        Qaytish `popstate` handlerida ro'yxatga qo'shilgan. */
     function openSheet(id, fromId) {
-        if (fromId && $(fromId)) $(fromId).style.display = 'none';
+        if (typeof activeModal !== 'undefined' && activeModal === id) return false;
         var m = $(id);
         if (!m) return false;
+        if (fromId && $(fromId)) $(fromId).style.display = 'none';
         m.style.display = 'flex';
         m.scrollTop = 0;
         var inner = m.querySelector('#banner-admin-body, #banner-composer-body');
