@@ -930,18 +930,72 @@ async function changeOrderStatus(uid, orderId, newStatus) {
     function goBack() { window.history.back(); }
     function updateBtns() { let iD = historyStack.length > 1; let bB = document.getElementById('back-btn'); if(bB) bB.style.display = iD ? 'flex' : 'none'; if (iD || activeModal || searchActive) tg.BackButton.show(); else tg.BackButton.hide(); }
     updateBtns();
-    let aS = document.getElementById('main-slider'); if (aS) { setInterval(() => { if (document.hidden || activeModal || searchActive) return; if (aS.scrollWidth - aS.clientWidth <= aS.scrollLeft + 5) aS.scrollTo({ left: 0, behavior: 'smooth' }); else aS.scrollBy({ left: aS.clientWidth, behavior: 'smooth' }); }, 3500); } 
-
-    // 🤝 'HAMKORLIK' badge — faqat FARA_CLUB_SAM banneri (2-slayd, index 1) faol
-    // bo'lganda ko'rinadi. Slider scroll qilinganda (qo'lda yoki avtomat) chaqiriladi.
+    (function installHomeAutoplay(sl) {
+        if (!sl || sl.__rotation) return;
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+        let timer, held = false, visible = true, current = 0, width = sl.clientWidth;
+        function defer() {
+            clearTimeout(timer);
+            if (!held && visible && !document.hidden && !(reduced && reduced.matches)) timer = setTimeout(advance, 3500);
+        }
+        function advance() {
+            if (document.hidden || held || !visible || (reduced && reduced.matches)) return;
+            const w = sl.clientWidth, items = sl.children;
+            if (!window.__a1Booted || activeModal || searchActive || !w || items.length < 2 || sl.hasAttribute('data-pending')) return defer();
+            const i = Math.max(0, Math.min(items.length - 1, Math.round(sl.scrollLeft / w)));
+            const next = (i + 1) % items.length, photo = items[next];
+            if (photo.complete && photo.naturalWidth) {
+                // Don't sweep backwards through all intermediate photos on wrap.
+                sl.scrollTo({ left: next * w, behavior: next ? 'smooth' : 'auto' });
+            } else {
+                photo.loading = 'eager';
+                if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
+            }
+            defer();
+        }
+        function hold() { held = true; clearTimeout(timer); }
+        function release() { if (held) { held = false; defer(); } }
+        sl.__rotation = { defer, position: () => current, set: i => { current = i; defer(); } };
+        sl.addEventListener('pointerdown', hold, { passive: true });
+        window.addEventListener('pointerup', release, { passive: true });
+        window.addEventListener('pointercancel', release, { passive: true });
+        sl.addEventListener('touchstart', hold, { passive: true });
+        sl.addEventListener('touchend', release, { passive: true });
+        sl.addEventListener('touchcancel', release, { passive: true });
+        sl.addEventListener('scroll', () => {
+            if (width && width === sl.clientWidth) current = Math.max(0, Math.min(sl.children.length - 1, Math.round(sl.scrollLeft / width)));
+            defer();
+        }, { passive: true });
+        function align() {
+            const w = sl.clientWidth;
+            if (!w || width === w) return;
+            width = w;
+            sl.scrollLeft = current * w;
+            defer();
+        }
+        if (window.ResizeObserver) new ResizeObserver(align).observe(sl);
+        else window.addEventListener('resize', align);
+        if (window.IntersectionObserver) new IntersectionObserver(entries => {
+            visible = entries[entries.length - 1].isIntersecting;
+            if (!visible) held = false;
+            defer();
+        }, {threshold: 0.1}).observe(sl);
+        document.addEventListener('visibilitychange', () => { held = false; defer(); });
+        window.addEventListener('pagehide', () => clearTimeout(timer));
+        window.addEventListener('pageshow', () => { held = false; align(); defer(); });
+        window.addEventListener('a1-ready', defer);
+        if (reduced && reduced.addEventListener) reduced.addEventListener('change', defer);
+        defer();
+    })(document.getElementById('main-slider'));
+    // Keep the initial partner label consistent with the managed slides.
     window.updatePartnerBadge = function() {
         var sl = document.getElementById('main-slider');
         var badge = document.getElementById('slider-partner-badge');
         if (!sl || !badge) return;
         var w = sl.clientWidth || 1;
         var idx = Math.round(sl.scrollLeft / w);
-        // FARA_CLUB_SAM = 4-slayd (index 3). Faqat shu slaydда 'HAMKORLIK' badge ko'rinadi.
-        badge.style.opacity = (idx === 3) ? '1' : '0';
+        var photo = sl.children[idx];
+        badge.style.opacity = photo && photo.getAttribute('data-partner') === '1' ? '1' : '0';
     };
     // Boshlang'ich holat (1-banner faol -> badge yashirin)
     setTimeout(() => { if (window.updatePartnerBadge) window.updatePartnerBadge(); }, 300);

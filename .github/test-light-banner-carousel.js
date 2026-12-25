@@ -33,4 +33,57 @@ assert.ok(js.includes('window.showCatalog')&&js.includes('window._homeToggle')&&
 assert.ok(js.includes("chip.classList.contains('on')"),'Promo action cannot accidentally deactivate active filter');
 const executable=js.replace(/\/\*[\s\S]*?\*\//g,'').replace(/\/\/[^\n]*/g,'');
 assert.ok(!/\bfirebase\b|\brtdb\b|\.ref\s*\(|\.set\s*\(|\.update\s*\(/i.test(executable),'Carousel code must not write to backend');
-console.log('✅ Three approved Light banners, working CTA hooks and untouched Dark admin slider: PASS');
+console.log('✅ Archived demo isolated from retail slider: PASS');
+
+// Exercise the production slider with deterministic images and gestures.
+{
+ const vm=require('node:vm');
+ const section=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&j>i,a);return html.slice(i,j)};
+ const events=()=>{const map={};return {
+   addEventListener(k,fn){(map[k]??=new Set()).add(fn)},
+   removeEventListener(k,fn){map[k]?.delete(fn)},
+   emit(k){map[k]?.forEach(f=>f())},count(k){return map[k]?.size||0}
+ }};
+ const el=()=>({...events(),attrs:{},style:{},children:[],classList:{toggle(){}},
+   setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},
+   hasAttribute(k){return k in this.attrs},getAttribute(k){return this.attrs[k]??null},
+   appendChild(node){this.children.push(node)},replaceChildren(...nodes){this.children=nodes},
+   querySelectorAll(){return this.children},scrollTo({left}){this.scrollLeft=left;this.emit('scroll')}
+ });
+ const win=events(),sl=el(),box=el(),bar=el(),photos=[],timers=new Map();
+ let seq=0;
+ function fire(ms){for(const [id,t] of [...timers])if(t.ms===ms&&timers.delete(id))t.cb()}
+ const doc={...events(),readyState:'complete',hidden:false,createElement(tag){const im=el();if(tag==='img')photos.push(im);return im},
+ getElementById:id=>({'main-slider':sl,'main-slider-dots':bar})[id]};
+ const ctx={window:win,document:doc,$:doc.getElementById,displayUrl:u=>'cdn/'+u,
+ setTimeout(cb,ms){timers.set(++seq,{cb,ms});return seq},clearTimeout:id=>timers.delete(id),
+ activeModal:null,searchActive:false,DEFAULTS:[],S:{loaded:true,rows:[]},_sliderSig:null};
+ const rows=(...ids)=>ids.map(img=>({img,alt:img}));
+ const ready=im=>{im.complete=true;im.naturalWidth=1200;im.onload?.()};
+ sl.parentNode=box;sl.clientWidth=360;sl.scrollLeft=0;box.style.display='none';
+ const home=el();home.setAttribute('src','A');ready(home);sl.children=[home];
+ win.__a1Booted=true;
+ vm.createContext(ctx);
+ vm.runInContext(section('(function installHomeAutoplay','// Keep the initial partner'),ctx);
+ vm.runInContext(read('frontend/scripts/18-inline.js'),ctx);
+ vm.runInContext(section('function sigOf(list)','window.updatePartnerBadge = function ()'),ctx);
+ ctx.S.rows=rows('A','B');ctx.renderSlider();
+ assert.equal(sl.children[0],home);assert.equal(box.style.display,'none');
+ ready(sl.children[1]);box.style.display='block';
+ for(let i=0;i<5;i++)win.refreshHomeSliderDots();
+ assert.equal(sl.count('scroll'),2);assert.equal(win.count('resize'),2);
+ sl.emit('pointerdown');fire(3500);assert.equal(sl.scrollLeft,0);
+ win.emit('pointerup');fire(3500);assert.equal(sl.scrollLeft,360);
+ sl.clientWidth=400;win.emit('resize');assert.equal(sl.scrollLeft,400);
+ const second=sl.children[1];
+ ctx.S.rows=rows('B','C');ctx.renderSlider();assert.equal(sl.children[0],second);assert.equal(sl.scrollLeft,0);
+ ctx.S.rows=rows('old');ctx.renderSlider();const late=photos.at(-1),callback=late.onload;
+ ctx.S.rows=rows('new');ctx.renderSlider();const fresh=photos.at(-1);
+ assert.equal(sl.children[0],second,'preserve painted slide until replacement loads');
+ ready(fresh);ready(late);callback();assert.equal(sl.children[0],fresh);
+ ctx.S.rows=rows('disabled');ctx.S.rows[0].active=false;ctx.renderSlider();
+ assert.equal(sl.children.length,0);assert.ok(box.hasAttribute('data-empty'));
+ assert.match(html,/#a1-legacy-home-slider\s*\{[^}]*aspect-ratio:\s*1\.618/);
+ assert.match(html,/#main-slider > img\s*\{[^}]*height:\s*100% !important/);
+ console.log('Dark slider geometry, gestures, listener cleanup, ordering and stale images: PASS');
+}

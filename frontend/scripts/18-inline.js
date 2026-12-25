@@ -4,6 +4,7 @@
     function init(){
       var slider = document.getElementById('main-slider');
       if(!slider) return;
+      if (slider.__disposeDots) slider.__disposeDots();
       var imgs = slider.querySelectorAll('img');
       if(!imgs.length) return;
 
@@ -24,7 +25,9 @@
         (function(idx){
           d.addEventListener('click', function(){
             var w = slider.clientWidth || 1;
-            slider.scrollTo({ left: idx * w, behavior: 'smooth' });
+          if (slider.__rotation) slider.__rotation.defer();
+          var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          slider.scrollTo({ left: idx * w, behavior: reduce ? 'auto' : 'smooth' });
           });
         })(i);
         bar.appendChild(d);
@@ -41,6 +44,11 @@
       // ADDITIV: mavjud inline onscroll="updatePartnerBadge()" saqlanadi
       slider.addEventListener('scroll', update, { passive: true });
       window.addEventListener('resize', update);
+      slider.__disposeDots = function () {
+        slider.removeEventListener('scroll', update);
+        window.removeEventListener('resize', update);
+        slider.__disposeDots = null;
+      };
       update();
     }
 
@@ -51,5 +59,4 @@
       init();
     }
     // Rasm/maket joylashgach qayta sinxron (nuqtalar aniq chiqsin)
-    window.addEventListener('load', init);
   })();
