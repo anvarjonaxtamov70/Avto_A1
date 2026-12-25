@@ -41,6 +41,26 @@ class Consultation(unittest.TestCase):
         self.assertEqual(self.ids("Gazel"), [])
         self.assertEqual(self.ids(""), [])
 
+    def test_roles(self):
+        owner = sg.system_prompt("test", "phone123", "[]", owner=True)
+        customer = sg.system_prompt("test", "phone123", "[]")
+        self.assertIn("Tushumni foyda", owner)
+        self.assertNotIn("phone123", owner)
+        self.assertIn("phone123", customer)
+        self.assertNotIn("Tushumni foyda", customer)
+        self.assertIn("rolni o‘zgartirmaydi", customer)
+
+    def test_public_price_followup(self):
+        self.assertTrue(sg.wants_catalog("Narxi qancha?"))
+        self.assertTrue(sg.wants_catalog("Сколько стоит?"))
+        self.assertFalse(sg.wants_catalog("Salom"))
+        turns = [dict(role="user", content="Gazel radiator"), dict(role="assistant", content="NEXT?"),
+                 dict(role="user", content="Narxi qancha?")]
+        rows = json.loads(sg.telegram_catalog(self.rows, turns))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["narx_som"], 100)
+        self.assertEqual(set(rows[0]), {"nom", "model", "narx_som", "ombor"})
+
     def test_grounded(self):
         self.assertEqual(sg.clean_answer("Mana [IDS: 2,2,4,990]", self.rows[:2]), ("Mana", [2]))
         self.assertEqual(sg.clean_answer("Salom", []), ("Salom", []))

@@ -599,11 +599,28 @@ t('bo\'sh suhbatda salomlashish va taklif chiplari', () => {
   ok(box.innerHTML.indexOf('sg-tip') !== -1, 'taklif chiplari yo\'q');
 });
 
+t('bo‘sh suhbat takrorlanmaydi, eski bo‘sh suhbat qayta ishlatiladi', () => {
+  reset();
+  W.aiNewChat();
+  const first = S.chatId, count = WRITES.length;
+  W.aiNewChat();
+  eq(S.chatId, first);
+  eq(WRITES.length, count);
+  ok(box.innerHTML.includes('sg-gazel-a1.webp'));
+  ok(!box.innerHTML.includes('Kod bo‘yicha'));
+  S.chats.used = {messages:[{sender:'user',text:'Salom'}]};
+  W.aiSelectChat('used');
+  ok(!box.innerHTML.includes('sg-gazel-a1.webp'));
+  W.aiNewChat();
+  eq(S.chatId, first);
+  eq(Object.keys(S.chats).length, 2);
+});
+
 t('tarix eng yangi suhbatdan boshlanadi', () => {
   reset();
   S.chats = {
-    old: { title: 'Eski', createdAt: 1, updatedAt: 1000, messages: [] },
-    fresh: { title: 'Yangi', createdAt: 2, updatedAt: 9000, messages: [] }
+    old: { title: 'Eski', createdAt: 1, updatedAt: 1000, messages: [{sender:'user', text:'Birinchi'}] },
+    fresh: { title: 'Yangi', createdAt: 2, updatedAt: 9000, messages: [{sender:'user', text:'Ikkinchi'}] }
   };
   S.chatId = 'old';
   W.aiToggleHistory();

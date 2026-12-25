@@ -117,7 +117,7 @@ async def process_mini_app_ai():
                         relevant = _shogird.shortlist(products, messages)
                         prompt = _shogird.system_prompt(
                             _owner_identity_block(uid, chat_name), SHOP_PHONE,
-                            _shogird.product_context(relevant))
+                            _shogird.product_context(relevant), owner=_is_owner(uid))
                         groq_msgs = [{"role": "system", "content": prompt}]
                         # 🖼 RASM QO'SHILGANMI — oxirgi mijoz xabarini tekshiramiz.
                         #    Ilgari Mini App'dan rasm YUBORISH imkoni yo'q edi.
@@ -165,6 +165,8 @@ async def process_mini_app_ai():
                                          "Извините, сейчас не могу ответить — попробуйте чуть позже.")
 
                         bot_reply, found_ids = _shogird.clean_answer(bot_reply, relevant)
+                        if _is_owner(uid):
+                            bot_reply = _enforce_owner_address(bot_reply)
 
                         messages.append({
                             "sender": "bot",
