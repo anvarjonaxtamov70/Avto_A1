@@ -165,3 +165,5 @@ console.log('Visible stalled fifth card, bounded hedged recovery and cleanup: OK
  card.isConnected=false;nodes=[];ctx.window._a1WatchEffects();assert.equal(watched.size,0);
 }
 console.log('Scroll coalescing, offscreen motion and pagehide: OK');
+assert.match(html,/@keyframes cardFadeIn\s*\{/,'comparison bar keeps its entry animation');
+assert.doesNotMatch(html,/\.items-grid\s*>\s*\.luxury-card\s*\{\s*animation:\s*cardFadeIn/);
