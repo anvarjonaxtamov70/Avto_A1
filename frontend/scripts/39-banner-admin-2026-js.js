@@ -200,17 +200,19 @@
      * ro'yxat (baza bo'sh yoki o'qilmasa shu ko'rinadi) va bazaga birinchi
      * ko'chirish manbasi.
      */
+    var originals = new Map();
     function captureDefaults() {
         if (DEFAULTS.length) return;
         var sl = $('main-slider');
         if (!sl) return;
-        var imgs = sl.querySelectorAll('img');
+        var imgs = sl.children;
         for (var i = 0; i < imgs.length; i++) {
-            var src = imgs[i].getAttribute('src') || '';
+            var src = imgs[i].getAttribute('data-full') || imgs[i].getAttribute('src') || '';
             if (!src) continue;
+            if (imgs[i].classList.contains('bm-slide')) { var template = imgs[i].cloneNode(true); template.classList.remove('bm-running'); originals.set(src, template); }
             DEFAULTS.push({
                 img: src,
-                alt: imgs[i].getAttribute('alt') || '',
+                alt: imgs[i].getAttribute('aria-label') || imgs[i].getAttribute('alt') || '',
                 partner: imgs[i].getAttribute('data-partner') === '1',
                 active: true
             });
@@ -257,7 +259,7 @@
             var match = list.findIndex(function (b) { return b.img === source(old[index]); });
             return match < 0 ? 0 : match;
         }
-        function loaded(im) { return im && im.complete && im.naturalWidth > 0; }
+        function loaded(im) { return im && (im.classList.contains('bm-slide') || (im.complete && im.naturalWidth > 0)); }
         function make(b, urgent) {
             var im = document.createElement('img');
             im.decoding = 'async';
@@ -275,6 +277,7 @@
                 var im = i === index ? ready : old.find(function (el) {
                     return !used.has(el) && source(el) === b.img && loaded(el);
                 });
+                if (!im && originals.has(b.img)) im = originals.get(b.img).cloneNode(true);
                 if (!im) { im = make(b, i === active); im.src = displayUrl(b.img); }
                 im.alt = b.alt || '';
                 im.setAttribute('data-partner', b.partner ? '1' : '0');
@@ -294,7 +297,7 @@
             if (window.updatePartnerBadge) window.updatePartnerBadge();
         }
         var index = selected(), item = list[index];
-        if (old.some(function (im) { return loaded(im) && source(im) === item.img; })) {
+        if (originals.has(item.img) || old.some(function (im) { return loaded(im) && source(im) === item.img; })) {
             commit(null, -1); return;
         }
         // Keep the painted frame until a replacement is decoded. Ignore stale snapshots.
@@ -347,7 +350,7 @@
     window.updatePartnerBadge = function () {
         var sl = $('main-slider'), badge = $('slider-partner-badge');
         if (!sl || !badge) return;
-        var imgs = sl.querySelectorAll('img');
+        var imgs = sl.children;
         var w = sl.clientWidth || 1;
         var idx = Math.round(sl.scrollLeft / w);
         var cur = imgs[idx];
@@ -367,7 +370,7 @@
                     if (!it.img) return;
                     rows.push({
                         key: k,
-                        img: String(it.img),
+                    img: it.img === "https://i.postimg.cc/NM8SWXFy/Gemini-Generated-Image-wz3selwz3selwz3s-(1).png" ? "banners/banner4.svg" : String(it.img),
                         alt: String(it.alt || ''),
                         order: num(it.order, 0),
                         partner: it.partner === true,
