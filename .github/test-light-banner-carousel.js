@@ -44,7 +44,7 @@ console.log('✅ Archived demo isolated from retail slider: PASS');
    removeEventListener(k,fn){map[k]?.delete(fn)},
    emit(k){map[k]?.forEach(f=>f())},count(k){return map[k]?.size||0}
  }};
- const el=()=>({...events(),attrs:{},style:{},children:[],classList:{toggle(){}},
+ const el=()=>({...events(),attrs:{},style:{},children:[],classList:{toggle(){},contains(){return false}},querySelector(){return null},
    setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},
    hasAttribute(k){return k in this.attrs},getAttribute(k){return this.attrs[k]??null},
    appendChild(node){this.children.push(node)},replaceChildren(...nodes){this.children=nodes},
@@ -72,8 +72,8 @@ console.log('✅ Archived demo isolated from retail slider: PASS');
  ready(sl.children[1]);box.style.display='block';
  for(let i=0;i<5;i++)win.refreshHomeSliderDots();
  assert.equal(sl.count('scroll'),2);assert.equal(win.count('resize'),2);
- sl.emit('pointerdown');fire(3500);assert.equal(sl.scrollLeft,0);
- win.emit('pointerup');fire(3500);assert.equal(sl.scrollLeft,360);
+ sl.emit('pointerdown');fire(7000);assert.equal(sl.scrollLeft,0);
+ win.emit('pointerup');fire(3500);assert.equal(sl.scrollLeft,0);fire(7000);assert.equal(sl.scrollLeft,360);
  sl.clientWidth=400;win.emit('resize');assert.equal(sl.scrollLeft,400);
  const second=sl.children[1];
  ctx.S.rows=rows('B','C');ctx.renderSlider();assert.equal(sl.children[0],second);assert.equal(sl.scrollLeft,0);
@@ -87,3 +87,9 @@ console.log('✅ Archived demo isolated from retail slider: PASS');
  assert.match(html,/#main-slider > img\s*\{[^}]*height:\s*100% !important/);
  console.log('Dark slider geometry, gestures, listener cleanup, ordering and stale images: PASS');
 }
+const retail=html.slice(html.indexOf('id="main-slider"'),html.indexOf('class="search-input-container"',html.indexOf('id="main-slider"')));
+assert.equal(n(retail,'class="bm-slide '),4);
+assert.equal(n(retail,'data-bm="catalog"'),2);
+assert.equal(n(retail,'data-bm="contact"'),2);
+assert.doesNotMatch(retail,/14\s*kun/i);
+for(let i=1;i<=4;i++) assert.doesNotMatch(read('banners/banner'+i+'.svg'),/14\s*kun/i);
