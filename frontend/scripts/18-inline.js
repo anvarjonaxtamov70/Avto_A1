@@ -5,7 +5,7 @@
       var slider = document.getElementById('main-slider');
       if(!slider) return;
       if (slider.__disposeDots) slider.__disposeDots();
-      var imgs = slider.querySelectorAll('img');
+    var imgs = slider.children;
       if(!imgs.length) return;
 
       var cont = (slider.closest && slider.closest('.slider-container')) || slider.parentNode;

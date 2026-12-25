@@ -57,7 +57,7 @@
             (n ? '<button type="button" class="a3-link" onclick="closeModal(); setTimeout(function(){ showWishlist(); }, 320);">Saqlanganlar (' + n + ')' + IC.chev + '</button>' : '') +
             '<div class="a3-perks">' +
                 '<div class="a3-perk"><i>' + IC.shield + '</i><div><b>100% original qismlar</b><small>Har bir tovar sotuvdan oldin tekshiriladi</small></div></div>' +
-                '<div class="a3-perk"><i>' + IC.clock + '</i><div><b>14 kun kafolat</b><small>Nuqson bo\u2018lsa \u2014 bepul almashtiramiz</small></div></div>' +
+                '<div class="a3-perk"><i>' + IC.clock + '</i><div><b>Tovar kafolati</b><small>Shartlarni A1 dan aniqlang</small></div></div>' +
                 '<div class="a3-perk"><i>' + IC.truck + '</i><div><b>1\u20132 kunda yetkazish</b><small>Samarqand bo\u2018ylab tez va ishonchli</small></div></div>' +
             '</div></div>';
     }

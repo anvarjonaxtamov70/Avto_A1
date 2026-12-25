@@ -4322,17 +4322,34 @@ async function changeOrderStatus(uid, orderId, newStatus) {
         if (!sl || sl.__rotation) return;
         const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
         let timer, held = false, visible = true, current = 0, width = sl.clientWidth;
+    let running = null;
+    function syncMotion() {
+        const next = visible && !document.hidden ? sl.children[current] : null;
+        if (running === next) return;
+        if (running) running.classList.remove('bm-running');
+        running = next && next.classList.contains('bm-slide') ? next : null;
+        if (running) running.classList.add('bm-running');
+    }
+    sl.addEventListener('click', function (event) {
+        const button = event.target.closest('button[data-bm]');
+        if (!button || !sl.contains(button)) return;
+        if (button.dataset.bm === 'catalog') showCatalog();
+        else if (button.dataset.bm === 'contact') openModal('contactModal');
+    });
+    sl.addEventListener('focusin', defer);
+    sl.addEventListener('focusout', defer);
         function defer() {
             clearTimeout(timer);
-            if (!held && visible && !document.hidden && !(reduced && reduced.matches)) timer = setTimeout(advance, 3500);
+        syncMotion();
+            if (!held && visible && !document.hidden && !(reduced && reduced.matches)) timer = setTimeout(advance, 7000);
         }
         function advance() {
             if (document.hidden || held || !visible || (reduced && reduced.matches)) return;
             const w = sl.clientWidth, items = sl.children;
-            if (!window.__a1Booted || activeModal || searchActive || !w || items.length < 2 || sl.hasAttribute('data-pending')) return defer();
+            if (sl.querySelector('button:focus-visible') || !window.__a1Booted || activeModal || searchActive || !w || items.length < 2 || sl.hasAttribute('data-pending')) return defer();
             const i = Math.max(0, Math.min(items.length - 1, Math.round(sl.scrollLeft / w)));
             const next = (i + 1) % items.length, photo = items[next];
-            if (photo.complete && photo.naturalWidth) {
+            if (photo.classList.contains('bm-slide') || photo.complete && photo.naturalWidth) {
                 // Don't sweep backwards through all intermediate photos on wrap.
                 sl.scrollTo({ left: next * w, behavior: next ? 'smooth' : 'auto' });
             } else {
