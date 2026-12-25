@@ -6,6 +6,24 @@
 
     var W = window, D = document, ROOT = D.documentElement;
 
+    var stripCovers = D.getElementById('stories-list'), coverViewerOpen = false;
+    function syncCoverMotion(open) {
+        if (typeof open === 'boolean') coverViewerOpen = open;
+        if (stripCovers) stripCovers.classList.toggle('a1c-hidden', coverViewerOpen || !!D.hidden);
+    }
+    if (stripCovers) {
+        syncCoverMotion();
+        D.addEventListener('visibilitychange', syncCoverMotion);
+        if (W.IntersectionObserver) {
+            var coverObserver = new W.IntersectionObserver(function(entries) {
+                entries.forEach(function(e) {
+                    e.target.classList.toggle('a1c-rest', !e.isIntersecting || e.intersectionRatio < .01);
+                });
+            }, {threshold: .01});
+            stripCovers.querySelectorAll('.a1-cine').forEach(function(el) { coverObserver.observe(el); });
+        }
+    }
+
     /* ═══════════════ 0) YORDAMCHILAR ═══════════════ */
     function $(s, r) { return (r || D).querySelector(s); }
     function mk(tag, cls, html) { var e = D.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -102,7 +120,17 @@
         var r = ringEl(cat), s = r && r.parentElement ? r.parentElement.querySelector('span') : null;
         return (s && s.textContent.trim()) || NAMES[cat] || String(cat);
     }
-    function catAvatar(cat) { var r = ringEl(cat), i = r ? r.querySelector('img') : null; return i ? (i.currentSrc || i.src || '') : ''; }
+    var coverAvatars = Object.create(null);
+    function catAvatar(cat) {
+        if (coverAvatars[cat]) return coverAvatars[cat];
+        var r = ringEl(cat), svg = r && r.querySelector('svg.a1-cine');
+        if (svg) {
+            var xml = new XMLSerializer().serializeToString(svg);
+            return (coverAvatars[cat] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml));
+        }
+        var i = r && r.querySelector('img');
+        return i ? (i.currentSrc || i.src || '') : '';
+    }
 
     /* ═══════════════ 1) MA'LUMOT (Firebase `stories`, kalitlari bilan) ═══════════════ */
     var DATA = {}, RAW = {};
@@ -968,6 +996,7 @@
         S.open = true;
         S.closing = false;
         S.root.classList.add('on');
+        syncCoverMotion(true);
         ROOT.classList.add('a1sv-lock');
         if (!reopen) pushHistory();
         show(ii, 'open');
@@ -983,6 +1012,7 @@
         dropPreVideo();
         S.cards.forEach(function (c) { resetCard(c); c.el.hidden = true; c.cat = null; });
         S.root.classList.remove('on', 'is-hold', 'is-typing');
+        syncCoverMotion(false);
         try { S.root.getAnimations({ subtree: true }).forEach(function (a) { a.cancel(); }); } catch (e) {}
         S.bg.style.opacity = '';
         S.foot.style.transform = '';
