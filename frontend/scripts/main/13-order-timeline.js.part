@@ -117,20 +117,30 @@ window.cancelMyOrder = async function (orderId) {
         return;
     }
     if (!currentUser) { showToast("Xavfsiz ulanish kerak", "warning"); return; }
+        if (window._a1Cancelling) return;
+        window._a1Cancelling = true;
+        var cancelTimer;
+        try {
     var ok = await window._a1Confirm("#" + (o.code || o.id) + " buyurtmasini bekor qilasizmi?\n\nBu amalni qaytarib bo'lmaydi.");
     if (!ok) return;
     var btn = document.getElementById('od-cancel-btn');
     if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; btn.innerText = '⏳ Bekor qilinmoqda...'; }
     var r;
     try {
-        r = await window._workerPost('/order-status', { uid: String(currentUser), orderId: String(o.id), status: 'bekor_qilingan', notifyMode: 'split' });
+            var cancelling = window._workerPost('/order-status', { uid: String(currentUser), orderId: String(o.id), status: 'bekor_qilingan', notifyMode: 'split' });
+            r = await Promise.race([cancelling, new Promise(function (_,reject) {
+                cancelTimer = setTimeout(function () { reject(new Error('cancel timeout')); },20000);
+            })]);
     } catch (e) {
-        showToast("Internetni tekshiring", "warning");
+            if (cancelling) cancelling.then(function (late) {
+                if (late && late.data && late.data.deliver) window._a1OrderDeliver(late.data.deliver);
+            }).catch(function () {});
+            showToast("Javob olinmadi. Buyurtmalarimni tekshiring.", "warning");
         try { window._renderOrderCancel(o); } catch (e2) {}
         return;
     }
     if (r && r.resp && r.resp.ok && r.data && r.data.ok) {
-        if (r.data.deliver) { try { window._a1OrderDeliver(r.data.deliver); } catch (e) {} }
+        if (r.data.deliver) { try { window._a1OrderDeliver(r.data.deliver, r.cred); } catch (e) {} }
         o.status = 'bekor_qilingan';
         showToast("Buyurtma bekor qilindi");
         try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) {}
@@ -150,6 +160,7 @@ window.cancelMyOrder = async function (orderId) {
         showToast("Bekor qilinmadi" + (err ? ": " + err : ""), "warning");
     }
     try { window._renderOrderCancel(o); } catch (e) {}
+        } finally { clearTimeout(cancelTimer); window._a1Cancelling = false; }
 };
 
 // 🧾 ADMIN buyurtma qatorlari — SERVER `itemDetails` ni afzal ko'radi, eski

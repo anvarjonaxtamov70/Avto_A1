@@ -9,7 +9,8 @@ function _pickLines(o) {
     var lines = [];
     if (o && Array.isArray(o.itemDetails) && o.itemDetails.length) {
         o.itemDetails.forEach(function (it) {
-            var p = pdb.find(function (x) { return x.id == it.id; });
+            if (!it) return;
+            var p = pdb.find(function (x) { return x && x.id == it.id; });
             var img = p ? (p.img || p.image || '') : '';
             var size = (it.size && it.size !== 'Universal') ? it.size : (it.carModel || '');
             lines.push({ key: String(it.id) + '||' + size, name: it.name || '', size: size, qty: it.qty || 1, img: img });
@@ -19,7 +20,7 @@ function _pickLines(o) {
             var parts = String(fid).split('||');
             var baseId = parts[0];
             var co = parts[1] ? parts[1].replace(/_dot_/g, '.') : '';
-            var p2 = pdb.find(function (x) { return x.id == baseId; });
+            var p2 = pdb.find(function (x) { return x && x.id == baseId; });
             if (!p2) continue;
             var size2 = (co && co !== 'Universal') ? co : '';
             lines.push({ key: baseId + '||' + size2, name: p2.name, size: size2, qty: o.items[fid], img: p2.img || p2.image || '' });

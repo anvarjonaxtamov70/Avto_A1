@@ -12,16 +12,19 @@ function _randAttemptId() {
     return s;
 }
 window._orderAttemptId = function (sig) {
+        var previous = window._a1Attempt; if (previous && previous.sig === sig) return previous.id;
     try {
         var raw = localStorage.getItem('avto_order_attempt');
         var obj = raw ? JSON.parse(raw) : null;
-        if (obj && obj.sig === sig && obj.id) return obj.id;
+            if (obj && obj.sig === sig && obj.id) { window._a1Attempt = obj; return obj.id; }
         var id = _randAttemptId();
+            window._a1Attempt = {sig:sig,id:id};
         localStorage.setItem('avto_order_attempt', JSON.stringify({ sig: sig, id: id }));
         return id;
-    } catch (e) { return _randAttemptId(); }
+        } catch (e) { if (!window._a1Attempt || window._a1Attempt.sig !== sig) window._a1Attempt = {sig:sig,id:_randAttemptId()}; return window._a1Attempt.id; }
 };
 window._orderAttemptClear = function () {
+        window._a1Attempt = null;
     try { localStorage.removeItem('avto_order_attempt'); } catch (e) {}
 };
 
@@ -29,6 +32,16 @@ window._orderAttemptClear = function () {
 //    /order-commit). Mijoz brauzeri buyurtma/stok/cashback YOZMAYDI (yangi
 //    database.rules.json). Bu funksiya faqat so'rov yuboradi va natijani ko'rsatadi.
 window.confirmOrder = async (paymentMethod) => {
+    if (window._a1Committing) return {ok:false,reason:'busy'};
+    window._a1Committing = true;
+    var account = String(currentUser);
+    var deadline = function (pending, ms) {
+        var timer;
+        return Promise.race([pending, new Promise(function (_,reject) {
+            timer = setTimeout(function () { reject(new Error('order timeout')); },ms);
+        })]).finally(function () { clearTimeout(timer); });
+    };
+    try {
     const loadingOverlay = document.getElementById('order-loading-overlay');
     if (window._ordLoader) window._ordLoader.show();
     else if(loadingOverlay) loadingOverlay.classList.add('active');
@@ -54,9 +67,9 @@ window.confirmOrder = async (paymentMethod) => {
 
         // 🔑 XAVFSIZ ULANISH — Worker /order-commit auth (initData yoki idToken) talab qiladi.
         //    (Haqiqiy kredential `_workerPost` ichida olinadi va 401 da yangilanadi.)
-        try { if (window._ensureAuth) await window._ensureAuth(); } catch (e) {}
+        if (window._ensureAuth) await deadline(window._ensureAuth(), 9000).catch(function () {});
         var _cred = null;
-        try { _cred = window._authCred ? await window._authCred() : null; } catch (e) { _cred = null; }
+        try { _cred = window._authCred ? await deadline(window._authCred(), 9000) : null; } catch (e) { _cred = null; }
         if (!_cred) {
             _hideLoader(false);
             try { showToast("Xavfsiz ulanish kerak", "warning"); } catch (e) {}
@@ -76,7 +89,7 @@ window.confirmOrder = async (paymentMethod) => {
             let carOpt = carOptRaw.replace(/_dot_/g, ".");
             let qty = parseInt(cart[safeId]) || 0;
             if (qty <= 0) continue;
-            let p = productsDB.find(x => x.id == baseId);
+            let p = productsDB.find(x => x && x.id == baseId);
             // Razmeri yo'q tovar -> "" (server buni "Universal" deb qabul qiladi).
             var _size = (carOpt && carOpt !== "Universal") ? carOpt : "";
             items.push({ id: String(baseId), size: _size, qty: qty });
@@ -101,7 +114,7 @@ window.confirmOrder = async (paymentMethod) => {
         // 📞 Mijoz ma'lumotlari (manzil bazadan tiklanadi, kerak bo'lsa)
         if (currentUser && (!myProfile.address || myProfile.address === "Noma'lum")) {
             try {
-                let snap = await db.ref('users/' + currentUser + '/profile').once('value');
+                let snap = await deadline(db.ref('users/' + currentUser + '/profile').once('value'), 2200);
                 if (snap.exists() && snap.val().address) myProfile.address = snap.val().address;
             } catch (e) {}
         }
@@ -140,12 +153,20 @@ window.confirmOrder = async (paymentMethod) => {
         //    qayta uriladi (ayni attemptId => server dublikat yaratmaydi).
         var resp, data;
         try {
-            var _wp = await window._workerPost('/order-commit', _body);
+            if (String(currentUser) !== account) throw new Error('account changed');
+            var pending = window._workerPost('/order-commit', _body);
+            var _wp = await deadline(pending, window._a1CommitTimeout || 30000);
             resp = _wp.resp;
             data = _wp.data;
         } catch (e) {
             _hideLoader(false);
-            try { showToast("Xatolik! Internetni tekshiring.", "warning"); } catch (e2) {}
+            if (pending) pending.then(function (late) {
+                if (late && late.data && late.data.committed && String(currentUser) === account) {
+                    if (late.data.deliver) window._a1OrderDeliver(late.data.deliver);
+                    showToast('Buyurtma saqlandi. Buyurtmalarimni tekshiring.', 'success');
+                }
+            }).catch(function () {});
+            try { showToast("Javob kelmadi. Qayta yuborishdan oldin Buyurtmalarimni tekshiring.", "warning"); } catch (e2) {}
             window.lastOrderTime = 0;
             return { ok: false, reason: 'error' };
         }
@@ -187,8 +208,9 @@ window.confirmOrder = async (paymentMethod) => {
         //    mijoz brauzeri buyurtma YOZMAYDI, stok KAMAYTIRMAYDI, Phase2.spendCashback
         //    CHAQIRMAYDI. on('value') listener buyurtmani serverdan o'zi tortadi.
         var order = data.order;
+        if (String(currentUser) !== account) { _hideLoader(false); return {ok:false,reason:'account'}; }
         // 📨 Adminlarga kartochka + mijozga tasdiq — DARHOL, alohida so'rovda.
-        if (data.deliver) { try { window._a1OrderDeliver(data.deliver); } catch (e) {} }
+        var deliveryTask; if (data.deliver) { try { deliveryTask = window._a1OrderDeliver(data.deliver, _wp.cred); } catch (e) {} }
         try { window._orderAttemptClear(); } catch (e) {}
 
         // Savat va qo'llangan cashback tozalanadi
@@ -196,7 +218,7 @@ window.confirmOrder = async (paymentMethod) => {
         try { saveLocalCart(); } catch (e) {}
         try { if (window._flushCart) window._flushCart(); } catch (e) {}
         try { if (window._cbResetApplied) window._cbResetApplied(); } catch (e) {}
-        updateCartBadge();
+        try { updateCartBadge(); } catch (e) {}
 
         // 🕒 OPTIMISTIK LOKAL KO'RSATISH — DB'ga YOZILMAYDI (buyurtma SERVER-OWNED).
         //    on('value') listener biroздан haqiqiy yozuvni tortadi va myOrders'ni
@@ -205,7 +227,7 @@ window.confirmOrder = async (paymentMethod) => {
         try {
             var cbRate = (order.cbRate != null) ? order.cbRate : (window._cashbackRate ? window._cashbackRate() : 0.008);
             var _localOrder = {
-                id: order.id, code: order.code, date: order.date, time: order.time,
+                createdAt: order.createdAt, id: order.id, code: order.code, date: order.date, time: order.time,
                 status: order.status || 'kutilmoqda', total: order.total,
                 cashbackUsed: order.cashbackUsed || 0, payable: order.payable,
                 cbRate: cbRate,
@@ -273,7 +295,7 @@ window.confirmOrder = async (paymentMethod) => {
             : Promise.resolve();
         if (loadingOverlay) loadingOverlay.classList.remove('active');
         showToast("Qabul qilindi!");
-        shootConfetti();
+        if (!window._ordLoader && !window.__perfLite) { try { shootConfetti(); } catch (e) {} }
 
         var _closed = false;
         var _doClose = function () {
@@ -288,7 +310,7 @@ window.confirmOrder = async (paymentMethod) => {
             try { tg.close(); } catch (e) {}
         };
         Promise.race([
-            Promise.resolve(_animDone),
+            Promise.all([Promise.resolve(_animDone), deliveryTask ? deadline(deliveryTask, 1800).catch(function () {}) : null]),
             new Promise(function (r) { setTimeout(r, 6000); })
         ]).then(_doClose);
 
@@ -301,5 +323,6 @@ window.confirmOrder = async (paymentMethod) => {
         window.lastOrderTime = 0;
         return { ok: false, reason: 'error' };
     }
+    } finally { window._a1Committing = false; }
 };
 

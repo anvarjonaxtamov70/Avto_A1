@@ -48,7 +48,7 @@
     }
     function counts() {
         var n = newList().length;
-        document.querySelectorAll('#adminOrdersModal .ao-cnt[data-cnt="yangi"]').forEach(function (el) { el.textContent = n ? n : ''; });
+        document.querySelectorAll('#adminOrdersModal .ao-cnt[data-cnt="yangi"]').forEach(function (el) { var next = n ? String(n) : ''; if (el.textContent !== next) el.textContent = next; });
         var chip = document.querySelector('#adminOrdersModal .a8-chip-new'); if (chip) chip.classList.toggle('a8-live', n > 0);
         if (autoNew && n > 0 && chip && window.allFetchedOrders) {
             autoNew = false;
@@ -73,14 +73,14 @@
         new MutationObserver(function (ms) {
             for (var i = 0; i < ms.length; i++) {
                 var a = ms[i].addedNodes;
-                for (var j = 0; j < a.length; j++) if (!(a[j].classList && a[j].classList.contains('a8-tag'))) { soon(); return; }
+                for (var j = 0; j < a.length; j++) if (a[j].nodeType === 1 && !(a[j].classList && a[j].classList.contains('a8-tag'))) { soon(); return; }
             }
         }).observe(m, { childList: true, subtree: true });
     }
     window.addEventListener('a6-new', function () {
         counts(); tag();
         var m = $('adminOrdersModal');
-        if (filter === 'yangi' && m && getComputedStyle(m).display !== 'none' && typeof window.renderAdminOrdersUI === 'function') window.renderAdminOrdersUI(newList());
+        if (filter === 'yangi' && m && getComputedStyle(m).display !== 'none' && typeof window.renderAdminOrdersUI === 'function') window._aoRepaint();
     });
     // Boshqaruv markazidagi "N ta yangi" kartasidan kirilsa — darhol "Yangi" bo'limi
     document.addEventListener('click', function (e) {

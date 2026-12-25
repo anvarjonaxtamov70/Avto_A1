@@ -201,7 +201,7 @@ window._aoUpdateCounts = function () {
     var all = window.allFetchedOrders || [], c = { barchasi: all.length };
     all.forEach(function (o) { var k = o.status || 'kutilmoqda'; c[k] = (c[k] || 0) + 1; });
     document.querySelectorAll('#adminOrdersModal .ao-cnt').forEach(function (el) {
-        var n = c[el.getAttribute('data-cnt')] || 0; el.textContent = n ? n : '';
+        var n = c[el.getAttribute('data-cnt')] || 0; var next = n ? String(n) : ''; if (el.textContent !== next) el.textContent = next;
     });
 };
 
@@ -222,64 +222,175 @@ window._aoOrderTime = function (o) {
 window._aoSortOrders = function (arr) {
     return arr.sort(function (a, b) { return window._aoOrderTime(b) - window._aoOrderTime(a); });
 };
-window._aoCanonStatus = function (arr) {
-    if (!arr || !arr.length || typeof db === 'undefined') return Promise.resolve(arr);
-    var read = db.ref('orders').once('value').then(function (snap) {
-        var all = (snap && snap.val()) || {};
-        arr.forEach(function (o) {
-            var c = all[String(o.uI) + '_' + String(o.id)];
-            if (!c || typeof c !== 'object') return;
-            var st = c.status || 'kutilmoqda';
-            if ((o.status || 'kutilmoqda') !== st) { o._projStatus = o.status || 'kutilmoqda'; o.status = st; }
-            if (!o.createdAt && c.createdAt) o.createdAt = c.createdAt;
+    // One active inbox. Server records take precedence over older user copies.
+    window._aoRepaint = function () {
+        var all = window.allFetchedOrders || [];
+        var chip = document.querySelector('#adminOrdersModal .ao-chip.is-active .ao-cnt');
+        var mode = chip && chip.getAttribute('data-cnt') || 'barchasi';
+        var rows = mode === 'barchasi' ? all : all.filter(function (o) {
+            var st = o.status || 'kutilmoqda';
+            return mode === 'yangi' ? st === 'kutilmoqda' && !!(window._a6NewKeys || {})[o.uI + '_' + o.id] : st === mode;
         });
-        return arr;
-    }).catch(function () { return arr; });
-    // Sekin tarmoqda ro'yxatni ushlab turmaymiz (3 s dan keyin bor ma'lumot bilan).
-    var timeout = new Promise(function (res) { setTimeout(function () { res(arr); }, 3000); });
-    return Promise.race([read, timeout]);
-};
+        var list = window.lastOrdersRef;
+        if (list && list !== all && mode !== 'barchasi') {
+            list.length = 0;
+            rows.forEach(function (o) { list.push(o); });
+            rows = list;
+        }
+        renderAdminOrdersUI(rows);
+    };
+
+    window._aoWatchInbox = function (only) {
+        if (window._aoStopInbox) window._aoStopInbox();
+        var box = document.getElementById('admin-orders-render-box');
+        var list = document.getElementById('adminOrdersModal');
+        var owner = String(currentUser), records = new Map(), copies = new Map();
+        var stopped = false, queued = false, ready = false, legacyReady = false, dirty = false;
+        var ref = db.ref('orders'), off = [], observer, timer;
+        var live = function () { return !stopped && box === document.getElementById('admin-orders-render-box') && owner === String(currentUser); };
+        window.lastOrdersRef = null;
+        window.allFetchedOrders = [];
+        list.scrollTop = 0;
+        function stop() {
+            stopped = true;
+            clearTimeout(timer);
+            if (observer) observer.disconnect();
+            off.forEach(function (fn) { fn(); });
+            if (window._aoStopInbox === stop) window._aoStopInbox = null;
+        }
+        window._aoStopInbox = stop;
+        var panes = ['adminOrdersModal','adminOrderSheetModal','adminOrderPickModal','adminChatModal'].map(function (id) { return document.getElementById(id); }).filter(Boolean);
+        observer = new MutationObserver(function () {
+            if (!live() || !panes.some(function (m) { return m.style.display === 'flex'; })) stop();
+        });
+        panes.forEach(function (m) { observer.observe(m, {attributes:true,attributeFilter:['style']}); });
+        function notice(message) {
+            if (!live()) return;
+            var line = document.getElementById('ao-sync-note');
+            if (line) { line.textContent = message; line.hidden = !message; }
+        }
+        function paint() {
+            queued = false;
+            if (!live()) return;
+            var merged = window.allFetchedOrders;
+            merged.length = 0;
+            records.forEach(function (row) { merged.push(row); });
+            copies.forEach(function (row,key) { if (!records.has(key)) merged.push(row); });
+            window._aoSortOrders(merged);
+            window._aoRepaint();
+            if (dirty && window._aoDetailKey && document.getElementById('adminOrderSheetModal').style.display === 'flex') {
+                if (window._aoFindOrder(window._aoDetailKey.uid,window._aoDetailKey.id)) window._aoRenderDetail(false);
+                else document.getElementById('ao-detail').textContent = 'Buyurtma ro‘yxatdan olib tashlandi.';
+            }
+            var pick = window._pickOrder;
+            if (pick && document.getElementById('adminOrderPickModal') && document.getElementById('adminOrderPickModal').style.display === 'flex') {
+                var current = window._aoFindOrder(pick.uI,pick.id);
+                if (current) { window._pickOrder = current; window._renderPick(); }
+                else document.getElementById('pick-actions').textContent = 'Buyurtma ro‘yxatdan olib tashlandi.';
+            }
+            dirty = false;
+        }
+        function schedule(key) {
+            var d = window._aoDetailKey;
+            if (d && key === d.uid + '_' + d.id) dirty = true;
+            if (!queued && live()) { queued = true; requestAnimationFrame(paint); }
+        }
+        function valid(uid,id) {
+            return uid != null && id != null && (only == null || String(uid) === String(only)) &&
+                /^[\w-]+$/.test(String(uid)) && /^[\w-]+$/.test(String(id));
+        }
+        function assign(key) {
+            var row = records.get(key), local = copies.get(key);
+            if (row && local) {
+                row.uN = local.uN; row.uP = local.uP;
+                if (local.messages) row.messages = local.messages;
+                
+            }
+        }
+        function upsert(snap) {
+            if (!live()) return;
+            var o = snap.val();
+            if (!o || !valid(o.uid,o.id)) return;
+            var key = o.uid + '_' + o.id;
+            if (key !== snap.key) return;
+            var row = records.get(key) || copies.get(key) || {};
+            Object.assign(row,o,{uI:String(o.uid)});
+            records.set(key,row); assign(key); schedule(key);
+        }
+        function remove(snap) {
+            if (!live()) return;
+            removed.add(snap.key); records.delete(snap.key); copies.delete(snap.key); schedule(snap.key);
+        }
+        var failed = false, removed = new Set(), slow = false;
+        function fail() {
+            if (!live() || failed) return;
+            failed = true; notice('Jonli aloqa uzildi. Qayta yuklash ↻');
+            if (legacyReady) schedule();
+        }
+        timer = setTimeout(function () {
+            if (!ready && !failed) {
+                slow = true;
+                notice('Ulanish sekin. Qayta yuklash ↻');
+                if (legacyReady) schedule();
+            }
+        },8000);
+        document.getElementById('ao-sync-note').onclick = function () {
+            if (live()) window._aoWatchInbox(only);
+        };
+        notice('');
+        try {
+            [['child_added',upsert],['child_changed',upsert],['child_removed',remove]].forEach(function (pair) {
+                ref.on(pair[0],pair[1],fail);
+                off.push(function () { ref.off(pair[0],pair[1]); });
+            });
+            ref.once('value').then(function () {
+                if (!live()) return;
+                ready = true; clearTimeout(timer); if (!failed) notice('');
+                if (records.size || legacyReady) schedule();
+                else timer = setTimeout(function () { if (!legacyReady) { notice('Tarix yuklanmadi. Qayta yuklash ↻'); schedule(); } },8000);
+            }).catch(fail);
+        } catch (e) { fail(); }
+        var history = only == null ? window._getUsersSnap() : db.ref('users/' + only).once('value');
+        history.then(function (snap) {
+            if (!live()) return;
+            var users = only == null ? snap.val() || {} : { [only]:snap.val() };
+            Object.keys(users).forEach(function (uid) {
+                var user = users[uid] || {}, profile = user.profile || {};
+                Object.values(user.orders || {}).forEach(function (o) {
+                    if (!o || !valid(uid,o.id)) return;
+                    var key = uid + '_' + o.id;
+                    if (removed.has(key)) return;
+                    copies.set(key,Object.assign({},o,{uI:uid,uN:profile.name || '',uP:profile.phone || ''}));
+                    assign(key);
+                });
+            });
+            legacyReady = true;
+            if (ready && !failed) notice('');
+            if (ready || failed || slow || records.size) schedule();
+        }).catch(function () {
+            if (!live()) return;
+            legacyReady = true; notice('Tarix to‘liq yuklanmadi. Qayta yuklash ↻');
+            if (ready || failed || slow) schedule();
+        });
+    };
   function openAdminOrders() { 
     try { if (window._aoHideDetail) window._aoHideDetail(); } catch (e) {}
     document.getElementById('adminModal').style.display = 'none'; 
     let aM = document.getElementById('adminOrdersModal'); 
-    aM.style.display = 'flex'; 
+        _reshowModal(aM);
     activeModal = 'adminOrdersModal'; 
     window.history.pushState({ modal: 'adminOrdersModal' }, ""); 
     let c = document.getElementById('admin-orders-list'); 
     
-    aM.querySelector('.modal-header h2').innerHTML = '📦 Buyurtmalar';
+        aM.querySelector('.modal-header h2').textContent = 'Buyurtmalar';
     
     c.innerHTML = `
         ${window._aoFilterBar()}
+            <button type="button" id="ao-sync-note" hidden></button>
         <div id="admin-orders-render-box">${window._skel(6)}</div>
     `;
 
-    window.allFetchedOrders = []; 
-
-    window._getUsersSnap().then((s) => { 
-        let aO = []; 
-        if(s.exists()) { 
-            let us = s.val(); 
-            for(let uid in us) { 
-                if(us[uid].orders) { 
-                    let ph = us[uid].profile ? us[uid].profile.phone : ""; 
-                    let nm = us[uid].profile ? us[uid].profile.name : ""; 
-                    // Qotib qolishni oldini olish uchun Object.values ishlatamiz
-                    let userOrdersArr = Array.isArray(us[uid].orders) ? us[uid].orders : Object.values(us[uid].orders);
-                    userOrdersArr.forEach(o => { 
-                        if(o && (o.id || o.code)) aO.push({ uI: uid, uN: nm, uP: ph, ...o }); 
-                    }); 
-                } 
-            } 
-        } 
-        window._aoCanonStatus(aO).then(() => {
-            window._aoSortOrders(aO);
-            window.allFetchedOrders = aO;
-            window.lastOrdersRef = null;
-            renderAdminOrdersUI(aO);
-        });
-    }); 
+        window._aoWatchInbox(null);
 }
     
 // ✅ Tasdiq oynasi (Telegram'da tg.showConfirm, brauzerda window.confirm).
@@ -340,7 +451,7 @@ window._aoAfterStatus = function (uid, id) {
     // Orqadagi ro'yxat — animatsiyasiz qayta chiziladi (paginatsiya saqlanadi).
     try {
         if (window.lastOrdersRef && document.getElementById('admin-orders-render-box') && typeof renderAdminOrdersUI === 'function') {
-            renderAdminOrdersUI(window.lastOrdersRef);
+                if (window._aoRepaint) window._aoRepaint(); else renderAdminOrdersUI(window.lastOrdersRef);
         }
     } catch (e) {}
 };
@@ -410,7 +521,7 @@ async function changeOrderStatus(uid, orderId, newStatus) {
         //    soniya hech narsa ko'rinmasdi, keyin butun ro'yxat qayta yuklanardi.
         var _L = window._ordLoader;
         var _txt = window._aoStatusLbl(newStatus, oldStatus);
-        try { if (_L) _L.show(_txt[0], { minSpin: 650, hold: 760, sub: '#' + displayCode }); } catch (e) {}
+        try { if (_L) _L.show(_txt[0], { minSpin: 170, hold: 370, sub: '#' + displayCode }); } catch (e) {}
         try { if (window._hap) window._hap('light'); } catch (e) {}
         var _finish = function (ok, text) {
             window._aoStatusBusy = false;
@@ -419,13 +530,17 @@ async function changeOrderStatus(uid, orderId, newStatus) {
         };
 
         // ✅ Server tasdiqlagan holatni qo'llash (oddiy yo'l ham, kechikkan javob ham).
-        var _apply = function (data) {
+        var _apply = function (data, acceptedCred) {
             // Xabarlar alohida so'rovda (adminlar kartochkasi + mijoz xabari).
-            if (data.deliver) { try { window._a1OrderDeliver(data.deliver); } catch (e) {} }
+            if (data.deliver) { try { window._a1OrderDeliver(data.deliver, acceptedCred); } catch (e) {} }
             // ⚡ OPTIMISTIK: ro'yxatdagi yozuv shu yerning o'zida yangilanadi. Ochiq
             //    sahifa (buyurtma / yig'ish) joyida qayta chiziladi: yangi holat +
             //    keyingi tugma. Butun `users` daraxtini qayta yuklash (eng sekin
             //    qism edi) endi shart emas — keyingi ochilishda yangisi olinadi.
+            if (_ord && oldStatus && (_ord.status || 'kutilmoqda') !== oldStatus && _ord.status !== (data.status || newStatus)) {
+                try { window._aoRefreshOne(uid, orderId); } catch (e) {}
+                return;
+            }
             if (_ord) {
                 _ord.status = data.status || newStatus;
                 _ord.statusUpdatedAt = Date.now();
@@ -447,7 +562,7 @@ async function changeOrderStatus(uid, orderId, newStatus) {
                 _finish(false, "Javob kelmadi");
                 showToast("Server javob bermadi — holat birozdan keyin o'zi yangilanadi", "warning");
                 _req.then(function (late) {
-                    if (late && late.resp && late.resp.ok && late.data && late.data.ok) _apply(late.data);
+                    if (late && late.resp && late.resp.ok && late.data && late.data.ok) _apply(late.data, late.cred);
                     else { try { window._aoRefreshOne(uid, orderId); } catch (e) {} }
                 }, function () { try { window._aoRefreshOne(uid, orderId); } catch (e) {} });
                 return;
@@ -455,8 +570,9 @@ async function changeOrderStatus(uid, orderId, newStatus) {
             _resp = _wp.resp; _data = _wp.data;
         } catch (e) {
             clearTimeout(_timer);
-            _finish(false, "Internet yo'q");
-            showToast("Holat saqlanmadi — internetni tekshiring", "warning");
+            _finish(false, "Javob olinmadi");
+            try { window._aoRefreshOne(uid, orderId); } catch (ignore) {}
+            showToast("Javob olinmadi. Buyurtma holatini tekshiring.", "warning");
             return;
         }
         if (!_resp.ok || !_data || !_data.ok) {
@@ -483,7 +599,7 @@ async function changeOrderStatus(uid, orderId, newStatus) {
         }
 
         var _anim = _finish(true, _data.duplicate ? "Holat allaqachon shunday edi" : _txt[1]);
-        _apply(_data);
+        _apply(_data, _wp.cred);
         // Soatcha yopilgach — yangi holat kartasi mayin "joyiga tushadi".
         Promise.resolve(_anim).then(function () { try { if (window._aoPulseHero) window._aoPulseHero(); } catch (e) {} });
         if (Array.isArray(_data.restockSkipped) && _data.restockSkipped.length) {
