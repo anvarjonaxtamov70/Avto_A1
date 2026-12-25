@@ -56,7 +56,16 @@
         new MutationObserver(function () { stock(); }).observe($('pm-stock'), { childList: true, subtree: true });
         var choice = document.createElement('div'); choice.className = 'pd-choice'; choice.innerHTML = '<small></small><b></b>';
         M.querySelector('.pm-sticky-bar').insertBefore(choice, $('pm-buy-btn'));
-        $('pm-stock').addEventListener('click',syncChoice);
+        $('pm-stock').addEventListener('click',function(e) {
+            syncChoice();
+            var button = e.target.closest('#pm-car-options .pm-car-btn.selected');
+            if (!button) return;
+            var rail = button.parentElement;
+            if (rail.scrollWidth <= rail.clientWidth) return;
+            var rect = button.getBoundingClientRect(), bounds = rail.getBoundingClientRect();
+            rail.scrollTo({left: rail.scrollLeft + rect.left - bounds.left + (rect.width - bounds.width)/2,
+                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+        });
         window.addEventListener('resize', function () { if (M.style.display === 'flex' && M.querySelector('.a7-p-now')) trackPrice(); });
         var sl = $('pm-slider-wrapper');
         sl.addEventListener('scroll', function () { activeIdx(); }, { passive: true });
@@ -88,6 +97,10 @@
         var now = M.querySelector('.a7-p-now');
         var top = parseFloat(getComputedStyle(M.querySelector('.pm-img-header')).paddingTop) || 0;
         var dock = M.querySelector('.pm-sticky-bar').offsetHeight;
+        // Match the observer before the first paint, including rapid product switches.
+        var rect = now.getBoundingClientRect();
+        var visible = Math.min(rect.bottom, M.clientHeight - dock) - Math.max(rect.top, top);
+        M.classList.toggle('pd-price-visible', rect.height > 0 && visible >= rect.height * .55);
         priceObserver = new IntersectionObserver(function (entries) {
             if (!M.contains(now)) return;
             var e = entries[entries.length - 1];

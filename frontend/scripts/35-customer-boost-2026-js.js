@@ -616,6 +616,7 @@
     document.body.appendChild(d);
     Z.el = d;
     Z.img = d.querySelector('#pmz-img');
+    Z.preview = document.createElement('img'); Z.preview.className = 'pd-preview'; Z.preview.hidden = true; Z.preview.alt = ''; d.insertBefore(Z.preview, Z.img);
     Z.count = d.querySelector('#pmz-count');
     Z.hint = d.querySelector('#pmz-hint');
     Z.pointers = new Map();
@@ -628,6 +629,7 @@
       Z.natW = Z.img.naturalWidth || 0;
       Z.natH = Z.img.naturalHeight || 0;
       resetTransform();
+      Z.img.style.visibility = 'visible'; Z.preview.hidden = true;
     });
     // Katta rasm yuklanmasa: tekshirilgan original (ImgBB bo'lsa Worker /img),
     // u ham bo'lmasa brend placeholder. ImgBB xato rasmi hech qachon chiqmaydi.
@@ -689,7 +691,7 @@
     Z.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
     Z.tx = tx; Z.ty = ty;
     applyTransform();
-    setTimeout(function () { if (Z.img) Z.img.style.transition = 'none'; }, 240);
+    clearTimeout(Z.motionTimer); Z.motionTimer = setTimeout(function () { if (Z.img) Z.img.style.transition = 'none'; }, 240);
   }
 
   function dist(a, b) {
@@ -703,6 +705,7 @@
   }
 
   function onDown(e) {
+    if (e.target.closest && e.target.closest('#pmz-close')) return;
     Z.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     var p = pts();
     if (p.length === 1) {
@@ -743,7 +746,9 @@
   }
 
   function onUp(e) {
+    if (!Z.pointers.has(e.pointerId)) return;
     Z.pointers.delete(e.pointerId);
+    if (e.type === 'pointercancel') return;
     if (Z.pointers.size > 0) return;
 
     var quick = (Date.now() - Z.downAt) < 300 && !Z.moved;
@@ -752,6 +757,7 @@
       if (now - Z.lastTap < 300) {
         // Ikki marta bosish — kattalashtirish / qaytarish
         Z.lastTap = 0;
+        clearTimeout(Z.tapTimer);
         if (Z.scale > 1.01) animateTo(1, 0, 0);
         else animateTo(2.6, 0, 0);
         if (Z.hint) Z.hint.style.opacity = '0';
@@ -760,7 +766,7 @@
       Z.lastTap = now;
       // Bitta bosish: kattalashtirilmagan bo'lsa yopamiz (kechikish bilan,
       // chunki ikkinchi bosish kelishi mumkin).
-      setTimeout(function () {
+      Z.tapTimer = setTimeout(function () {
         if (Z.lastTap && Date.now() - Z.lastTap >= 280 && Z.scale <= 1.01) closeZoom();
       }, 300);
       return;
@@ -788,14 +794,24 @@
   window.openZoom = function (srcs, index) {
     if (typeof document === 'undefined') return;
     buildZoom();
+    if (Z.el.classList.contains('open')) return;
     Z.srcs = Array.isArray(srcs) ? srcs.filter(Boolean) : [];
     if (!Z.srcs.length) return;
     Z.index = Math.max(0, Math.min(Z.srcs.length - 1, index || 0));
     Z.natW = Z.natH = 0;
+    clearTimeout(Z.tapTimer);
+    Z.lastTap = 0;
+    Z.img.style.visibility = 'hidden';
+    var preview = document.querySelectorAll('#pm-slider-wrapper img:not(.a1-ph)')[Z.index];
+    if (preview && preview.complete && preview.naturalWidth && (preview.getAttribute('data-full') || preview.src) === Z.srcs[Z.index]) {
+      Z.preview.src = preview.currentSrc || preview.src;
+      Z.preview.hidden = false;
+    }
     Z.img.setAttribute('data-step', '0');
     Z.img.fetchPriority = 'high';
     Z.img.setAttribute('data-full', Z.srcs[Z.index]);
     Z.img.src = zoomSrc(Z.srcs[Z.index]);
+    if (Z.img.complete && Z.img.naturalWidth) { Z.natW = Z.img.naturalWidth; Z.natH = Z.img.naturalHeight; Z.img.style.visibility = 'visible'; Z.preview.hidden = true; }
     updateCount();
     if (Z.hint) Z.hint.style.opacity = '1';
     Z.el.classList.add('open');
@@ -830,6 +846,8 @@
   window._closeZoomOverlay = function () {
     if (!Z.el) return;
     Z.el.classList.remove('open');
+    clearTimeout(Z.tapTimer); Z.lastTap = 0; Z.preview.hidden = true; Z.preview.removeAttribute('src');
+    clearTimeout(Z.motionTimer);
     Z._pushed = false;
     if (Z.pointers) Z.pointers.clear();
   };

@@ -46,6 +46,7 @@
     window._modalHide = function (el) {
         if (!el) return;
         cancelClose(el);
+        if (el.id === 'productModal') { el.style.display = 'none'; return; }
         // Admin pages switch within one task. A deferred hide can otherwise
         // remove an already reopened page, or expose the home screen on back.
         if (adminRoutes.has(el.id)) {
@@ -102,30 +103,30 @@
     }
 
     // ───────────────────────────────────────────────────────────
-    // A3) Tovar oynasidagi narx ham sanab chiqadi.
-    //     Kichik detal, lekin narxni "jonli" qiladi va mijozning
-    //     e'tiborini aynan kerakli joyga qaratadi.
-    // ───────────────────────────────────────────────────────────
-    if (typeof window.openProduct === 'function' && !window._origOpenProduct_mo) {
-        window._origOpenProduct_mo = window.openProduct;
-        window.openProduct = function () {
-            var r = window._origOpenProduct_mo.apply(this, arguments);
-            if (!Motion.reduced()) {
-                setTimeout(function () {
-                    try {
-                        var el = document.getElementById('pm-price');
-                        if (!el) return;
-                        var target = parseInt(String(el.innerText).replace(/[^0-9]/g, ''), 10) || 0;
-                        if (target <= 0) return;
-                        el.innerText = "0 so'm";
-                        if (typeof window.animatePrice === 'function') window.animatePrice('pm-price', target);
-                        else el.innerText = target.toLocaleString() + " so'm";
-                    } catch (e) {}
-                }, 60);
-            }
-            return r;
-        };
-    }
+    // Product prices are final at render time. No delayed count-up across products.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     // ───────────────────────────────────────────────────────────
     // B5) SAVATGA UCHISH — `transform` versiyasi

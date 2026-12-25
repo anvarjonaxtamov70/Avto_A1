@@ -311,7 +311,7 @@ html:root body #productModal.a7 {
  background:#0b0c0e!important;scroll-padding-bottom:98px;scroll-behavior:auto;
 }
 @supports(height:1svh){html:root body #productModal.a7{--pd-frame:min(73vw,32svh,440px)}}
-html:root body #productModal.a7:not(.m-closing){animation:none!important}
+html:root body #productModal.a7{animation:none!important}
 html:root body #productModal.a7 .pm-img-header{
  flex:none!important;height:calc(var(--pd-top) + var(--pd-frame) + 22px)!important;min-height:0!important;max-height:none!important;
  padding:var(--pd-top) 0 22px!important;box-sizing:border-box!important;transition:none!important;
@@ -365,7 +365,50 @@ html:root body #productModal.a7 #pm-stock > span,html:root body #productModal.a7
 html:root body #productModal.a7 .a7-st::before{width:7px;height:7px}
 html:root body #productModal.a7 #pm-stock > div:not(#dynamic-stock-info){border:0!important;padding:10px 0 0!important}
 html:root body #productModal.a7 #pm-stock p{color:#e4e2dd!important;margin:0 0 9px!important;font-size:14px!important}
-html:root body #productModal.a7 #pm-car-options{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:7px!important}
+/* Compact model picker. Touch scroll browses, a tap commits the selection. */
+html:root body #productModal.a7 #pm-car-options{
+ display:flex!important;flex-flow:row nowrap!important;gap:7px!important;
+ width:100%;min-width:0;max-width:100%;box-sizing:border-box;
+ padding:3px 0 5px!important;overflow-x:auto;overflow-y:hidden;
+ overscroll-behavior-x:contain;scroll-snap-type:x proximity;
+ scrollbar-width:none;touch-action:pan-x pan-y!important
+}
+#pm-car-options::-webkit-scrollbar{display:none}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn{
+ position:relative;isolation:isolate;overflow:hidden;scroll-snap-align:center;
+ flex:0 0 auto!important;width:auto!important;max-width:none!important;min-width:0!important;
+ min-height:36px!important;height:36px!important;padding:0 14px!important;
+ white-space:nowrap!important;font-size:13px!important;font-weight:650!important;
+ border-radius:999px!important;background:#1c1d21!important;color:#eeeef1!important;
+ box-shadow:inset 0 0 0 1px #ffffff14!important;touch-action:pan-x pan-y!important;
+ transition:color .14s,transform .16s,box-shadow .18s!important;
+}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn::after{
+ content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+ background:linear-gradient(115deg,#ffe394,#efbf45 78%,#e9ae30);
+ transform:scaleX(0);transform-origin:left center;opacity:0;
+ transition:transform .23s cubic-bezier(.22,.8,.22,1),opacity .13s;pointer-events:none
+}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected{
+ color:#231803!important;box-shadow:0 2px 6px #eab33626!important;padding:0 8px 0 20px!important
+}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected::before{left:6px;width:12px;height:12px;margin-top:-6px}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected::after{transform:scaleX(1);opacity:1}
+#pm-car-options button:focus-visible{outline:2px solid #ffdf87;outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn,
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn::after{transition:none!important}
+}
+html body #pmz-close,html body #pmz-count{top:calc(var(--safe-top,0px) + 10px)}
+#pmz .pd-preview{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;pointer-events:none}
+
+#pmz .pd-preview[hidden]{display:none!important}
+@media(min-width:410px){
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn{padding-inline:17px!important}
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected{padding-inline:24px 10px!important}
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected::before{left:9px}
+}
+
 html:root body #productModal.a7 #pm-stock :is(.pm-car-btn,.pm-size-btn){
  font-size:14px!important;min-height:43px!important;padding:7px 8px!important;border-radius:12px!important;
  white-space:normal!important;overflow-wrap:anywhere;line-height:1.22!important;background:#1c1d21!important;box-shadow:inset 0 0 0 1px var(--pd-line)!important;
