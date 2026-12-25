@@ -28153,6 +28153,7 @@ html body .flying-img.mo-fly {
     window._modalHide = function (el) {
         if (!el) return;
         cancelClose(el);
+        if (el.id === 'productModal') { el.style.display = 'none'; return; }
         // Admin pages switch within one task. A deferred hide can otherwise
         // remove an already reopened page, or expose the home screen on back.
         if (adminRoutes.has(el.id)) {
@@ -28209,30 +28210,30 @@ html body .flying-img.mo-fly {
     }
 
     // ───────────────────────────────────────────────────────────
-    // A3) Tovar oynasidagi narx ham sanab chiqadi.
-    //     Kichik detal, lekin narxni "jonli" qiladi va mijozning
-    //     e'tiborini aynan kerakli joyga qaratadi.
-    // ───────────────────────────────────────────────────────────
-    if (typeof window.openProduct === 'function' && !window._origOpenProduct_mo) {
-        window._origOpenProduct_mo = window.openProduct;
-        window.openProduct = function () {
-            var r = window._origOpenProduct_mo.apply(this, arguments);
-            if (!Motion.reduced()) {
-                setTimeout(function () {
-                    try {
-                        var el = document.getElementById('pm-price');
-                        if (!el) return;
-                        var target = parseInt(String(el.innerText).replace(/[^0-9]/g, ''), 10) || 0;
-                        if (target <= 0) return;
-                        el.innerText = "0 so'm";
-                        if (typeof window.animatePrice === 'function') window.animatePrice('pm-price', target);
-                        else el.innerText = target.toLocaleString() + " so'm";
-                    } catch (e) {}
-                }, 60);
-            }
-            return r;
-        };
-    }
+    // Product prices are final at render time. No delayed count-up across products.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     // ───────────────────────────────────────────────────────────
     // B5) SAVATGA UCHISH — `transform` versiyasi
@@ -29365,6 +29366,7 @@ html body .flying-img.mo-fly {
     document.body.appendChild(d);
     Z.el = d;
     Z.img = d.querySelector('#pmz-img');
+    Z.preview = document.createElement('img'); Z.preview.className = 'pd-preview'; Z.preview.hidden = true; Z.preview.alt = ''; d.insertBefore(Z.preview, Z.img);
     Z.count = d.querySelector('#pmz-count');
     Z.hint = d.querySelector('#pmz-hint');
     Z.pointers = new Map();
@@ -29377,6 +29379,7 @@ html body .flying-img.mo-fly {
       Z.natW = Z.img.naturalWidth || 0;
       Z.natH = Z.img.naturalHeight || 0;
       resetTransform();
+      Z.img.style.visibility = 'visible'; Z.preview.hidden = true;
     });
     // Katta rasm yuklanmasa: tekshirilgan original (ImgBB bo'lsa Worker /img),
     // u ham bo'lmasa brend placeholder. ImgBB xato rasmi hech qachon chiqmaydi.
@@ -29438,7 +29441,7 @@ html body .flying-img.mo-fly {
     Z.scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale));
     Z.tx = tx; Z.ty = ty;
     applyTransform();
-    setTimeout(function () { if (Z.img) Z.img.style.transition = 'none'; }, 240);
+    clearTimeout(Z.motionTimer); Z.motionTimer = setTimeout(function () { if (Z.img) Z.img.style.transition = 'none'; }, 240);
   }
 
   function dist(a, b) {
@@ -29452,6 +29455,7 @@ html body .flying-img.mo-fly {
   }
 
   function onDown(e) {
+    if (e.target.closest && e.target.closest('#pmz-close')) return;
     Z.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     var p = pts();
     if (p.length === 1) {
@@ -29492,7 +29496,9 @@ html body .flying-img.mo-fly {
   }
 
   function onUp(e) {
+    if (!Z.pointers.has(e.pointerId)) return;
     Z.pointers.delete(e.pointerId);
+    if (e.type === 'pointercancel') return;
     if (Z.pointers.size > 0) return;
 
     var quick = (Date.now() - Z.downAt) < 300 && !Z.moved;
@@ -29501,6 +29507,7 @@ html body .flying-img.mo-fly {
       if (now - Z.lastTap < 300) {
         // Ikki marta bosish — kattalashtirish / qaytarish
         Z.lastTap = 0;
+        clearTimeout(Z.tapTimer);
         if (Z.scale > 1.01) animateTo(1, 0, 0);
         else animateTo(2.6, 0, 0);
         if (Z.hint) Z.hint.style.opacity = '0';
@@ -29509,7 +29516,7 @@ html body .flying-img.mo-fly {
       Z.lastTap = now;
       // Bitta bosish: kattalashtirilmagan bo'lsa yopamiz (kechikish bilan,
       // chunki ikkinchi bosish kelishi mumkin).
-      setTimeout(function () {
+      Z.tapTimer = setTimeout(function () {
         if (Z.lastTap && Date.now() - Z.lastTap >= 280 && Z.scale <= 1.01) closeZoom();
       }, 300);
       return;
@@ -29537,14 +29544,24 @@ html body .flying-img.mo-fly {
   window.openZoom = function (srcs, index) {
     if (typeof document === 'undefined') return;
     buildZoom();
+    if (Z.el.classList.contains('open')) return;
     Z.srcs = Array.isArray(srcs) ? srcs.filter(Boolean) : [];
     if (!Z.srcs.length) return;
     Z.index = Math.max(0, Math.min(Z.srcs.length - 1, index || 0));
     Z.natW = Z.natH = 0;
+    clearTimeout(Z.tapTimer);
+    Z.lastTap = 0;
+    Z.img.style.visibility = 'hidden';
+    var preview = document.querySelectorAll('#pm-slider-wrapper img:not(.a1-ph)')[Z.index];
+    if (preview && preview.complete && preview.naturalWidth && (preview.getAttribute('data-full') || preview.src) === Z.srcs[Z.index]) {
+      Z.preview.src = preview.currentSrc || preview.src;
+      Z.preview.hidden = false;
+    }
     Z.img.setAttribute('data-step', '0');
     Z.img.fetchPriority = 'high';
     Z.img.setAttribute('data-full', Z.srcs[Z.index]);
     Z.img.src = zoomSrc(Z.srcs[Z.index]);
+    if (Z.img.complete && Z.img.naturalWidth) { Z.natW = Z.img.naturalWidth; Z.natH = Z.img.naturalHeight; Z.img.style.visibility = 'visible'; Z.preview.hidden = true; }
     updateCount();
     if (Z.hint) Z.hint.style.opacity = '1';
     Z.el.classList.add('open');
@@ -29579,6 +29596,8 @@ html body .flying-img.mo-fly {
   window._closeZoomOverlay = function () {
     if (!Z.el) return;
     Z.el.classList.remove('open');
+    clearTimeout(Z.tapTimer); Z.lastTap = 0; Z.preview.hidden = true; Z.preview.removeAttribute('src');
+    clearTimeout(Z.motionTimer);
     Z._pushed = false;
     if (Z.pointers) Z.pointers.clear();
   };
@@ -39464,7 +39483,16 @@ html body #productModal.a7 .pm-sticky-btn:disabled::before { display: none; }
         new MutationObserver(function () { stock(); }).observe($('pm-stock'), { childList: true, subtree: true });
         var choice = document.createElement('div'); choice.className = 'pd-choice'; choice.innerHTML = '<small></small><b></b>';
         M.querySelector('.pm-sticky-bar').insertBefore(choice, $('pm-buy-btn'));
-        $('pm-stock').addEventListener('click',syncChoice);
+        $('pm-stock').addEventListener('click',function(e) {
+            syncChoice();
+            var button = e.target.closest('#pm-car-options .pm-car-btn.selected');
+            if (!button) return;
+            var rail = button.parentElement;
+            if (rail.scrollWidth <= rail.clientWidth) return;
+            var rect = button.getBoundingClientRect(), bounds = rail.getBoundingClientRect();
+            rail.scrollTo({left: rail.scrollLeft + rect.left - bounds.left + (rect.width - bounds.width)/2,
+                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+        });
         window.addEventListener('resize', function () { if (M.style.display === 'flex' && M.querySelector('.a7-p-now')) trackPrice(); });
         var sl = $('pm-slider-wrapper');
         sl.addEventListener('scroll', function () { activeIdx(); }, { passive: true });
@@ -39496,6 +39524,10 @@ html body #productModal.a7 .pm-sticky-btn:disabled::before { display: none; }
         var now = M.querySelector('.a7-p-now');
         var top = parseFloat(getComputedStyle(M.querySelector('.pm-img-header')).paddingTop) || 0;
         var dock = M.querySelector('.pm-sticky-bar').offsetHeight;
+        // Match the observer before the first paint, including rapid product switches.
+        var rect = now.getBoundingClientRect();
+        var visible = Math.min(rect.bottom, M.clientHeight - dock) - Math.max(rect.top, top);
+        M.classList.toggle('pd-price-visible', rect.height > 0 && visible >= rect.height * .55);
         priceObserver = new IntersectionObserver(function (entries) {
             if (!M.contains(now)) return;
             var e = entries[entries.length - 1];
@@ -41464,7 +41496,7 @@ html:root body #productModal.a7 {
  background:#0b0c0e!important;scroll-padding-bottom:98px;scroll-behavior:auto;
 }
 @supports(height:1svh){html:root body #productModal.a7{--pd-frame:min(73vw,32svh,440px)}}
-html:root body #productModal.a7:not(.m-closing){animation:none!important}
+html:root body #productModal.a7{animation:none!important}
 html:root body #productModal.a7 .pm-img-header{
  flex:none!important;height:calc(var(--pd-top) + var(--pd-frame) + 22px)!important;min-height:0!important;max-height:none!important;
  padding:var(--pd-top) 0 22px!important;box-sizing:border-box!important;transition:none!important;
@@ -41518,7 +41550,50 @@ html:root body #productModal.a7 #pm-stock > span,html:root body #productModal.a7
 html:root body #productModal.a7 .a7-st::before{width:7px;height:7px}
 html:root body #productModal.a7 #pm-stock > div:not(#dynamic-stock-info){border:0!important;padding:10px 0 0!important}
 html:root body #productModal.a7 #pm-stock p{color:#e4e2dd!important;margin:0 0 9px!important;font-size:14px!important}
-html:root body #productModal.a7 #pm-car-options{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(135px,100%),1fr));gap:7px!important}
+/* Compact model picker. Touch scroll browses, a tap commits the selection. */
+html:root body #productModal.a7 #pm-car-options{
+ display:flex!important;flex-flow:row nowrap!important;gap:7px!important;
+ width:100%;min-width:0;max-width:100%;box-sizing:border-box;
+ padding:3px 0 5px!important;overflow-x:auto;overflow-y:hidden;
+ overscroll-behavior-x:contain;scroll-snap-type:x proximity;
+ scrollbar-width:none;touch-action:pan-x pan-y!important
+}
+#pm-car-options::-webkit-scrollbar{display:none}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn{
+ position:relative;isolation:isolate;overflow:hidden;scroll-snap-align:center;
+ flex:0 0 auto!important;width:auto!important;max-width:none!important;min-width:0!important;
+ min-height:36px!important;height:36px!important;padding:0 14px!important;
+ white-space:nowrap!important;font-size:13px!important;font-weight:650!important;
+ border-radius:999px!important;background:#1c1d21!important;color:#eeeef1!important;
+ box-shadow:inset 0 0 0 1px #ffffff14!important;touch-action:pan-x pan-y!important;
+ transition:color .14s,transform .16s,box-shadow .18s!important;
+}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn::after{
+ content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+ background:linear-gradient(115deg,#ffe394,#efbf45 78%,#e9ae30);
+ transform:scaleX(0);transform-origin:left center;opacity:0;
+ transition:transform .23s cubic-bezier(.22,.8,.22,1),opacity .13s;pointer-events:none
+}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected{
+ color:#231803!important;box-shadow:0 2px 6px #eab33626!important;padding:0 8px 0 20px!important
+}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected::before{left:6px;width:12px;height:12px;margin-top:-6px}
+html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected::after{transform:scaleX(1);opacity:1}
+#pm-car-options button:focus-visible{outline:2px solid #ffdf87;outline-offset:-2px}
+@media(prefers-reduced-motion:reduce){
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn,
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn::after{transition:none!important}
+}
+html body #pmz-close,html body #pmz-count{top:calc(var(--safe-top,0px) + 10px)}
+#pmz .pd-preview{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;pointer-events:none}
+
+#pmz .pd-preview[hidden]{display:none!important}
+@media(min-width:410px){
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn{padding-inline:17px!important}
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected{padding-inline:24px 10px!important}
+ html:root body #productModal.a7 #pm-stock #pm-car-options .pm-car-btn.selected::before{left:9px}
+}
+
 html:root body #productModal.a7 #pm-stock :is(.pm-car-btn,.pm-size-btn){
  font-size:14px!important;min-height:43px!important;padding:7px 8px!important;border-radius:12px!important;
  white-space:normal!important;overflow-wrap:anywhere;line-height:1.22!important;background:#1c1d21!important;box-shadow:inset 0 0 0 1px var(--pd-line)!important;
