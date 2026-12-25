@@ -192,7 +192,7 @@
     }
 
     function sigOf(list) {
-        return list.map(function (b) { return b.img + '|' + (b.partner ? 1 : 0); }).join('~');
+        return JSON.stringify(list.map(function (b) { return [b.img, !!b.partner, b.alt || '']; }));
     }
 
     /**
@@ -219,6 +219,8 @@
         // aks holda baza bo'sh bo'lsa slider bekordan-bekorga qayta chizilib
         // rasmlar "miltillab" ketardi (opacity 0 -> 1 qaytadan).
         _sliderSig = sigOf(DEFAULTS);
+        // Keep the offline defaults available when the database cannot respond.
+        setTimeout(function () { if (!S.loaded) sl.removeAttribute('data-pending'); }, 3500);
     }
 
     /** Bosh sahifada ko'rinadigan ro'yxat. */
@@ -230,36 +232,111 @@
         return DEFAULTS;
     }
 
+    var bannerRevision = 0, cancelStage = null;
     function renderSlider() {
         var sl = $('main-slider');
         if (!sl) return;
-        var list = visibleList();
-        var sig = sigOf(list);
-        if (sig === _sliderSig) return;      // o'zgarish yo'q — rasmlarni qayta yuklamaymiz
-        _sliderSig = sig;
-
-        // Baza to'ldirilgan, lekin HAMMASI yashirilgan — slayderni butunlay
-        // olib qo'yamiz. Bo'sh ramka "sahifa buzilgan" hissini beradi.
+        var list = visibleList(), sig = sigOf(list);
+        var rev = ++bannerRevision;
+        if (cancelStage) cancelStage();
+        function reveal() { sl.removeAttribute('data-pending'); }
+        if (sig === _sliderSig) { reveal(); return; }
         var box = sl.parentNode;
-        if (box && box.classList && box.classList.contains('slider-container')) {
-            box.style.display = list.length ? '' : 'none';
+        if (!list.length) {
+            box.setAttribute('data-empty', '');
+            sl.replaceChildren();
+            _sliderSig = sig;
+            if (sl.__rotation) sl.__rotation.set(0);
+            reveal();
+            return;
         }
-        if (!list.length) { sl.innerHTML = ''; return; }
-
-        sl.innerHTML = list.map(function (b, i) {
-            return '<img src="' + E(displayUrl(b.img)) + '"' +
-                ' data-full="' + E(b.img) + '"' +
-                ' data-partner="' + (b.partner ? '1' : '0') + '"' +
-                ' alt="' + E(b.alt) + '" decoding="async"' +
-                (i === 0 ? ' fetchpriority="high"' : ' loading="lazy" fetchpriority="low"') +
-                ' onload="this.style.opacity=1"' +
-                ' onerror="window._imgFallback && window._imgFallback(this)">';
-        }).join('');
-        sl.scrollLeft = 0;
-    if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
-        // Nuqta indikatorini va «HAMKORLIK» belgisini yangi slaydlarga moslaymiz
-        try { if (window.refreshHomeSliderDots) window.refreshHomeSliderDots(); } catch (e) {}
-        try { if (window.updatePartnerBadge) window.updatePartnerBadge(); } catch (e) {}
+        var old = Array.from(sl.children);
+        function source(im) { return im && (im.getAttribute('data-full') || im.getAttribute('src')); }
+        function selected() {
+            var index = sl.clientWidth ? Math.round(sl.scrollLeft / sl.clientWidth) : (sl.__rotation ? sl.__rotation.position() : 0);
+            var match = list.findIndex(function (b) { return b.img === source(old[index]); });
+            return match < 0 ? 0 : match;
+        }
+        function loaded(im) { return im && im.complete && im.naturalWidth > 0; }
+        function make(b, urgent) {
+            var im = document.createElement('img');
+            im.decoding = 'async';
+            im.fetchPriority = urgent ? 'high' : 'low';
+            im.loading = urgent ? 'eager' : 'lazy';
+            im.setAttribute('data-full', b.img);
+            im.onload = function () { im.style.opacity = '1'; };
+            im.onerror = function () { if (window._imgFallback) window._imgFallback(im); };
+            return im;
+        }
+        function commit(ready, index, fallback) {
+            if (rev !== bannerRevision) return;
+            var used = new Set(), active = fallback >= 0 ? fallback : selected();
+            var nodes = list.map(function (b, i) {
+                var im = i === index ? ready : old.find(function (el) {
+                    return !used.has(el) && source(el) === b.img && loaded(el);
+                });
+                if (!im) { im = make(b, i === active); im.src = displayUrl(b.img); }
+                im.alt = b.alt || '';
+                im.setAttribute('data-partner', b.partner ? '1' : '0');
+                if (loaded(im)) im.style.opacity = '1';
+                used.add(im);
+                return im;
+            });
+            // Only change slide membership. Navigation owns the section's display style.
+            if (nodes.length !== old.length || nodes.some(function (im, i) { return old[i] !== im; })) sl.replaceChildren.apply(sl, nodes);
+            box.removeAttribute('data-empty');
+            _sliderSig = sig;
+            if (sl.__rotation) sl.__rotation.set(active);
+            if (sl.clientWidth) sl.scrollLeft = active * sl.clientWidth;
+            reveal();
+            if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
+            if (window.refreshHomeSliderDots) window.refreshHomeSliderDots();
+            if (window.updatePartnerBadge) window.updatePartnerBadge();
+        }
+        var index = selected(), item = list[index];
+        if (old.some(function (im) { return loaded(im) && source(im) === item.img; })) {
+            commit(null, -1); return;
+        }
+        // Keep the painted frame until a replacement is decoded. Ignore stale snapshots.
+        var primary = make(item, true), backup, finished = false, hedge, limit;
+        var url = displayUrl(item.img);
+        function stop() {
+            finished = true;
+            clearTimeout(hedge); clearTimeout(limit);
+            primary.onload = primary.onerror = null;
+            if (backup) backup.onload = backup.onerror = null;
+            cancelStage = null;
+        }
+        function accept(im) {
+            function paint() {
+                if (finished || rev !== bannerRevision || !loaded(im)) return;
+                stop();
+                commit(im, index);
+            }
+            if (typeof im.decode === 'function') im.decode().then(paint, paint); else paint();
+        }
+        function retry() {
+            if (finished || backup) return;
+            var safe = window._safeImg ? window._safeImg(item.img) : item.img;
+            if (!safe || url === safe) return;
+            backup = make(item, true);
+            backup.onload = function () { accept(backup); };
+            backup.onerror = null;
+            backup.src = safe;
+        }
+        cancelStage = stop;
+        primary.onload = function () { accept(primary); };
+        primary.onerror = retry;
+        hedge = setTimeout(retry, 1500);
+        limit = setTimeout(function () {
+            if (finished) return;
+            stop();
+            reveal();
+            // A broken first image must not suppress the rest of a new catalogue.
+            var other = list.findIndex(function (b, i) { return i !== index && old.some(function (el) { return source(el) === b.img && loaded(el); }); });
+            commit(null, -1, other);
+        }, 8000);
+        primary.src = url;
     }
 
     /* «HAMKORLIK» belgisi endi MA'LUMOTGA bog'liq.
@@ -339,6 +416,7 @@
             }, function () {
                 // Ruxsat yo'q yoki oflayn — standart bannerlar ko'rinib turadi
                 S.loaded = false;
+                var slider = $('main-slider'); if (slider) slider.removeAttribute('data-pending');
             });
         } catch (e) {}
     }

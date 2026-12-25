@@ -4,6 +4,10 @@
         var root = document.documentElement;
         root.classList.add('a1-boot');
         root.setAttribute('data-theme', 'dark');
+        try {
+            var savedCard = localStorage.getItem('avto_card_style');
+            if (['market','appstore','classic'].indexOf(savedCard) !== -1) window.__cardStyle = savedCard;
+        } catch (e) {}
 
         var T0 = Date.now();
         var CACHE_ENTER_MS = 8000;   // kesh bor, server javob bermayapti -> keshdan kiramiz

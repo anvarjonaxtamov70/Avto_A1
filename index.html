@@ -71,6 +71,8 @@
         html { background: #000; }
         /* Yuklanayotganda welcome'dan boshqa HAMMA narsa ko'rinmas (lekin joylashuv/hisob-kitob davom etadi) */
         html.a1-boot body > :not(#welcome-screen) { visibility: hidden !important; }
+        html.a1-boot body > .container { opacity: 0 !important; pointer-events: none !important; }
+        html.a1-boot .container, html.a1-boot .container * { transition: none !important; }
         /* Kutish holati: progress cheksiz "yugurib" turadi */
         #welcome-screen.wl-wait .wl-progress { opacity: 1 !important; }
         #welcome-screen.wl-wait .wl-progress i { width: 40% !important; transform: none; animation: wlIndet 1.25s cubic-bezier(.45,.05,.55,.95) infinite !important; }
@@ -91,6 +93,10 @@
         var root = document.documentElement;
         root.classList.add('a1-boot');
         root.setAttribute('data-theme', 'dark');
+        try {
+            var savedCard = localStorage.getItem('avto_card_style');
+            if (['market','appstore','classic'].indexOf(savedCard) !== -1) window.__cardStyle = savedCard;
+        } catch (e) {}
 
         var T0 = Date.now();
         var CACHE_ENTER_MS = 8000;   // kesh bor, server javob bermayapti -> keshdan kiramiz
@@ -1278,9 +1284,9 @@
         .verify-icon svg { width: 10px; height: 10px; fill: #1a1205; }
         .header p { font-size: 11px; color: var(--text-muted); font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; margin-top: 5px; }
         .slider-container { width: calc(100% - 40px); margin: 0 20px 25px; overflow: hidden; border-radius: 16px; border: 1px solid var(--glass-border); }
-        .slider { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; scrollbar-width: none; }
+        .slider { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: auto; scrollbar-width: none; }
         .slider::-webkit-scrollbar { display: none; }
-        .slider img { flex: 0 0 100%; width: 100%; height: 160px; object-fit: cover; scroll-snap-align: start; opacity: 0; transition: opacity 0.5s ease; }
+        .slider img { flex: 0 0 100%; width: 100%; height: 100%; object-fit: cover; scroll-snap-align: start; opacity: 0; transition: none; }
         .search-input-container { position: relative; width: calc(100% - 40px); margin: 0 20px 15px; }
         .search-box { width: 100%; padding: 14px 40px 14px 20px; border-radius: 20px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.05); color: var(--text-main); outline: none; box-sizing: border-box; font-size: 15px; transition: 0.3s; backdrop-filter: blur(10px); }
         .search-box:focus { border-color: var(--luxury-gold); background: rgba(255, 255, 255, 0.08); box-shadow: 0 8px 20px rgba(0,0,0,0.3); }
@@ -2712,15 +2718,29 @@
             pointer-events: none;
         }
 
-      .slider img { 
-            width: 100% !important; 
-            height: auto !important;
-            
-            /* 🔥 SEHR SHU YERDA: Fibonachi (Golden Ratio) qoidasi bo'yicha aniq kesish */
-            aspect-ratio: 1.618 / 1 !important; 
-            /* Agar buning bo'yi hali ham uzun tuyulsa, "kino" uslubiga o'tamiz: aspect-ratio: 21 / 9 !important; qilib qo'yishingiz mumkin */
-            
-            object-fit: cover !important; 
+        /* The frame, not the incoming bitmap, owns the layout. */
+        #a1-legacy-home-slider {
+            position: relative; box-sizing: border-box; aspect-ratio: 1.618 / 1;
+            min-width: 0; min-height: 0; flex: none; isolation: isolate;
+            overflow: hidden; background: #101012;
+            transform: none !important; transition: none !important;
+        }
+        #a1-legacy-home-slider[data-empty] { display: none !important; }
+        #main-slider {
+            position: absolute; inset: 0; width: 100%; height: 100%;
+            min-height: 0; overflow-y: hidden; overscroll-behavior-x: contain;
+            scroll-behavior: auto; overflow-anchor: none;
+        }
+        #main-slider > img {
+            display: block; flex: 0 0 100%; min-width: 0; min-height: 0;
+            width: 100% !important; height: 100% !important; max-height: 100%;
+            aspect-ratio: auto !important; object-fit: cover !important;
+            transform: none !important; transition: none !important;
+            -webkit-user-drag: none; user-select: none;
+        }
+        #main-slider[data-pending], #main-slider[data-pending] ~ .slider-dots-bar { visibility: hidden; }
+        @supports not (aspect-ratio: 1 / 1) {
+            #a1-legacy-home-slider::before { content: ''; display: block; padding-top: 61.805%; }
         }
 
         /* 2. PREMIUM QIDIRUV (SEARCH BAR) */
@@ -5654,7 +5674,7 @@
              Bazada hech narsa bo'lmasa — aynan shu ro'yxat ko'rinadi, ya'ni
              baza o'chsa ham bosh sahifa bo'sh qolmaydi.
              `data-partner="1"` — «HAMKORLIK» belgisi shu slaydda chiqadi. -->
-        <div class="slider" id="main-slider" onscroll="updatePartnerBadge()">
+        <div class="slider" id="main-slider" data-pending="" onscroll="updatePartnerBadge()">
             <img fetchpriority="high" decoding="async" src="banners/banner1.svg" data-partner="0" onload="this.style.opacity=1" alt="AVTO A1 - biz haqimizda va bog'lanish">
             <img loading="lazy" fetchpriority="low" decoding="async" src="banners/banner2.svg" data-partner="0" onload="this.style.opacity=1" alt="Kafolatlangan - 100% haqiqiy tovar">
             <img loading="lazy" fetchpriority="low" decoding="async" src="banners/banner3.svg" data-partner="0" onload="this.style.opacity=1" alt="Rossiya va Xitoy tovarlari - sifat va keng assortiment">
@@ -11859,18 +11879,72 @@ async function changeOrderStatus(uid, orderId, newStatus) {
     function goBack() { window.history.back(); }
     function updateBtns() { let iD = historyStack.length > 1; let bB = document.getElementById('back-btn'); if(bB) bB.style.display = iD ? 'flex' : 'none'; if (iD || activeModal || searchActive) tg.BackButton.show(); else tg.BackButton.hide(); }
     updateBtns();
-    let aS = document.getElementById('main-slider'); if (aS) { setInterval(() => { if (document.hidden || activeModal || searchActive) return; if (aS.scrollWidth - aS.clientWidth <= aS.scrollLeft + 5) aS.scrollTo({ left: 0, behavior: 'smooth' }); else aS.scrollBy({ left: aS.clientWidth, behavior: 'smooth' }); }, 3500); } 
-
-    // 🤝 'HAMKORLIK' badge — faqat FARA_CLUB_SAM banneri (2-slayd, index 1) faol
-    // bo'lganda ko'rinadi. Slider scroll qilinganda (qo'lda yoki avtomat) chaqiriladi.
+    (function installHomeAutoplay(sl) {
+        if (!sl || sl.__rotation) return;
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+        let timer, held = false, visible = true, current = 0, width = sl.clientWidth;
+        function defer() {
+            clearTimeout(timer);
+            if (!held && visible && !document.hidden && !(reduced && reduced.matches)) timer = setTimeout(advance, 3500);
+        }
+        function advance() {
+            if (document.hidden || held || !visible || (reduced && reduced.matches)) return;
+            const w = sl.clientWidth, items = sl.children;
+            if (!window.__a1Booted || activeModal || searchActive || !w || items.length < 2 || sl.hasAttribute('data-pending')) return defer();
+            const i = Math.max(0, Math.min(items.length - 1, Math.round(sl.scrollLeft / w)));
+            const next = (i + 1) % items.length, photo = items[next];
+            if (photo.complete && photo.naturalWidth) {
+                // Don't sweep backwards through all intermediate photos on wrap.
+                sl.scrollTo({ left: next * w, behavior: next ? 'smooth' : 'auto' });
+            } else {
+                photo.loading = 'eager';
+                if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
+            }
+            defer();
+        }
+        function hold() { held = true; clearTimeout(timer); }
+        function release() { if (held) { held = false; defer(); } }
+        sl.__rotation = { defer, position: () => current, set: i => { current = i; defer(); } };
+        sl.addEventListener('pointerdown', hold, { passive: true });
+        window.addEventListener('pointerup', release, { passive: true });
+        window.addEventListener('pointercancel', release, { passive: true });
+        sl.addEventListener('touchstart', hold, { passive: true });
+        sl.addEventListener('touchend', release, { passive: true });
+        sl.addEventListener('touchcancel', release, { passive: true });
+        sl.addEventListener('scroll', () => {
+            if (width && width === sl.clientWidth) current = Math.max(0, Math.min(sl.children.length - 1, Math.round(sl.scrollLeft / width)));
+            defer();
+        }, { passive: true });
+        function align() {
+            const w = sl.clientWidth;
+            if (!w || width === w) return;
+            width = w;
+            sl.scrollLeft = current * w;
+            defer();
+        }
+        if (window.ResizeObserver) new ResizeObserver(align).observe(sl);
+        else window.addEventListener('resize', align);
+        if (window.IntersectionObserver) new IntersectionObserver(entries => {
+            visible = entries[entries.length - 1].isIntersecting;
+            if (!visible) held = false;
+            defer();
+        }, {threshold: 0.1}).observe(sl);
+        document.addEventListener('visibilitychange', () => { held = false; defer(); });
+        window.addEventListener('pagehide', () => clearTimeout(timer));
+        window.addEventListener('pageshow', () => { held = false; align(); defer(); });
+        window.addEventListener('a1-ready', defer);
+        if (reduced && reduced.addEventListener) reduced.addEventListener('change', defer);
+        defer();
+    })(document.getElementById('main-slider'));
+    // Keep the initial partner label consistent with the managed slides.
     window.updatePartnerBadge = function() {
         var sl = document.getElementById('main-slider');
         var badge = document.getElementById('slider-partner-badge');
         if (!sl || !badge) return;
         var w = sl.clientWidth || 1;
         var idx = Math.round(sl.scrollLeft / w);
-        // FARA_CLUB_SAM = 4-slayd (index 3). Faqat shu slaydда 'HAMKORLIK' badge ko'rinadi.
-        badge.style.opacity = (idx === 3) ? '1' : '0';
+        var photo = sl.children[idx];
+        badge.style.opacity = photo && photo.getAttribute('data-partner') === '1' ? '1' : '0';
     };
     // Boshlang'ich holat (1-banner faol -> badge yashirin)
     setTimeout(() => { if (window.updatePartnerBadge) window.updatePartnerBadge(); }, 300);
@@ -15404,7 +15478,7 @@ function initReveal() {
         });
         if (disabled() || typeof IntersectionObserver !== 'function') return;
         var obs = ensureObserver();
-        document.querySelectorAll('.luxury-card .img-wrap img:not(.ux-parallax)').forEach(function(img){
+        document.querySelectorAll('.luxury-card:not(.bm-card):not(.ac-card) .img-wrap img:not(.ux-parallax)').forEach(function(img){
             img.classList.add('ux-parallax');
             observed.add(img);
             obs.observe(img);
@@ -20945,6 +21019,7 @@ body, .info h4, .cart-info h4, button, input, textarea, select { font-family: va
     function init(){
       var slider = document.getElementById('main-slider');
       if(!slider) return;
+      if (slider.__disposeDots) slider.__disposeDots();
       var imgs = slider.querySelectorAll('img');
       if(!imgs.length) return;
 
@@ -20965,7 +21040,9 @@ body, .info h4, .cart-info h4, button, input, textarea, select { font-family: va
         (function(idx){
           d.addEventListener('click', function(){
             var w = slider.clientWidth || 1;
-            slider.scrollTo({ left: idx * w, behavior: 'smooth' });
+          if (slider.__rotation) slider.__rotation.defer();
+          var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          slider.scrollTo({ left: idx * w, behavior: reduce ? 'auto' : 'smooth' });
           });
         })(i);
         bar.appendChild(d);
@@ -20982,6 +21059,11 @@ body, .info h4, .cart-info h4, button, input, textarea, select { font-family: va
       // ADDITIV: mavjud inline onscroll="updatePartnerBadge()" saqlanadi
       slider.addEventListener('scroll', update, { passive: true });
       window.addEventListener('resize', update);
+      slider.__disposeDots = function () {
+        slider.removeEventListener('scroll', update);
+        window.removeEventListener('resize', update);
+        slider.__disposeDots = null;
+      };
       update();
     }
 
@@ -20992,7 +21074,6 @@ body, .info h4, .cart-info h4, button, input, textarea, select { font-family: va
       init();
     }
     // Rasm/maket joylashgach qayta sinxron (nuqtalar aniq chiqsin)
-    window.addEventListener('load', init);
   })();
 </script>
 
@@ -31996,7 +32077,7 @@ html.lite body .ai-luxury-btn .shogird-orbit { animation: none !important; }
     }
 
     function sigOf(list) {
-        return list.map(function (b) { return b.img + '|' + (b.partner ? 1 : 0); }).join('~');
+        return JSON.stringify(list.map(function (b) { return [b.img, !!b.partner, b.alt || '']; }));
     }
 
     /**
@@ -32023,6 +32104,8 @@ html.lite body .ai-luxury-btn .shogird-orbit { animation: none !important; }
         // aks holda baza bo'sh bo'lsa slider bekordan-bekorga qayta chizilib
         // rasmlar "miltillab" ketardi (opacity 0 -> 1 qaytadan).
         _sliderSig = sigOf(DEFAULTS);
+        // Keep the offline defaults available when the database cannot respond.
+        setTimeout(function () { if (!S.loaded) sl.removeAttribute('data-pending'); }, 3500);
     }
 
     /** Bosh sahifada ko'rinadigan ro'yxat. */
@@ -32034,36 +32117,111 @@ html.lite body .ai-luxury-btn .shogird-orbit { animation: none !important; }
         return DEFAULTS;
     }
 
+    var bannerRevision = 0, cancelStage = null;
     function renderSlider() {
         var sl = $('main-slider');
         if (!sl) return;
-        var list = visibleList();
-        var sig = sigOf(list);
-        if (sig === _sliderSig) return;      // o'zgarish yo'q — rasmlarni qayta yuklamaymiz
-        _sliderSig = sig;
-
-        // Baza to'ldirilgan, lekin HAMMASI yashirilgan — slayderni butunlay
-        // olib qo'yamiz. Bo'sh ramka "sahifa buzilgan" hissini beradi.
+        var list = visibleList(), sig = sigOf(list);
+        var rev = ++bannerRevision;
+        if (cancelStage) cancelStage();
+        function reveal() { sl.removeAttribute('data-pending'); }
+        if (sig === _sliderSig) { reveal(); return; }
         var box = sl.parentNode;
-        if (box && box.classList && box.classList.contains('slider-container')) {
-            box.style.display = list.length ? '' : 'none';
+        if (!list.length) {
+            box.setAttribute('data-empty', '');
+            sl.replaceChildren();
+            _sliderSig = sig;
+            if (sl.__rotation) sl.__rotation.set(0);
+            reveal();
+            return;
         }
-        if (!list.length) { sl.innerHTML = ''; return; }
-
-        sl.innerHTML = list.map(function (b, i) {
-            return '<img src="' + E(displayUrl(b.img)) + '"' +
-                ' data-full="' + E(b.img) + '"' +
-                ' data-partner="' + (b.partner ? '1' : '0') + '"' +
-                ' alt="' + E(b.alt) + '" decoding="async"' +
-                (i === 0 ? ' fetchpriority="high"' : ' loading="lazy" fetchpriority="low"') +
-                ' onload="this.style.opacity=1"' +
-                ' onerror="window._imgFallback && window._imgFallback(this)">';
-        }).join('');
-        sl.scrollLeft = 0;
-    if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
-        // Nuqta indikatorini va «HAMKORLIK» belgisini yangi slaydlarga moslaymiz
-        try { if (window.refreshHomeSliderDots) window.refreshHomeSliderDots(); } catch (e) {}
-        try { if (window.updatePartnerBadge) window.updatePartnerBadge(); } catch (e) {}
+        var old = Array.from(sl.children);
+        function source(im) { return im && (im.getAttribute('data-full') || im.getAttribute('src')); }
+        function selected() {
+            var index = sl.clientWidth ? Math.round(sl.scrollLeft / sl.clientWidth) : (sl.__rotation ? sl.__rotation.position() : 0);
+            var match = list.findIndex(function (b) { return b.img === source(old[index]); });
+            return match < 0 ? 0 : match;
+        }
+        function loaded(im) { return im && im.complete && im.naturalWidth > 0; }
+        function make(b, urgent) {
+            var im = document.createElement('img');
+            im.decoding = 'async';
+            im.fetchPriority = urgent ? 'high' : 'low';
+            im.loading = urgent ? 'eager' : 'lazy';
+            im.setAttribute('data-full', b.img);
+            im.onload = function () { im.style.opacity = '1'; };
+            im.onerror = function () { if (window._imgFallback) window._imgFallback(im); };
+            return im;
+        }
+        function commit(ready, index, fallback) {
+            if (rev !== bannerRevision) return;
+            var used = new Set(), active = fallback >= 0 ? fallback : selected();
+            var nodes = list.map(function (b, i) {
+                var im = i === index ? ready : old.find(function (el) {
+                    return !used.has(el) && source(el) === b.img && loaded(el);
+                });
+                if (!im) { im = make(b, i === active); im.src = displayUrl(b.img); }
+                im.alt = b.alt || '';
+                im.setAttribute('data-partner', b.partner ? '1' : '0');
+                if (loaded(im)) im.style.opacity = '1';
+                used.add(im);
+                return im;
+            });
+            // Only change slide membership. Navigation owns the section's display style.
+            if (nodes.length !== old.length || nodes.some(function (im, i) { return old[i] !== im; })) sl.replaceChildren.apply(sl, nodes);
+            box.removeAttribute('data-empty');
+            _sliderSig = sig;
+            if (sl.__rotation) sl.__rotation.set(active);
+            if (sl.clientWidth) sl.scrollLeft = active * sl.clientWidth;
+            reveal();
+            if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
+            if (window.refreshHomeSliderDots) window.refreshHomeSliderDots();
+            if (window.updatePartnerBadge) window.updatePartnerBadge();
+        }
+        var index = selected(), item = list[index];
+        if (old.some(function (im) { return loaded(im) && source(im) === item.img; })) {
+            commit(null, -1); return;
+        }
+        // Keep the painted frame until a replacement is decoded. Ignore stale snapshots.
+        var primary = make(item, true), backup, finished = false, hedge, limit;
+        var url = displayUrl(item.img);
+        function stop() {
+            finished = true;
+            clearTimeout(hedge); clearTimeout(limit);
+            primary.onload = primary.onerror = null;
+            if (backup) backup.onload = backup.onerror = null;
+            cancelStage = null;
+        }
+        function accept(im) {
+            function paint() {
+                if (finished || rev !== bannerRevision || !loaded(im)) return;
+                stop();
+                commit(im, index);
+            }
+            if (typeof im.decode === 'function') im.decode().then(paint, paint); else paint();
+        }
+        function retry() {
+            if (finished || backup) return;
+            var safe = window._safeImg ? window._safeImg(item.img) : item.img;
+            if (!safe || url === safe) return;
+            backup = make(item, true);
+            backup.onload = function () { accept(backup); };
+            backup.onerror = null;
+            backup.src = safe;
+        }
+        cancelStage = stop;
+        primary.onload = function () { accept(primary); };
+        primary.onerror = retry;
+        hedge = setTimeout(retry, 1500);
+        limit = setTimeout(function () {
+            if (finished) return;
+            stop();
+            reveal();
+            // A broken first image must not suppress the rest of a new catalogue.
+            var other = list.findIndex(function (b, i) { return i !== index && old.some(function (el) { return source(el) === b.img && loaded(el); }); });
+            commit(null, -1, other);
+        }, 8000);
+        primary.src = url;
     }
 
     /* «HAMKORLIK» belgisi endi MA'LUMOTGA bog'liq.
@@ -32143,6 +32301,7 @@ html.lite body .ai-luxury-btn .shogird-orbit { animation: none !important; }
             }, function () {
                 // Ruxsat yo'q yoki oflayn — standart bannerlar ko'rinib turadi
                 S.loaded = false;
+                var slider = $('main-slider'); if (slider) slider.removeAttribute('data-pending');
             });
         } catch (e) {}
     }
