@@ -156,9 +156,10 @@
        ota oyna yashiriladi, yangisi flex bo'ladi, history'ga pushState.
        (popstate handleri qaytishni o'zi hal qiladi — yuqorida ro'yxatga qo'shildi) */
     function openSheet(id, fromId) {
-        if (fromId && $(fromId)) $(fromId).style.display = 'none';
+        if (typeof activeModal !== 'undefined' && activeModal === id) return false;
         var m = $(id);
         if (!m) return false;
+        if (fromId && $(fromId)) $(fromId).style.display = 'none';
         m.style.display = 'flex';
         m.scrollTop = 0;
         document.body.style.overflow = 'hidden';
@@ -1994,14 +1995,14 @@
                 (CS.view.length - CS.limit) + ' ta mijoz &middot; pastga suring</span></div>';
         }
         box.innerHTML = html;
-        // Animatsiya faqat segment/saralash/ochilishda — qidiruvda har harf bosilganda
-        // kartalar qayta "sakrasa" ko'z charchaydi.
-        if (CS.animate) { stagger(box.querySelectorAll('.cx-row'), 30, 12); CS.animate = false; }
-        else {
-            Array.prototype.forEach.call(box.querySelectorAll('.cx-row'), function (n) {
-                n.style.animation = 'none';
-            });
-        }
+        CS.animate = false;
+
+
+
+
+
+
+
     }
 
     function renderShell() {
@@ -2391,6 +2392,7 @@
 
     function openCustomers() {
         if (!amAdmin()) { toast('Bu bo\'lim faqat admin uchun', 'warning'); return; }
+        if (typeof activeModal !== 'undefined' && activeModal === 'adminCustomersModal') return;
         var box = $('admin-customers-list');
         if (box) box.innerHTML = (window._skel ? window._skel(6, 96) : '<p style="text-align:center;">Yuklanmoqda...</p>');
         // Eski (mayda) qidiruv qatorini yashiramiz — yangi panel o'z inputini yasaydi
@@ -2402,8 +2404,10 @@
     }
 
     /** Mijozlarni bazadan (qayta) o'qib chizadi — oynani qayta ochmasdan (history'ga yozmaydi). */
+    var customerRevision = 0;
     function loadCustomers() {
         var box = $('admin-customers-list');
+        var revision = ++customerRevision;
         var snapP = window._getUsersSnap
             ? window._getUsersSnap()
             : DB().ref('users').once('value');
@@ -2414,6 +2418,7 @@
             : Promise.resolve({});
 
         Promise.all([snapP, blkP]).then(function (r) {
+            if (revision !== customerRevision) return;
             var snap = r[0];
             window._blockedMap = r[1] || {};
             CS.all = buildCustomers(snap);
@@ -2421,6 +2426,7 @@
             applyFilters();
             renderShell();
         }).catch(function (err) {
+            if (revision !== customerRevision) return;
             if (box) {
                 box.innerHTML = '<div class="cst-empty"><span class="ic">\u26A0\uFE0F</span><b>O\'qib bo\'lmadi</b><p>' +
                     E((err && err.message) || 'Bazaga ulanish xatosi') + '</p></div>';

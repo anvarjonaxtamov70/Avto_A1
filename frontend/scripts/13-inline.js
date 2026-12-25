@@ -1769,6 +1769,7 @@ function showToast(m, t = 'success') {
     function deleteProduct() { let id = parseInt(document.getElementById('edit-id').value); tg.showConfirm("O'chirasizmi?", function(ok) { if(!ok) return; window._rewriteProductsSafely(function(fresh){ return fresh.filter(x => x.id !== id); }).then(() => { showToast("O'chirildi!"); closeModal(); }).catch(() => showToast("Saqlashda xato!", "warning")); }); }
 
     function openAdminInventory() {
+    if (activeModal === 'adminInventoryModal') return;
         document.getElementById('adminModal').style.display = 'none'; let aI = document.getElementById('adminInventoryModal'); aI.style.display = 'flex'; activeModal = 'adminInventoryModal'; window.history.pushState({ modal: 'adminInventoryModal' }, "");
         let invS = document.getElementById('inv-search'); if (invS) invS.value = '';
         window.invFilter = 'all';
@@ -3646,6 +3647,7 @@ window._aoSortOrders = function (arr) {
         });
     };
   function openAdminOrders() { 
+    if (activeModal === 'adminOrdersModal') return;
     try { if (window._aoHideDetail) window._aoHideDetail(); } catch (e) {}
     document.getElementById('adminModal').style.display = 'none'; 
     let aM = document.getElementById('adminOrdersModal'); 
@@ -5914,6 +5916,7 @@ window.animateValue = (id, end) => {
     window.requestAnimationFrame(step);
 };
 window.openAdminStats = () => {
+    if (activeModal === 'adminStatsModal') return;
     document.getElementById('adminModal').style.display = 'none';
     let sM = document.getElementById('adminStatsModal');
     sM.style.display = 'flex';
@@ -5921,11 +5924,15 @@ window.openAdminStats = () => {
     window.history.pushState({ modal: 'adminStatsModal' }, "");
 
     let c = document.getElementById('admin-stats-content');
+    const revision = c.__statsRevision = (c.__statsRevision || 0) + 1;
     c.innerHTML = '<p style="text-align:center; margin-top:30px;"><span class="hourglass" style="transform:scale(0.5); display:inline-block;"></span><br><span style="color:var(--luxury-gold); font-size:12px; margin-top:10px; display:block;">Hisob-kitob qilinmoqda...</span></p>';
 
     window._getUsersSnap().then((s) => {
+        if (c.__statsRevision !== revision || activeModal !== 'adminStatsModal') return;
         window._statsUsers = s.exists() ? s.val() : {};
         window._renderStats();
+    }).catch(() => {
+        if (c.__statsRevision === revision && activeModal === 'adminStatsModal') c.textContent = 'Statistika yuklanmadi. Qayta ochib ko‘ring.';
     });
 };
 
@@ -7169,11 +7176,15 @@ window._draftResetFilter = function () {
 };
 
 window.openAdminDrafts = () => {
-    document.getElementById('adminModal').style.display = 'none';
+    if (activeModal === 'adminDraftsModal') return;
+    const fromBulk = activeModal === 'aiBulkModal';
+    const parent = document.getElementById(fromBulk ? 'aiBulkModal' : 'adminModal');
+    if (parent) parent.style.display = 'none';
     let m = document.getElementById('adminDraftsModal');
     m.style.display = 'flex';
     activeModal = 'adminDraftsModal';
-    window.history.pushState({ modal: 'adminDraftsModal' }, "");
+    if (fromBulk) window.history.replaceState({ modal: 'adminDraftsModal' }, '');
+    else window.history.pushState({ modal: 'adminDraftsModal' }, '');
     showDraftFolders();
 };
 
@@ -7276,6 +7287,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
     if (filterBrand) window.currentDraftFilter = filterBrand;
     let q = document.getElementById('draft-search-input').value.toLowerCase().trim();
     let c = document.getElementById('admin-drafts-list');
+    if (c.__a1Rows) c.__a1Rows();
     
     let drafts = productsDB.filter(p => p && catalogRenderId(p.id) !== null && p.is_draft === true && (p.batch_id || "Boshqalar") === window.currentDraftFolder);
     let totalInFolder = drafts.length;   // marka filtridan OLDINGI son
@@ -7317,7 +7329,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
         return;
     }
 
-    c.innerHTML = drafts.map(p => {
+    window._a1AdminRows(c, drafts, p => {
         const safeId = catalogRenderId(p.id);
         let firstCat = (p.categories && p.categories[0]) ? p.categories[0].split('-').slice(0,2).join(' ').toUpperCase().replace(/CHEVY/g, 'CHEVROLET') : '';
         let conflictBadge = p.has_conflict ? `<div style="color:#ff453a; font-size:10px; font-weight:bold; margin-bottom:4px;">⚠️ DUBLIKAT (Eskisi yashirildi)</div>` : '';
@@ -7335,7 +7347,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
             </div>
         </div>
         `;
-    }).join('');
+    }, '');
 };
 
 window.editDraft = (id) => {
@@ -9867,7 +9879,12 @@ window.invToggleSelect = (el, id) => {
     try { if (typeof _hap === 'function') _hap('selection'); } catch(e){}
     invUpdateBulkBar();
 };
-window.invSelectedIds = () => Object.keys(window._invSelected).map(k => parseInt(k)).filter(id => productsDB.some(p => p.id === id));
+window.invSelectedIds = () => {
+    const keys = Object.keys(window._invSelected);
+    if (!keys.length) return [];
+    const live = new Set(productsDB.filter(Boolean).map(p => p.id));
+    return keys.map(k => parseInt(k, 10)).filter(id => live.has(id));
+};
 window.invClearSelection = () => { window._invSelected = {}; renderAdminInventory(); };
 /**
  * 📋 OMBORDA HOZIR KO'RINAYOTGAN tovarlar ro'yxati (qidiruv + chip filtri).
@@ -9924,7 +9941,7 @@ window.invUpdateBulkBar = () => {
     let bar = document.getElementById('inv-bulk-bar');
     let cnt = document.getElementById('inv-bulk-count');
     if (!bar) return;
-    if (ids.length > 0) { bar.style.display = 'block'; if (cnt) cnt.innerText = ids.length + " ta belgilandi"; }
+    if (ids.length > 0) { bar.style.display = 'block'; if (cnt) cnt.textContent = ids.length + " ta belgilandi"; }
     else { bar.style.display = 'none'; }
 };
 window._afterBulk = () => {
@@ -9986,6 +10003,39 @@ window.invBulkDelete = () => {
     else if (confirm(ids.length + " ta tovarni o'chirasizmi?")) doDel();
 };
 
+
+    // Keep the first viewport cheap. Later frames append new rows only, so
+    // typing in a stock input or selecting a checkbox keeps its DOM state.
+    window._a1AdminRows = function (box, items, render, prefix, decorate) {
+        if (box.__a1Rows) box.__a1Rows();
+        var cursor = 0, frame = 0, tail, cancelled = false;
+        var incremental = items.length > 32 && window.requestAnimationFrame && box.replaceChildren;
+        function stop() {
+            cancelled = true;
+            if (frame) window.cancelAnimationFrame(frame);
+            if (box.__a1Rows === stop) delete box.__a1Rows;
+        }
+        function paint() {
+            frame = 0;
+            if (cancelled || (cursor && (box.lastElementChild !== tail || !box.isConnected))) return stop();
+            var start = cursor;
+            cursor = incremental ? Math.min(items.length, start + (start ? 32 : 20)) : items.length;
+            var slice = items.slice(start, cursor);
+            var html = (start ? '' : prefix) + slice.map(render).join('');
+            if (!box.replaceChildren) { box.innerHTML = html; return stop(); }
+            var template = document.createElement('template');
+            template.innerHTML = html;
+            if (decorate) decorate(template.content, slice);
+            if (start) box.appendChild(template.content);
+            else box.replaceChildren(template.content);
+            tail = box.lastElementChild;
+            if (cursor < items.length) frame = window.requestAnimationFrame(paint);
+            else stop();
+        }
+        box.__a1Rows = stop;
+        paint();
+    };
+
 window.renderAdminInventory = () => {
     let c = document.getElementById('admin-inventory-list');
     if (!c) return;
@@ -9998,26 +10048,28 @@ window.renderAdminInventory = () => {
 
     // #30: ombor xulosasi (qoralama bo'lmaganlar bo'yicha)
     let _live = productsDB.filter(p => p && !p.is_draft);
-    let _lowCount = _live.filter(p => { let s = _stockOf(p); return s > 0 && s <= 3; }).length;
-    let _outCount = _live.filter(p => _stockOf(p) <= 0).length;
+    const stocks = new Map();
+    let _lowCount = 0, _outCount = 0;
+    for (const p of _live) { const s = _stockOf(p); stocks.set(p, s); if (s <= 0) _outCount++; else if (s <= 3) _lowCount++; }
+    const rankOf = p => _rank(stocks.has(p) ? stocks.get(p) : _stockOf(p));
 
     // Filtr mantiqi `_invVisibleItems()` da — «Hammasini belgilash» ham
     // AYNI ro'yxatdan foydalanadi (ikki joyda ikki xil natija bo'lmasin).
     let items = window._invVisibleItems();
 
-    items = items.filter(p => p && catalogRenderId(p.id) !== null).sort((a, b) => _rank(_stockOf(a)) - _rank(_stockOf(b)));
+    items = items.filter(p => p && catalogRenderId(p.id) !== null).sort((a, b) => rankOf(a) - rankOf(b));
 
     // Ko'rinayotgan tovar soni — «Hammasini belgilash» nimani qamrashini
     // xo'jayin OLDINDAN bilishi uchun.
     try {
         let vc = document.getElementById('inv-visible-count');
-        if (vc) vc.innerText = items.length + " ta tovar ko'rinmoqda";
+        if (vc) vc.textContent = items.length + " ta tovar ko'rinmoqda";
         // Tugma matni holatga qarab o'zgaradi — bosishdan oldin nima
         // bo'lishini bilib turadi.
         let sb = document.getElementById('inv-selall-btn');
         if (sb) {
             let allOn = items.length > 0 && items.every(p => p && p.id != null && window._invSelected[p.id]);
-            sb.innerText = allOn ? "Belgilashni bekor qilish" : "Hammasini belgilash";
+            sb.textContent = allOn ? "Belgilashni bekor qilish" : "Hammasini belgilash";
         }
     } catch (e) {}
 
@@ -10028,13 +10080,14 @@ window.renderAdminInventory = () => {
         <div class="inv2-stat inv2-stat-out"><b>${_outCount}</b><span>Tugagan</span></div>
     </div>`;
 
+    if (c.__a1Rows) c.__a1Rows();
     if (items.length === 0) {
         c.innerHTML = summaryHtml + '<p class="iv-empty">Tovar topilmadi</p>';
         invUpdateBulkBar();
         return;
     }
 
-    c.innerHTML = summaryHtml + items.map(p => {
+    window._a1AdminRows(c, items, p => {
         const safeId = catalogRenderId(p.id);
         let checked = window._invSelected[p.id] ? 'checked' : '';
         let selCls = window._invSelected[p.id] ? ' inv-selected' : '';
@@ -10074,7 +10127,7 @@ window.renderAdminInventory = () => {
                 </div>
             </div>`;
         }
-    }).join('');
+    }, summaryHtml);
     invUpdateBulkBar();
 };
 

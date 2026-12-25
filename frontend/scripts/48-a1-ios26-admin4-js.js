@@ -160,20 +160,23 @@
         }
     }
 
-    function bulkRows() {
-        var list = $('bd-list'); if (!list) return;
-        var all = db();
-        list.querySelectorAll('.inventory-item').forEach(function (row) {
-            if (row.__a4) return; row.__a4 = 1;
+    window._a1BulkThumbs = function (fragment, items) {
+        fragment.querySelectorAll('.inventory-item').forEach(function (row, i) {
             var cb = row.querySelector('input.inv-check'); if (!cb) return;
-            var mm = /bdToggle\(this,\s*(-?\d+)\)/.exec(cb.getAttribute('onchange') || '');
-            var p = mm ? all.find(function (x) { return x && x.id === parseInt(mm[1], 10); }) : null;
+            var p = items[i];
+
+
+
+
+
+
+
             var src = p ? (p.img || (Array.isArray(p.images) && p.images[0]) || p.image || '') : '';
             var th = el('i', 'a4-th', src ? '' : IC.box);
             if (src) { var im = new Image(); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.src = src; im.onerror = function () { th.innerHTML = IC.box; }; th.appendChild(im); }
             cb.insertAdjacentElement('afterend', th);
         });
-    }
+    };
 
     function wrapBulk() {
         if (typeof window.openBulkDiscount === 'function' && !window.openBulkDiscount.__a4) {
@@ -186,11 +189,11 @@
             window.bdPreview = function () { var r = p.apply(this, arguments); try { bulkSync(); } catch (e) {} return r; };
             window.bdPreview.__a4 = 1;
         }
-        if (typeof window.renderBulkDiscount === 'function' && !window.renderBulkDiscount.__a4) {
-            var rb = window.renderBulkDiscount;
-            window.renderBulkDiscount = function () { var r = rb.apply(this, arguments); try { bulkRows(); } catch (e) {} return r; };
-            window.renderBulkDiscount.__a4 = 1;
-        }
+
+
+
+
+
     }
 
     /* ── 3. Markalar + Yangi marka ── */

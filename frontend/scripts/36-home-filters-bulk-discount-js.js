@@ -219,10 +219,13 @@
   };
 
   function bdSelectedIds() {
-    return Object.keys(BD.sel)
+        var keys = Object.keys(BD.sel);
+        if (!keys.length) return [];
+        var live = new Set((window.productsDB || []).filter(Boolean).map(function (p) { return p.id; }));
+        return keys
       .map(function (k) { return parseInt(k, 10); })
       .filter(function (id) {
-        return (window.productsDB || []).some(function (p) { return p && p.id === id; });
+                return live.has(id);
       });
   }
   window._bdSelectedIds = bdSelectedIds;
@@ -289,10 +292,11 @@
     lines += '<div style="margin-top:6px; color:var(--text-muted);">Narxlar mingga yaxlitlanadi. '
       + (h ? ('Muddat: <b>' + h + ' soat</b>.') : 'Muddat: <b>muddatsiz</b>.') + '</div>';
 
-    var already = ids.filter(function (id) {
-      var p = (window.productsDB || []).find(function (x) { return x && x.id === id; });
-      return isPromo(p);
-    }).length;
+        var promoIds = new Set((window.productsDB || []).filter(function (p) { return p && isPromo(p); }).map(function (p) { return p.id; }));
+        var already = ids.filter(function (id) { return promoIds.has(id); }).length;
+
+
+
     if (already) {
       lines += '<div style="margin-top:6px; color:#ff9f0a;">' + already
         + " ta tovar allaqachon aksiyada — chegirma ASL narxdan qayta hisoblanadi.</div>";
@@ -303,18 +307,19 @@
   window.renderBulkDiscount = function () {
     var c = document.getElementById('bd-list');
     if (!c) return;
+        if (c.__a1Rows) c.__a1Rows();
     var items = window._bdVisibleItems();
 
     var cnt = document.getElementById('bd-count');
     if (cnt) {
       var n = bdSelectedIds().length;
-      cnt.innerText = items.length + " ta ko'rinmoqda" + (n ? (' · ' + n + ' belgilandi') : '');
+      cnt.textContent = items.length + " ta ko'rinmoqda" + (n ? (' · ' + n + ' belgilandi') : '');
     }
     // Tugma matni holatga qarab (belgilash / bekor qilish)
     var sb = document.getElementById('bd-selall-btn');
     if (sb) {
       var allOn = items.length > 0 && items.every(function (p) { return p && p.id != null && BD.sel[p.id]; });
-      sb.innerText = allOn ? "Belgilashni bekor qilish" : "Hammasini belgilash";
+      sb.textContent = allOn ? "Belgilashni bekor qilish" : "Hammasini belgilash";
     }
 
     if (!items.length) {
@@ -323,7 +328,7 @@
       return;
     }
 
-    c.innerHTML = items.map(function (p) {
+        var renderRow = function (p) {
       var on = !!BD.sel[p.id];
       var promo = isPromo(p);
       var base = basePriceOf(p);
@@ -341,7 +346,9 @@
         + '<p>' + priceHtml + '</p></div>'
         + '</div>'
         + '</div>';
-    }).join('');
+        };
+        if (window._a1AdminRows) window._a1AdminRows(c, items, renderRow, '', window._a1BulkThumbs);
+        else c.innerHTML = items.map(renderRow).join('');
     window.bdPreview();
   };
 
@@ -388,10 +395,12 @@
       showToast("Bu bo'lim faqat administrator uchun", "warning");
       return;
     }
+        if (typeof activeModal !== 'undefined' && activeModal === 'bulkDiscountModal') return;
     var am = document.getElementById('adminModal');
-    if (am) am.style.display = 'none';
+
     var m = document.getElementById('bulkDiscountModal');
     if (!m) return;
+        if (am) am.style.display = 'none';
     m.style.display = 'flex';
     // ⚠️ `activeModal` — asosiy skriptdagi global `let`. `window.activeModal`
     //    ga yozish UNI O'ZGARTIRMAYDI (let window'ga tushmaydi), natijada

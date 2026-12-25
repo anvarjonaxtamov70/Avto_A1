@@ -41,10 +41,20 @@
         if (el.classList) el.classList.remove('m-closing');
     }
     window._modalCancelClose = cancelClose;
+    var adminRoutes = new Set(["adminModal","adminOrdersModal","adminOrderSheetModal","adminOrderPickModal","adminChatModal","adminInventoryModal","adminDraftsModal","adminStatsModal","adminCustomersModal","customerDetailModal","bulkDiscountModal","aiBulkModal","addProductModal","editModal","adminStoriesModal","storyComposerModal","bannerAdminModal","bannerComposerModal","broadcastModal","brandManagerModal","brandEditModal","cardStyleModal","shopInfoModal"]);
 
     window._modalHide = function (el) {
         if (!el) return;
         cancelClose(el);
+        // Admin pages switch within one task. A deferred hide can otherwise
+        // remove an already reopened page, or expose the home screen on back.
+        if (adminRoutes.has(el.id)) {
+            el.style.display = 'none';
+            if (el.querySelectorAll) el.querySelectorAll('#admin-inventory-list,#bd-list,#admin-drafts-list,#draft-folders-list').forEach(function (box) {
+                if (box.__a1Rows) box.__a1Rows();
+            });
+            return;
+        }
         // a11y: harakat kerak bo'lmasa — darhol yashiramiz
         if (Motion.reduced()) { el.style.display = 'none'; return; }
         var ms = Motion.lite() ? 130 : 210;

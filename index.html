@@ -9555,6 +9555,7 @@ function showToast(m, t = 'success') {
     function deleteProduct() { let id = parseInt(document.getElementById('edit-id').value); tg.showConfirm("O'chirasizmi?", function(ok) { if(!ok) return; window._rewriteProductsSafely(function(fresh){ return fresh.filter(x => x.id !== id); }).then(() => { showToast("O'chirildi!"); closeModal(); }).catch(() => showToast("Saqlashda xato!", "warning")); }); }
 
     function openAdminInventory() {
+    if (activeModal === 'adminInventoryModal') return;
         document.getElementById('adminModal').style.display = 'none'; let aI = document.getElementById('adminInventoryModal'); aI.style.display = 'flex'; activeModal = 'adminInventoryModal'; window.history.pushState({ modal: 'adminInventoryModal' }, "");
         let invS = document.getElementById('inv-search'); if (invS) invS.value = '';
         window.invFilter = 'all';
@@ -11432,6 +11433,7 @@ window._aoSortOrders = function (arr) {
         });
     };
   function openAdminOrders() { 
+    if (activeModal === 'adminOrdersModal') return;
     try { if (window._aoHideDetail) window._aoHideDetail(); } catch (e) {}
     document.getElementById('adminModal').style.display = 'none'; 
     let aM = document.getElementById('adminOrdersModal'); 
@@ -13700,6 +13702,7 @@ window.animateValue = (id, end) => {
     window.requestAnimationFrame(step);
 };
 window.openAdminStats = () => {
+    if (activeModal === 'adminStatsModal') return;
     document.getElementById('adminModal').style.display = 'none';
     let sM = document.getElementById('adminStatsModal');
     sM.style.display = 'flex';
@@ -13707,11 +13710,15 @@ window.openAdminStats = () => {
     window.history.pushState({ modal: 'adminStatsModal' }, "");
 
     let c = document.getElementById('admin-stats-content');
+    const revision = c.__statsRevision = (c.__statsRevision || 0) + 1;
     c.innerHTML = '<p style="text-align:center; margin-top:30px;"><span class="hourglass" style="transform:scale(0.5); display:inline-block;"></span><br><span style="color:var(--luxury-gold); font-size:12px; margin-top:10px; display:block;">Hisob-kitob qilinmoqda...</span></p>';
 
     window._getUsersSnap().then((s) => {
+        if (c.__statsRevision !== revision || activeModal !== 'adminStatsModal') return;
         window._statsUsers = s.exists() ? s.val() : {};
         window._renderStats();
+    }).catch(() => {
+        if (c.__statsRevision === revision && activeModal === 'adminStatsModal') c.textContent = 'Statistika yuklanmadi. Qayta ochib ko‘ring.';
     });
 };
 
@@ -14955,11 +14962,15 @@ window._draftResetFilter = function () {
 };
 
 window.openAdminDrafts = () => {
-    document.getElementById('adminModal').style.display = 'none';
+    if (activeModal === 'adminDraftsModal') return;
+    const fromBulk = activeModal === 'aiBulkModal';
+    const parent = document.getElementById(fromBulk ? 'aiBulkModal' : 'adminModal');
+    if (parent) parent.style.display = 'none';
     let m = document.getElementById('adminDraftsModal');
     m.style.display = 'flex';
     activeModal = 'adminDraftsModal';
-    window.history.pushState({ modal: 'adminDraftsModal' }, "");
+    if (fromBulk) window.history.replaceState({ modal: 'adminDraftsModal' }, '');
+    else window.history.pushState({ modal: 'adminDraftsModal' }, '');
     showDraftFolders();
 };
 
@@ -15062,6 +15073,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
     if (filterBrand) window.currentDraftFilter = filterBrand;
     let q = document.getElementById('draft-search-input').value.toLowerCase().trim();
     let c = document.getElementById('admin-drafts-list');
+    if (c.__a1Rows) c.__a1Rows();
     
     let drafts = productsDB.filter(p => p && catalogRenderId(p.id) !== null && p.is_draft === true && (p.batch_id || "Boshqalar") === window.currentDraftFolder);
     let totalInFolder = drafts.length;   // marka filtridan OLDINGI son
@@ -15103,7 +15115,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
         return;
     }
 
-    c.innerHTML = drafts.map(p => {
+    window._a1AdminRows(c, drafts, p => {
         const safeId = catalogRenderId(p.id);
         let firstCat = (p.categories && p.categories[0]) ? p.categories[0].split('-').slice(0,2).join(' ').toUpperCase().replace(/CHEVY/g, 'CHEVROLET') : '';
         let conflictBadge = p.has_conflict ? `<div style="color:#ff453a; font-size:10px; font-weight:bold; margin-bottom:4px;">⚠️ DUBLIKAT (Eskisi yashirildi)</div>` : '';
@@ -15121,7 +15133,7 @@ window.filterAdminDrafts = (filterBrand = null) => {
             </div>
         </div>
         `;
-    }).join('');
+    }, '');
 };
 
 window.editDraft = (id) => {
@@ -17653,7 +17665,12 @@ window.invToggleSelect = (el, id) => {
     try { if (typeof _hap === 'function') _hap('selection'); } catch(e){}
     invUpdateBulkBar();
 };
-window.invSelectedIds = () => Object.keys(window._invSelected).map(k => parseInt(k)).filter(id => productsDB.some(p => p.id === id));
+window.invSelectedIds = () => {
+    const keys = Object.keys(window._invSelected);
+    if (!keys.length) return [];
+    const live = new Set(productsDB.filter(Boolean).map(p => p.id));
+    return keys.map(k => parseInt(k, 10)).filter(id => live.has(id));
+};
 window.invClearSelection = () => { window._invSelected = {}; renderAdminInventory(); };
 /**
  * 📋 OMBORDA HOZIR KO'RINAYOTGAN tovarlar ro'yxati (qidiruv + chip filtri).
@@ -17710,7 +17727,7 @@ window.invUpdateBulkBar = () => {
     let bar = document.getElementById('inv-bulk-bar');
     let cnt = document.getElementById('inv-bulk-count');
     if (!bar) return;
-    if (ids.length > 0) { bar.style.display = 'block'; if (cnt) cnt.innerText = ids.length + " ta belgilandi"; }
+    if (ids.length > 0) { bar.style.display = 'block'; if (cnt) cnt.textContent = ids.length + " ta belgilandi"; }
     else { bar.style.display = 'none'; }
 };
 window._afterBulk = () => {
@@ -17772,6 +17789,39 @@ window.invBulkDelete = () => {
     else if (confirm(ids.length + " ta tovarni o'chirasizmi?")) doDel();
 };
 
+
+    // Keep the first viewport cheap. Later frames append new rows only, so
+    // typing in a stock input or selecting a checkbox keeps its DOM state.
+    window._a1AdminRows = function (box, items, render, prefix, decorate) {
+        if (box.__a1Rows) box.__a1Rows();
+        var cursor = 0, frame = 0, tail, cancelled = false;
+        var incremental = items.length > 32 && window.requestAnimationFrame && box.replaceChildren;
+        function stop() {
+            cancelled = true;
+            if (frame) window.cancelAnimationFrame(frame);
+            if (box.__a1Rows === stop) delete box.__a1Rows;
+        }
+        function paint() {
+            frame = 0;
+            if (cancelled || (cursor && (box.lastElementChild !== tail || !box.isConnected))) return stop();
+            var start = cursor;
+            cursor = incremental ? Math.min(items.length, start + (start ? 32 : 20)) : items.length;
+            var slice = items.slice(start, cursor);
+            var html = (start ? '' : prefix) + slice.map(render).join('');
+            if (!box.replaceChildren) { box.innerHTML = html; return stop(); }
+            var template = document.createElement('template');
+            template.innerHTML = html;
+            if (decorate) decorate(template.content, slice);
+            if (start) box.appendChild(template.content);
+            else box.replaceChildren(template.content);
+            tail = box.lastElementChild;
+            if (cursor < items.length) frame = window.requestAnimationFrame(paint);
+            else stop();
+        }
+        box.__a1Rows = stop;
+        paint();
+    };
+
 window.renderAdminInventory = () => {
     let c = document.getElementById('admin-inventory-list');
     if (!c) return;
@@ -17784,26 +17834,28 @@ window.renderAdminInventory = () => {
 
     // #30: ombor xulosasi (qoralama bo'lmaganlar bo'yicha)
     let _live = productsDB.filter(p => p && !p.is_draft);
-    let _lowCount = _live.filter(p => { let s = _stockOf(p); return s > 0 && s <= 3; }).length;
-    let _outCount = _live.filter(p => _stockOf(p) <= 0).length;
+    const stocks = new Map();
+    let _lowCount = 0, _outCount = 0;
+    for (const p of _live) { const s = _stockOf(p); stocks.set(p, s); if (s <= 0) _outCount++; else if (s <= 3) _lowCount++; }
+    const rankOf = p => _rank(stocks.has(p) ? stocks.get(p) : _stockOf(p));
 
     // Filtr mantiqi `_invVisibleItems()` da — «Hammasini belgilash» ham
     // AYNI ro'yxatdan foydalanadi (ikki joyda ikki xil natija bo'lmasin).
     let items = window._invVisibleItems();
 
-    items = items.filter(p => p && catalogRenderId(p.id) !== null).sort((a, b) => _rank(_stockOf(a)) - _rank(_stockOf(b)));
+    items = items.filter(p => p && catalogRenderId(p.id) !== null).sort((a, b) => rankOf(a) - rankOf(b));
 
     // Ko'rinayotgan tovar soni — «Hammasini belgilash» nimani qamrashini
     // xo'jayin OLDINDAN bilishi uchun.
     try {
         let vc = document.getElementById('inv-visible-count');
-        if (vc) vc.innerText = items.length + " ta tovar ko'rinmoqda";
+        if (vc) vc.textContent = items.length + " ta tovar ko'rinmoqda";
         // Tugma matni holatga qarab o'zgaradi — bosishdan oldin nima
         // bo'lishini bilib turadi.
         let sb = document.getElementById('inv-selall-btn');
         if (sb) {
             let allOn = items.length > 0 && items.every(p => p && p.id != null && window._invSelected[p.id]);
-            sb.innerText = allOn ? "Belgilashni bekor qilish" : "Hammasini belgilash";
+            sb.textContent = allOn ? "Belgilashni bekor qilish" : "Hammasini belgilash";
         }
     } catch (e) {}
 
@@ -17814,13 +17866,14 @@ window.renderAdminInventory = () => {
         <div class="inv2-stat inv2-stat-out"><b>${_outCount}</b><span>Tugagan</span></div>
     </div>`;
 
+    if (c.__a1Rows) c.__a1Rows();
     if (items.length === 0) {
         c.innerHTML = summaryHtml + '<p class="iv-empty">Tovar topilmadi</p>';
         invUpdateBulkBar();
         return;
     }
 
-    c.innerHTML = summaryHtml + items.map(p => {
+    window._a1AdminRows(c, items, p => {
         const safeId = catalogRenderId(p.id);
         let checked = window._invSelected[p.id] ? 'checked' : '';
         let selCls = window._invSelected[p.id] ? ' inv-selected' : '';
@@ -17860,7 +17913,7 @@ window.renderAdminInventory = () => {
                 </div>
             </div>`;
         }
-    }).join('');
+    }, summaryHtml);
     invUpdateBulkBar();
 };
 
@@ -23179,9 +23232,10 @@ html.lite .cst-card, html.lite .st2-card, html.lite .cst-kpi { box-shadow: none 
        ota oyna yashiriladi, yangisi flex bo'ladi, history'ga pushState.
        (popstate handleri qaytishni o'zi hal qiladi — yuqorida ro'yxatga qo'shildi) */
     function openSheet(id, fromId) {
-        if (fromId && $(fromId)) $(fromId).style.display = 'none';
+        if (typeof activeModal !== 'undefined' && activeModal === id) return false;
         var m = $(id);
         if (!m) return false;
+        if (fromId && $(fromId)) $(fromId).style.display = 'none';
         m.style.display = 'flex';
         m.scrollTop = 0;
         document.body.style.overflow = 'hidden';
@@ -25017,14 +25071,14 @@ html.lite .cst-card, html.lite .st2-card, html.lite .cst-kpi { box-shadow: none 
                 (CS.view.length - CS.limit) + ' ta mijoz &middot; pastga suring</span></div>';
         }
         box.innerHTML = html;
-        // Animatsiya faqat segment/saralash/ochilishda — qidiruvda har harf bosilganda
-        // kartalar qayta "sakrasa" ko'z charchaydi.
-        if (CS.animate) { stagger(box.querySelectorAll('.cx-row'), 30, 12); CS.animate = false; }
-        else {
-            Array.prototype.forEach.call(box.querySelectorAll('.cx-row'), function (n) {
-                n.style.animation = 'none';
-            });
-        }
+        CS.animate = false;
+
+
+
+
+
+
+
     }
 
     function renderShell() {
@@ -25414,6 +25468,7 @@ html.lite .cst-card, html.lite .st2-card, html.lite .cst-kpi { box-shadow: none 
 
     function openCustomers() {
         if (!amAdmin()) { toast('Bu bo\'lim faqat admin uchun', 'warning'); return; }
+        if (typeof activeModal !== 'undefined' && activeModal === 'adminCustomersModal') return;
         var box = $('admin-customers-list');
         if (box) box.innerHTML = (window._skel ? window._skel(6, 96) : '<p style="text-align:center;">Yuklanmoqda...</p>');
         // Eski (mayda) qidiruv qatorini yashiramiz — yangi panel o'z inputini yasaydi
@@ -25425,8 +25480,10 @@ html.lite .cst-card, html.lite .st2-card, html.lite .cst-kpi { box-shadow: none 
     }
 
     /** Mijozlarni bazadan (qayta) o'qib chizadi — oynani qayta ochmasdan (history'ga yozmaydi). */
+    var customerRevision = 0;
     function loadCustomers() {
         var box = $('admin-customers-list');
+        var revision = ++customerRevision;
         var snapP = window._getUsersSnap
             ? window._getUsersSnap()
             : DB().ref('users').once('value');
@@ -25437,6 +25494,7 @@ html.lite .cst-card, html.lite .st2-card, html.lite .cst-kpi { box-shadow: none 
             : Promise.resolve({});
 
         Promise.all([snapP, blkP]).then(function (r) {
+            if (revision !== customerRevision) return;
             var snap = r[0];
             window._blockedMap = r[1] || {};
             CS.all = buildCustomers(snap);
@@ -25444,6 +25502,7 @@ html.lite .cst-card, html.lite .st2-card, html.lite .cst-kpi { box-shadow: none 
             applyFilters();
             renderShell();
         }).catch(function (err) {
+            if (revision !== customerRevision) return;
             if (box) {
                 box.innerHTML = '<div class="cst-empty"><span class="ic">\u26A0\uFE0F</span><b>O\'qib bo\'lmadi</b><p>' +
                     E((err && err.message) || 'Bazaga ulanish xatosi') + '</p></div>';
@@ -28089,10 +28148,20 @@ html body .flying-img.mo-fly {
         if (el.classList) el.classList.remove('m-closing');
     }
     window._modalCancelClose = cancelClose;
+    var adminRoutes = new Set(["adminModal","adminOrdersModal","adminOrderSheetModal","adminOrderPickModal","adminChatModal","adminInventoryModal","adminDraftsModal","adminStatsModal","adminCustomersModal","customerDetailModal","bulkDiscountModal","aiBulkModal","addProductModal","editModal","adminStoriesModal","storyComposerModal","bannerAdminModal","bannerComposerModal","broadcastModal","brandManagerModal","brandEditModal","cardStyleModal","shopInfoModal"]);
 
     window._modalHide = function (el) {
         if (!el) return;
         cancelClose(el);
+        // Admin pages switch within one task. A deferred hide can otherwise
+        // remove an already reopened page, or expose the home screen on back.
+        if (adminRoutes.has(el.id)) {
+            el.style.display = 'none';
+            if (el.querySelectorAll) el.querySelectorAll('#admin-inventory-list,#bd-list,#admin-drafts-list,#draft-folders-list').forEach(function (box) {
+                if (box.__a1Rows) box.__a1Rows();
+            });
+            return;
+        }
         // a11y: harakat kerak bo'lmasa — darhol yashiramiz
         if (Motion.reduced()) { el.style.display = 'none'; return; }
         var ms = Motion.lite() ? 130 : 210;
@@ -29814,10 +29883,13 @@ html body .flying-img.mo-fly {
   };
 
   function bdSelectedIds() {
-    return Object.keys(BD.sel)
+        var keys = Object.keys(BD.sel);
+        if (!keys.length) return [];
+        var live = new Set((window.productsDB || []).filter(Boolean).map(function (p) { return p.id; }));
+        return keys
       .map(function (k) { return parseInt(k, 10); })
       .filter(function (id) {
-        return (window.productsDB || []).some(function (p) { return p && p.id === id; });
+                return live.has(id);
       });
   }
   window._bdSelectedIds = bdSelectedIds;
@@ -29884,10 +29956,11 @@ html body .flying-img.mo-fly {
     lines += '<div style="margin-top:6px; color:var(--text-muted);">Narxlar mingga yaxlitlanadi. '
       + (h ? ('Muddat: <b>' + h + ' soat</b>.') : 'Muddat: <b>muddatsiz</b>.') + '</div>';
 
-    var already = ids.filter(function (id) {
-      var p = (window.productsDB || []).find(function (x) { return x && x.id === id; });
-      return isPromo(p);
-    }).length;
+        var promoIds = new Set((window.productsDB || []).filter(function (p) { return p && isPromo(p); }).map(function (p) { return p.id; }));
+        var already = ids.filter(function (id) { return promoIds.has(id); }).length;
+
+
+
     if (already) {
       lines += '<div style="margin-top:6px; color:#ff9f0a;">' + already
         + " ta tovar allaqachon aksiyada — chegirma ASL narxdan qayta hisoblanadi.</div>";
@@ -29898,18 +29971,19 @@ html body .flying-img.mo-fly {
   window.renderBulkDiscount = function () {
     var c = document.getElementById('bd-list');
     if (!c) return;
+        if (c.__a1Rows) c.__a1Rows();
     var items = window._bdVisibleItems();
 
     var cnt = document.getElementById('bd-count');
     if (cnt) {
       var n = bdSelectedIds().length;
-      cnt.innerText = items.length + " ta ko'rinmoqda" + (n ? (' · ' + n + ' belgilandi') : '');
+      cnt.textContent = items.length + " ta ko'rinmoqda" + (n ? (' · ' + n + ' belgilandi') : '');
     }
     // Tugma matni holatga qarab (belgilash / bekor qilish)
     var sb = document.getElementById('bd-selall-btn');
     if (sb) {
       var allOn = items.length > 0 && items.every(function (p) { return p && p.id != null && BD.sel[p.id]; });
-      sb.innerText = allOn ? "Belgilashni bekor qilish" : "Hammasini belgilash";
+      sb.textContent = allOn ? "Belgilashni bekor qilish" : "Hammasini belgilash";
     }
 
     if (!items.length) {
@@ -29918,7 +29992,7 @@ html body .flying-img.mo-fly {
       return;
     }
 
-    c.innerHTML = items.map(function (p) {
+        var renderRow = function (p) {
       var on = !!BD.sel[p.id];
       var promo = isPromo(p);
       var base = basePriceOf(p);
@@ -29936,7 +30010,9 @@ html body .flying-img.mo-fly {
         + '<p>' + priceHtml + '</p></div>'
         + '</div>'
         + '</div>';
-    }).join('');
+        };
+        if (window._a1AdminRows) window._a1AdminRows(c, items, renderRow, '', window._a1BulkThumbs);
+        else c.innerHTML = items.map(renderRow).join('');
     window.bdPreview();
   };
 
@@ -29983,10 +30059,12 @@ html body .flying-img.mo-fly {
       showToast("Bu bo'lim faqat administrator uchun", "warning");
       return;
     }
+        if (typeof activeModal !== 'undefined' && activeModal === 'bulkDiscountModal') return;
     var am = document.getElementById('adminModal');
-    if (am) am.style.display = 'none';
+
     var m = document.getElementById('bulkDiscountModal');
     if (!m) return;
+        if (am) am.style.display = 'none';
     m.style.display = 'flex';
     // ⚠️ `activeModal` — asosiy skriptdagi global `let`. `window.activeModal`
     //    ga yozish UNI O'ZGARTIRMAYDI (let window'ga tushmaydi), natijada
@@ -32308,9 +32386,10 @@ html.lite body .ai-luxury-btn .shogird-orbit { animation: none !important; }
        ota oyna yashiriladi, yangisi flex bo'ladi, history'ga pushState.
        Qaytish `popstate` handlerida ro'yxatga qo'shilgan. */
     function openSheet(id, fromId) {
-        if (fromId && $(fromId)) $(fromId).style.display = 'none';
+        if (typeof activeModal !== 'undefined' && activeModal === id) return false;
         var m = $(id);
         if (!m) return false;
+        if (fromId && $(fromId)) $(fromId).style.display = 'none';
         m.style.display = 'flex';
         m.scrollTop = 0;
         var inner = m.querySelector('#banner-admin-body, #banner-composer-body');
@@ -37024,20 +37103,21 @@ html.lite body #shogird-launcher.ai-luxury-btn > .shogird-orbit{animation:none!i
         $('drafts-modal-title').textContent = 'Qoralamalar';
         var cb = $('drafts-close-btn'); if (cb) { cb.innerHTML = I.x; cb.setAttribute('aria-label', 'Yopish'); }
         var drafts = (window.productsDB || (typeof productsDB !== 'undefined' ? productsDB : [])).filter(function (p) { return p && p.is_draft; });
-        var folders = {}, order = [];
+        var folders = Object.create(null), order = [];
         drafts.forEach(function (p) { var b = p.batch_id || 'Boshqalar'; if (!folders[b]) { folders[b] = 0; order.push(b); } folders[b]++; });
         var clr = document.querySelector('#adminDraftsModal > .dr-clear'); if (clr) clr.classList.toggle('is-off', !drafts.length);
         var lead = document.querySelector('#draft-folders-view > p');
         if (lead) lead.textContent = drafts.length ? 'Ro\u2018yxat qilib qo\u2018shilgan tovarlar papkalarda saqlanadi. Papkani ochib, rasm va narxni to\u2018ldiring.' : '';
-        var html = order.map(function (b, i) {
+        var renderFolder = function (b, i) {
             var jb = esc(b).replace(/'/g, "\\'");
             return '<button type="button" class="dr-f" style="--i:' + i + '" onclick="openDraftFolder(\'' + jb + '\')">' +
                 '<span class="dr-f-acts"><span role="button" aria-label="Nomini o\u2018zgartirish" onclick="renameFolder(event,\'' + jb + '\')">' + I.edit + '</span>' +
                 '<span role="button" class="is-del" aria-label="Papkani o\u2018chirish" onclick="deleteFolder(event,\'' + jb + '\')">' + I.trash + '</span></span>' +
                 '<span class="dr-f-ic">' + I.folder + '</span><b>' + esc(prettyB(b)) + '</b><small>' + folders[b] + ' ta tovar</small></button>';
-        }).join('');
+        };
+        var html = '';
         if (!order.length) html = '<div class="a1-empty"><span class="a1-empty-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span><b>Qoralamalar yo\u2018q</b><p>Ro\u2018yxat yoki AI orqali qo\u2018shilgan, hali tugallanmagan tovarlar shu yerda papkalarda saqlanadi.</p></div>';
-        $('draft-folders-list').innerHTML = html;
+        window._a1AdminRows($('draft-folders-list'), order, renderFolder, html);
     };
     (function () {
         var orig = window.openDraftFolder;
@@ -38335,20 +38415,23 @@ html.lite #adminStoriesModal.a4-sheet .st2-ab-ic::before { animation: none; }
         }
     }
 
-    function bulkRows() {
-        var list = $('bd-list'); if (!list) return;
-        var all = db();
-        list.querySelectorAll('.inventory-item').forEach(function (row) {
-            if (row.__a4) return; row.__a4 = 1;
+    window._a1BulkThumbs = function (fragment, items) {
+        fragment.querySelectorAll('.inventory-item').forEach(function (row, i) {
             var cb = row.querySelector('input.inv-check'); if (!cb) return;
-            var mm = /bdToggle\(this,\s*(-?\d+)\)/.exec(cb.getAttribute('onchange') || '');
-            var p = mm ? all.find(function (x) { return x && x.id === parseInt(mm[1], 10); }) : null;
+            var p = items[i];
+
+
+
+
+
+
+
             var src = p ? (p.img || (Array.isArray(p.images) && p.images[0]) || p.image || '') : '';
             var th = el('i', 'a4-th', src ? '' : IC.box);
             if (src) { var im = new Image(); im.alt = ''; im.loading = 'lazy'; im.decoding = 'async'; im.src = src; im.onerror = function () { th.innerHTML = IC.box; }; th.appendChild(im); }
             cb.insertAdjacentElement('afterend', th);
         });
-    }
+    };
 
     function wrapBulk() {
         if (typeof window.openBulkDiscount === 'function' && !window.openBulkDiscount.__a4) {
@@ -38361,11 +38444,11 @@ html.lite #adminStoriesModal.a4-sheet .st2-ab-ic::before { animation: none; }
             window.bdPreview = function () { var r = p.apply(this, arguments); try { bulkSync(); } catch (e) {} return r; };
             window.bdPreview.__a4 = 1;
         }
-        if (typeof window.renderBulkDiscount === 'function' && !window.renderBulkDiscount.__a4) {
-            var rb = window.renderBulkDiscount;
-            window.renderBulkDiscount = function () { var r = rb.apply(this, arguments); try { bulkRows(); } catch (e) {} return r; };
-            window.renderBulkDiscount.__a4 = 1;
-        }
+
+
+
+
+
     }
 
     /* ── 3. Markalar + Yangi marka ── */
@@ -39686,9 +39769,47 @@ html body #adminOrdersModal .ao-chip.a8-chip-new.is-active .ao-cnt{color:#211807
 #ao-detail .ao-addr .ao-row-tx,#ao-detail .ao-li-meta{color:#bbbcc3}
 #ao-detail .ao-row .ao-ic{color:#edca8a}
 html body #adminModal .ap2-hero-card::before{animation:none!important}
-@media(prefers-reduced-motion:no-preference){
- html:not(.lite) body :is(#adminModal,#adminOrdersModal,#adminOrderSheetModal,#adminOrderPickModal):not(.m-closing){animation:aoReveal .19s cubic-bezier(.22,.75,.24,1) both!important}
+
+/* Full-screen admin routes must paint an opaque surface on their first frame.
+   Only the title moves. Never composite a scrolling page over the storefront. */
+html:root body .modal-standard:is(#adminModal,#adminOrdersModal,#adminOrderSheetModal,#adminOrderPickModal,#adminChatModal,#adminInventoryModal,#adminDraftsModal,#adminStatsModal,#adminCustomersModal,#customerDetailModal,#bulkDiscountModal,#aiBulkModal,#addProductModal,#editModal,#adminStoriesModal,#storyComposerModal,#bannerAdminModal,#bannerComposerModal,#broadcastModal,#brandManagerModal,#brandEditModal,#cardStyleModal,#shopInfoModal){
+    animation:none!important;transition:none!important;transform:none!important;
+    opacity:1!important;filter:none!important;backdrop-filter:none!important;
+    -webkit-backdrop-filter:none!important;background-color:#0b0c0f!important;
+    scroll-behavior:auto!important;overscroll-behavior:contain;
 }
+html:root body .modal-standard:is(#adminModal,#adminOrdersModal,#adminOrderSheetModal,#adminOrderPickModal,#adminChatModal,#adminInventoryModal,#adminDraftsModal,#adminStatsModal,#adminCustomersModal,#customerDetailModal,#bulkDiscountModal,#aiBulkModal,#addProductModal,#editModal,#adminStoriesModal,#storyComposerModal,#bannerAdminModal,#bannerComposerModal,#broadcastModal,#brandManagerModal,#brandEditModal,#cardStyleModal,#shopInfoModal) > .modal-header{
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+    background-color:#0b0c0f!important;animation:none!important;
+}
+html:root body .modal-standard:is(#adminModal,#adminOrdersModal,#adminOrderSheetModal,#adminOrderPickModal,#adminChatModal,#adminInventoryModal,#adminDraftsModal,#adminStatsModal,#adminCustomersModal,#customerDetailModal,#bulkDiscountModal,#aiBulkModal,#addProductModal,#editModal,#adminStoriesModal,#storyComposerModal,#bannerAdminModal,#bannerComposerModal,#broadcastModal,#brandManagerModal,#brandEditModal,#cardStyleModal,#shopInfoModal) :is(.a4-tt,.a4-card,.a4-slist,.a1-in > *,.dr-f,.cx-row,.inv2-stat,.inventory-item,.admin-card,.bnr-card,.ap2-hero-card,.ap2-tile){
+    animation:none!important;animation-delay:0s!important;
+}
+#adminDraftsModal #draft-folders-list .dr-f,
+#adminCustomersModal #admin-customers-list .cx-row,
+#adminInventoryModal #admin-inventory-list .inventory-item,
+#bulkDiscountModal #bd-list .inventory-item{
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+@supports(content-visibility:auto){
+    #admin-inventory-list > .inventory-item,#bd-list > .inventory-item,#admin-drafts-list > .admin-card{
+        content-visibility:auto;contain-intrinsic-block-size:auto 78px;
+    }
+}
+@keyframes a1AdminTitle{from{transform:translate3d(4px,0,0);opacity:.82}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+    html:root body .modal-standard:is(#adminModal,#adminOrdersModal,#adminOrderSheetModal,#adminOrderPickModal,#adminChatModal,#adminInventoryModal,#adminDraftsModal,#adminStatsModal,#adminCustomersModal,#customerDetailModal,#bulkDiscountModal,#aiBulkModal,#addProductModal,#editModal,#adminStoriesModal,#storyComposerModal,#bannerAdminModal,#bannerComposerModal,#broadcastModal,#brandManagerModal,#brandEditModal,#cardStyleModal,#shopInfoModal):not(#adminModal) > .modal-header h2{
+        animation:a1AdminTitle .16s cubic-bezier(.22,.72,.28,1) both!important;
+    }
+}
+@supports selector(body:has(div)){
+    body:has(.modal-standard:is(#adminModal,#adminOrdersModal,#adminOrderSheetModal,#adminOrderPickModal,#adminChatModal,#adminInventoryModal,#adminDraftsModal,#adminStatsModal,#adminCustomersModal,#customerDetailModal,#bulkDiscountModal,#aiBulkModal,#addProductModal,#editModal,#adminStoriesModal,#storyComposerModal,#bannerAdminModal,#bannerComposerModal,#broadcastModal,#brandManagerModal,#brandEditModal,#cardStyleModal,#shopInfoModal)[style*="display: flex"]) :is(#stories-list .a1-cine *,#main-slider .bm-slide *,#home-products .luxury-card){
+        animation-play-state:paused!important;
+    }
+}
+
+
+
 
 </style>
 <script id="a1-ios26-admin8-js">
