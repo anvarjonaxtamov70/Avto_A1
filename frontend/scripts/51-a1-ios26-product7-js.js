@@ -33,12 +33,12 @@
             syncHeart(); heart.classList.remove('pop'); void heart.offsetWidth; heart.classList.add('pop');
         });
         tr.appendChild(heart);
-        var ed = $('pm-edit-btn'); if (ed) { ed.classList.add('a7-gl'); ed.innerHTML = SVG.pen; ed.setAttribute('aria-label', 'Tahrirlash'); tr.appendChild(ed); }
+        var ed = $('pm-edit-btn'); if (ed) { ed.classList.add('a7-gl'); ed.innerHTML = SVG.pen; ed.setAttribute('aria-label', 'Tahrirlash'); ed.setAttribute('role','button'); ed.tabIndex = 0; ed.onkeydown = function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ed.click(); } }; tr.appendChild(ed); }
         hd.appendChild(tr);
         var cnt = document.createElement('div'); cnt.className = 'a7-count'; hd.appendChild(cnt);
 
         var info = M.querySelector('.pm-info-section');
-        var eb = info.querySelector('.pm-product-eyebrow'); if (eb) eb.innerHTML = '<span></span><b class="a7-mono">A1</b>Avto A1 tanlovi';
+        var eb = info.querySelector('.pm-product-eyebrow'); if (eb) eb.innerHTML = '<b class="a7-mono">A1</b>AVTO A1';
         var th = document.createElement('div'); th.className = 'a7-thumbs'; th.hidden = true; info.insertBefore(th, info.firstChild);
         var meta = info.querySelector('.pm-meta-row');
         var price = document.createElement('div'); price.className = 'a7-price'; price.id = 'a7-price';
@@ -54,6 +54,10 @@
 
         // Dinamik qismlar o'zgarganda qayta bezash
         new MutationObserver(function () { stock(); }).observe($('pm-stock'), { childList: true, subtree: true });
+        var choice = document.createElement('div'); choice.className = 'pd-choice'; choice.innerHTML = '<small></small><b></b>';
+        M.querySelector('.pm-sticky-bar').insertBefore(choice, $('pm-buy-btn'));
+        $('pm-stock').addEventListener('click',syncChoice);
+        window.addEventListener('resize', function () { if (M.style.display === 'flex' && M.querySelector('.a7-p-now')) trackPrice(); });
         var sl = $('pm-slider-wrapper');
         sl.addEventListener('scroll', function () { activeIdx(); }, { passive: true });
         return true;
@@ -65,10 +69,37 @@
         h.classList.toggle('on', on); h.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
 
+    function syncChoice() {
+        var selection = M.querySelector('.pd-choice');
+        var btn = M.querySelector('#pm-stock .selected');
+        var size = btn && btn.hasAttribute('data-size');
+        selection.querySelector('small').textContent = btn ? (size ? 'O‘lcham' : 'Mashina modeli') : 'Sotuv birligi';
+        selection.querySelector('b').textContent = btn ? btn.getAttribute(size ? 'data-size' : 'data-car') :
+            ($('pm-unit-badge').classList.contains('a7-kit') ? '1 komplekt' : '1 dona');
+        M.querySelectorAll('#pm-stock button').forEach(function (el) {
+            el.setAttribute('aria-pressed', String(el.classList.contains('selected')));
+        });
+    }
+    var priceObserver;
+    function trackPrice() {
+        syncChoice();
+        if (!window.IntersectionObserver) return;
+        if (priceObserver) priceObserver.disconnect();
+        var now = M.querySelector('.a7-p-now');
+        var top = parseFloat(getComputedStyle(M.querySelector('.pm-img-header')).paddingTop) || 0;
+        var dock = M.querySelector('.pm-sticky-bar').offsetHeight;
+        priceObserver = new IntersectionObserver(function (entries) {
+            if (!M.contains(now)) return;
+            var e = entries[entries.length - 1];
+            M.classList.toggle('pd-price-visible', e.intersectionRatio >= .55);
+        }, { root: M, rootMargin: '-' + top + 'px 0px -' + dock + 'px 0px', threshold: [.55] });
+        priceObserver.observe(now);
+    }
     function gallery(p) {
         var sl = $('pm-slider-wrapper'); if (!sl) return;
         var imgs = Array.prototype.slice.call(sl.querySelectorAll(':scope > img'));
         imgs.forEach(function (im) {
+            im.alt = p.name || 'Mahsulot rasmi';
             var s = document.createElement('div'); s.className = 'a7-slide';
             var bg = document.createElement('div'); bg.className = 'a7-blur';
             // The blurred layer is hidden on current phones. Avoid a second eager request.
@@ -87,15 +118,18 @@
                 return '<button type="button" class="a7-th' + (i === 0 ? ' on' : '') + '" data-i="' + i + '" aria-label="' + (i + 1) + '-rasm"><img src="' + esc(i && window._thumb ? window._thumb(im.getAttribute('data-full') || im.src, 96) : im.src) + '" alt="" fetchpriority="low" decoding="async" loading="lazy" data-full="' + esc(im.getAttribute('data-full') || im.src) + '" onerror="window._imgFallback(this)"></button>';
             }).join('');
             th.hidden = false;
-            th.onclick = function (e) { var b = e.target.closest('.a7-th'); if (!b) return; hap('selection'); sl.scrollTo({ left: sl.clientWidth * (+b.getAttribute('data-i')), behavior: 'smooth' }); };
+            th.onclick = function (e) { var b = e.target.closest('.a7-th'); if (!b) return; hap('selection'); sl.scrollTo({ left: sl.clientWidth * (+b.getAttribute('data-i')), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
         } else { th.innerHTML = ''; th.hidden = true; }
         M.classList.toggle('a7-multi', all.length > 1);
+        M.classList.toggle('pd-empty', !all.length);
+        var tip = M.querySelector('.pmz-tip');
+        if (tip) { tip.setAttribute('role','button'); tip.setAttribute('aria-label','Rasmni kattalashtirish'); tip.tabIndex = 0; tip.onkeydown = function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tip.click(); } }; }
         activeIdx();
     }
     function activeIdx() {
         var sl = $('pm-slider-wrapper'); if (!sl || !M) return;
         var n = sl.querySelectorAll('.a7-slide').length, i = Math.round(sl.scrollLeft / (sl.clientWidth || 1));
-        var c = M.querySelector('.a7-count'); if (c) { c.textContent = (i + 1) + ' / ' + n; c.classList.toggle('on', n > 1); }
+        var c = M.querySelector('.a7-count'); if (c && c.dataset.frame !== i + ':' + n) { c.dataset.frame = i + ':' + n; c.textContent = (i + 1) + ' / ' + n; c.classList.toggle('on', n > 1); }
         M.querySelectorAll('.a7-th').forEach(function (b, k) { b.classList.toggle('on', k === i); });
     }
 
@@ -105,11 +139,12 @@
         var pct = disc ? Math.round((1 - now / old) * 100) : 0;
         var html = '<div class="a7-p-row"><span class="a7-p-now">' + fmt(now) + '<small>so\'m</small></span>' +
             (disc ? '<span class="a7-p-old">' + fmt(old) + '</span><span class="a7-p-off">−' + pct + '%</span>' : '') + '</div>' +
-            '<div class="a7-p-meta">' + (disc ? '<span>Tejaysiz: <b>' + fmt(old - now) + ' so\'m</b></span>' : '') +
+            '<div class="a7-p-meta">' + (disc ? '<span>Tejaysiz <b>' + fmt(old - now) + ' so\'m</b></span>' : '') +
             '<span>' + SVG.truck + 'Tez yetkazib berish</span></div>';
         box.innerHTML = html;
         var f = $('pm-flash-cd'); if (f) { f.innerHTML = f.innerHTML.replace(/^\s*🔥\s*/, '').replace(/Flash chegirma tugashiga:?/, 'Aksiya tugashiga'); box.appendChild(f); }
-        var lab = M.querySelector('.pm-sticky-label'); if (lab) lab.innerHTML = disc ? 'Narxi<s>' + fmt(old) + '</s>' : 'Narxi';
+        var lab = M.querySelector('.pm-sticky-label'); if (lab) lab.textContent = 'Narxi';
+        $('pm-price').textContent = fmt(now) + ' so‘m';
     }
 
     function stock() {
@@ -124,7 +159,7 @@
             sp.innerHTML = no ? 'Sotuvda qolmagan' : (m && m[2] ? 'Sotuvda bor <em>· ' + m[2] + ' ta</em>' : esc(t));
             sp.__a7 = sp.textContent;
         });
-        s.querySelectorAll('p').forEach(function (pp) { var t = pp.textContent, n = t.replace(/:\s*$/, ''); if (n !== t) pp.textContent = n; });
+        s.querySelectorAll('p').forEach(function (pp) { var t = pp.textContent, n = t.replace('Razmerni tanlang', 'O‘lchamni tanlang').replace(/:\s*$/, ''); if (n !== t) pp.textContent = n; });
         s.querySelectorAll('.pm-size-btn').forEach(function (b) {
             var m = /selectSizeModel\(this,\s*(-?\d+)/.exec(b.getAttribute('onclick') || '');
             var z = !!m && +m[1] <= 0; if (b.classList.contains('a7-zero') !== z) b.classList.toggle('a7-zero', z);
@@ -184,6 +219,7 @@
         try { similar(); } catch (e) {}
         try { syncHeart(); } catch (e) {}
         M.scrollTop = 0;
+        trackPrice();
     }
     window.__a7decorate = decorate;
 

@@ -218,35 +218,35 @@
     try { window.updateLivePreview('add'); } catch (e) {}
 })();
 
-/* ── Tovar oynasi: galereya balandligi rasm nisbatiga moslanadi (Uzum uslubi) ── */
-(function () {
-    function fit() {
-        var M = document.getElementById('productModal'); if (!M) return;
-        var hd = M.querySelector('.pm-img-header'); if (!hd) return;
-        var im = M.querySelector('.a7-slide img:not(.a1-ph)') || M.querySelector('.a7-slide img');
-        var W = hd.clientWidth || window.innerWidth;
-        var set = function (img) {
-            if (!img || !img.naturalWidth) return false;
-            var h = W * img.naturalHeight / img.naturalWidth;
-            h = Math.max(W * 0.62, Math.min(h, W * 1.45, window.innerHeight * 0.78));
-            hd.style.setProperty('--a1-gh', Math.round(h) + 'px');
-            return true;
-        };
-        hd.style.setProperty('--a1-gh', Math.round(Math.min(W, window.innerHeight * 0.78)) + 'px');
-        M.querySelectorAll('.a7-slide:first-child img').forEach(function (x) {
-            if (!set(x)) x.addEventListener('load', function () { set(x); }, { once: true });
-        });
-        void im;
-    }
-    function wrap() {
-        var o = window.openProduct;
-        if (typeof o !== 'function' || o.__a1gh) return;
-        var w = function () { var r = o.apply(this, arguments); try { fit(); setTimeout(fit, 60); } catch (e) {} return r; };
-        w.__a1gh = 1; for (var k in o) { try { w[k] = o[k]; } catch (e) {} } window.openProduct = w;
-    }
-    wrap(); window.addEventListener('load', function () { wrap(); setTimeout(wrap, 1500); });
-    window.addEventListener('resize', fit);
-})();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* ── Android ilova (APK): kirish ekrani matni va belgisi ── */
 (function () {
