@@ -107,15 +107,15 @@ console.log('Product photo alternatives and bounded fallback: OK');
  assert.equal(observed.size,8);
  IO.last.cb(cards.slice(0,6).map(target=>({target,isIntersecting:true})));
  for(const i of [0,1,2,3,5]){cards[i].complete=true;cards[i].naturalWidth=120;cards[i].emit('load');}
- advance(7999);assert.equal(probes.length,0);
- advance(1);assert.equal(probes.length,1);assert.equal(cards[4].loading,'eager');assert.equal(cards[6].loading,'lazy');
+ advance(1499);assert.equal(probes.length,0);
+ advance(1);assert.equal(probes.length,1);assert.equal(cards[4].loading,'eager');assert.equal(cards[4].fetchPriority,'high');assert.equal(cards[6].loading,'lazy');
  assert.equal(cards[4].src,'https://images.weserv.nl/?url=photo5');
  const backup='https://worker.invalid/img?u='+encodeURIComponent(cards[4].full);
  assert.equal(probes[0].src,backup);
  probes[0].naturalWidth=120;probes[0].onload();
  assert.equal(cards[4].src,backup);assert.equal(timers.size,0);
  // Failed hedge preserves original; primary success cancels an outstanding hedge.
- IO.last.cb([{target:cards[6],isIntersecting:true},{target:cards[7],isIntersecting:true}]);advance(8000);
+ IO.last.cb([{target:cards[6],isIntersecting:true},{target:cards[7],isIntersecting:true}]);advance(1500);
  assert.equal(probes.length,3);
  probes[1].onerror();assert.equal(cards[6].src,'https://images.weserv.nl/?url=photo7');
  cards[7].complete=true;cards[7].naturalWidth=120;cards[7].emit('load');
@@ -124,7 +124,7 @@ console.log('Product photo alternatives and bounded fallback: OK');
  // Probe timeout and detached element cleanup leave no timers or observers.
  const later=Array.from({length:4},(_,i)=>card(i+9));
  ctx.window._a1WatchCardImages({querySelectorAll:()=>later});
- IO.last.cb(later.map(target=>({target,isIntersecting:true})));advance(8000);
+ IO.last.cb(later.map(target=>({target,isIntersecting:true})));advance(1500);
  assert.equal(probes.length,6,'at most three simultaneous probes');
  advance(28000);assert.equal(probes.length,7,'queued fourth probe starts only after a slot is free');
  assert.equal(later[0].src,'https://images.weserv.nl/?url=photo9','timed-out hedge preserves original');

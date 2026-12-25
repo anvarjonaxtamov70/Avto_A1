@@ -251,11 +251,12 @@
                 ' data-full="' + E(b.img) + '"' +
                 ' data-partner="' + (b.partner ? '1' : '0') + '"' +
                 ' alt="' + E(b.alt) + '" decoding="async"' +
-                (i === 0 ? ' fetchpriority="high"' : ' loading="lazy"') +
+                (i === 0 ? ' fetchpriority="high"' : ' loading="lazy" fetchpriority="low"') +
                 ' onload="this.style.opacity=1"' +
                 ' onerror="window._imgFallback && window._imgFallback(this)">';
         }).join('');
         sl.scrollLeft = 0;
+    if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
         // Nuqta indikatorini va «HAMKORLIK» belgisini yangi slaydlarga moslaymiz
         try { if (window.refreshHomeSliderDots) window.refreshHomeSliderDots(); } catch (e) {}
         try { if (window.updatePartnerBadge) window.updatePartnerBadge(); } catch (e) {}

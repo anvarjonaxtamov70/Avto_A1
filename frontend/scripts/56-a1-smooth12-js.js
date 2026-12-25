@@ -39,7 +39,8 @@
             slide.querySelectorAll('img.a1-ph').forEach(function (x) { x.remove(); });
             big.classList.remove('a1-ph-main', 'a1-in');
             if (big.complete && big.naturalWidth > 0) return;           // allaqachon tayyor
-            var card = document.querySelector('.luxury-card[data-pid="' + String(id).replace(/"/g, '') + '"] img');
+            var cards = document.querySelectorAll('.luxury-card[data-pid="' + String(id).replace(/"/g, '') + '"] img.card-img-lazy');
+            var card = Array.prototype.find.call(cards, function (im) { return im.complete && im.naturalWidth && im.getAttribute('data-full') === big.getAttribute('data-full'); });
             if (!card || !card.complete || !card.naturalWidth) return;
             var src = card.currentSrc || card.src;
             var ph = document.createElement('img');

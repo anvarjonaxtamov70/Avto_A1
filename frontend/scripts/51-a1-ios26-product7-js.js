@@ -70,16 +70,21 @@
         var imgs = Array.prototype.slice.call(sl.querySelectorAll(':scope > img'));
         imgs.forEach(function (im) {
             var s = document.createElement('div'); s.className = 'a7-slide';
-            var bg = document.createElement('div'); bg.className = 'a7-blur'; bg.style.backgroundImage = 'url("' + String(im.getAttribute('src') || '').replace(/"/g, '%22') + '")';
+            var bg = document.createElement('div'); bg.className = 'a7-blur';
+            // The blurred layer is hidden on current phones. Avoid a second eager request.
+            var paintBlur = function () {
+                if (bg.isConnected && getComputedStyle(bg).display !== 'none') bg.style.backgroundImage = 'url(' + JSON.stringify(im.currentSrc || im.src) + ')';
+            };
             sl.insertBefore(s, im); s.appendChild(bg); s.appendChild(im);
-            im.removeAttribute('loading');
+            if (im.complete && im.naturalWidth) paintBlur();
+            else im.addEventListener('load', paintBlur, { once: true });
         });
         sl.scrollLeft = 0;
         var all = sl.querySelectorAll('.a7-slide > img');
         var th = M.querySelector('.a7-thumbs');
         if (all.length > 1) {
             th.innerHTML = Array.prototype.map.call(all, function (im, i) {
-                return '<button type="button" class="a7-th' + (i === 0 ? ' on' : '') + '" data-i="' + i + '" aria-label="' + (i + 1) + '-rasm"><img src="' + esc(im.getAttribute('src')) + '" alt="" loading="lazy"></button>';
+                return '<button type="button" class="a7-th' + (i === 0 ? ' on' : '') + '" data-i="' + i + '" aria-label="' + (i + 1) + '-rasm"><img src="' + esc(i && window._thumb ? window._thumb(im.getAttribute('data-full') || im.src, 96) : im.src) + '" alt="" fetchpriority="low" decoding="async" loading="lazy" data-full="' + esc(im.getAttribute('data-full') || im.src) + '" onerror="window._imgFallback(this)"></button>';
             }).join('');
             th.hidden = false;
             th.onclick = function (e) { var b = e.target.closest('.a7-th'); if (!b) return; hap('selection'); sl.scrollTo({ left: sl.clientWidth * (+b.getAttribute('data-i')), behavior: 'smooth' }); };
