@@ -7,7 +7,7 @@
 #   Endi bitta yordamchi barcha adminlarga yuboradi va bittasiga yetmasa
 #   (bloklagan, chat ochilmagan) qolganlari baribir oladi.
 # =====================================================================
-async def notify_admins(text, parse_mode="HTML", exclude=None):
+async def notify_admins(text, parse_mode="HTML", exclude=None, *, owner_suffix=""):
     """Barcha adminlarga xabar yuboradi. Nechtasiga yetganini qaytaradi."""
     sent = 0
     skip = set(exclude or ())
@@ -15,7 +15,8 @@ async def notify_admins(text, parse_mode="HTML", exclude=None):
         if aid in skip:
             continue
         try:
-            await bot.send_message(chat_id=aid, text=text, parse_mode=parse_mode)
+            body = text + owner_suffix if owner_suffix and _is_owner(aid) else text
+            await bot.send_message(chat_id=aid, text=body, parse_mode=parse_mode)
             sent += 1
         except Exception as e:
             logging.warning(f"Adminga ({aid}) xabar yuborib bo'lmadi: {e}")
