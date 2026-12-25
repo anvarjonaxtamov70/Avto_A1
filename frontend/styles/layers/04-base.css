@@ -1955,15 +1955,16 @@
         /* ================================================= */
         /* 🪀 2. KAUCHUK OYNALAR (IOS SPRING MODALS) */
         /* ================================================= */
-        /* Eski sakrash kodini bekor qilib, iOS prujina uslubini beramiz */
-        @keyframes slideUpModal { 
-            0% { transform: translateY(100%); } 
-            65% { transform: translateY(-10px); } /* Yengil tepaga o'tib ketadi (Overshoot) */
-            85% { transform: translateY(3px); }  /* Pastga sal tebranib qaytadi */
-            100% { transform: translateY(0); }   /* Joyiga silliq mixlanadi */
+        /* One compositor motion with a continuous deceleration. */
+        @keyframes slideUpModal {
+            from { transform: translate3d(0,100%,0); }
+            to { transform: translate3d(0,0,0); }
         }
-      .modal-standard {
-            animation: slideUpModal 0.55s cubic-bezier(0.25, 1, 0.5, 1) forwards !important;
+        .modal-standard, #productModal {
+            animation: slideUpModal .36s cubic-bezier(.22,.78,.22,1) backwards !important;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .modal-standard, #productModal { animation: none !important; }
         }
 
                 /* Barcha karta rasmlari uchun yagona stil */
@@ -2241,33 +2242,16 @@
     filter: brightness(0.9);
     transition: 0.1s;
 }
-.reveal-item {
-    opacity: 0;
-    transform: translateY(16px);
-    /* transition: all emas, faqat kerakli xususiyatlar */
-    /* blur yo'q — u telefonda juda og'ir */
-    /* 0.4s — ko'zga silliq, lekin "qotib" ko'rinmaydi */
-    transition: opacity 0.4s ease, transform 0.4s ease;
-}
-
-.reveal-item.active {
-    opacity: 1;
-    transform: translateY(0);
-    /* active bo'lgandan keyin transition ni o'chiramiz */
-    /* shunda tepaga qaytganda qayta animatsiya bo'lmaydi */
-    transition: none;
-}
-        /* Oyna ochiq turganda butun ekranni xira qilish qoidasi */
-.blur-bg {
-    filter: blur(8px) brightness(0.7);
-    transition: filter 0.4s ease;
-    pointer-events: none; /* Orqa fonni bosib bo'lmaydigan qiladi */
-}
-
-/* Oddiy holatda silliq qaytishi uchun */
-.container {
-    transition: filter 0.4s ease;
-}
+        /* One reveal per card. Never animate a full catalogue blur behind an opaque sheet. */
+        .reveal-item:not(.active) { opacity: 0; transform: translateY(9px); }
+        .reveal-item.active {
+            opacity: 1; transform: none;
+            transition: opacity .21s ease-out, transform .29s cubic-bezier(.2,.75,.25,1) !important;
+        }
+        .container.blur-bg { pointer-events: none; }
+        @media (prefers-reduced-motion: reduce) {
+            html body .reveal-item { opacity: 1; transform: none; transition: none !important; }
+        }
 /* ================================================= */
         /* 📱 1. PREMIUM STORIES "AKTUALNIY" DIZAYNI */
         /* ================================================= */
@@ -3827,8 +3811,7 @@
         .review-star.lit { animation: starGlow 0.4s ease forwards; }
         @keyframes confettiFall { 0%{transform:translateY(-20vh) rotate(0);opacity:1;} 100%{transform:translateY(120vh) rotate(720deg);opacity:0;} }
         .confetti-piece { position:fixed; top:0; width:10px; height:14px; pointer-events:none; z-index:99998; border-radius:2px; animation: confettiFall 2.5s linear forwards; }
-        .items-grid > .luxury-card { animation: cardFadeIn 0.35s ease backwards; }
-        @keyframes cardFadeIn { from{opacity:0;transform:translateY(10px);} to{opacity:1;transform:translateY(0);} }
+
         @keyframes cartShake { 0%,100%{transform:translateX(0);} 20%{transform:translateX(-4px) rotate(-3deg);} 40%{transform:translateX(4px) rotate(3deg);} 60%{transform:translateX(-3px) rotate(-2deg);} 80%{transform:translateX(3px) rotate(2deg);} }
         .nav-item#nav-cart.shaking svg { animation: cartShake 0.5s ease; }
         @keyframes ctaPulse { 0%,100%{box-shadow:0 8px 22px rgba(212,175,55,0.3);} 50%{box-shadow:0 8px 32px rgba(212,175,55,0.6);} }

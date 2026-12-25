@@ -433,10 +433,10 @@ document.addEventListener('visibilitychange', function() {
     function _isNearListBottom() {
         var sc = document.querySelector('.container');
         if (sc && sc.scrollHeight > sc.clientHeight + 1) {
-            return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 300;
+            return sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 640;
         }
         var st = window.scrollY || document.documentElement.scrollTop || 0;
-        return window.innerHeight + st >= (document.documentElement.scrollHeight || document.body.offsetHeight) - 300;
+        return window.innerHeight + st >= (document.documentElement.scrollHeight || document.body.offsetHeight) - 640;
     }
     function _maybeLoadMoreOnScroll() {
         if (_isLoadingMore) return;
@@ -463,12 +463,21 @@ document.addEventListener('visibilitychange', function() {
                     _isLoadingMore = false;
                 }
             });
-        }, 550);
+        }, 32);
     }
     (function attachInfiniteScroll() {
         var sc = document.querySelector('.container');
-        if (sc) sc.addEventListener('scroll', _maybeLoadMoreOnScroll, { passive: true });
-        window.addEventListener('scroll', _maybeLoadMoreOnScroll, { passive: true });
+        let queued = false;
+        function onListScroll() {
+            if (queued || _isLoadingMore || activeModal || searchActive || limitCount >= displayDB.length) return;
+            queued = true;
+            window.requestAnimationFrame(function () {
+                queued = false;
+                _maybeLoadMoreOnScroll();
+            });
+        }
+        if (sc) sc.addEventListener('scroll', onListScroll, { passive: true });
+        window.addEventListener('scroll', onListScroll, { passive: true });
     })();
 
    
@@ -483,7 +492,7 @@ document.addEventListener('visibilitychange', function() {
                 hc.insertAdjacentHTML('beforeend', newItems.map(x => cardHTML(x)).join(''));
                 
                 // 🔥 MANA SHU QATOR QO'SHILDI: Pastga skroll qilinganda yangi kelganlarni ham animatsiyaga ulaymiz
-                setTimeout(initReveal, 100);
+                window.requestAnimationFrame(initReveal);
             }
         }
     }
@@ -565,7 +574,7 @@ function _a1WatchGrid(c) {
         });
         
         // 🔥 MANA SHU QATOR QO'SHILDI: Tovarlar chizilgach, ularni "suzib chiqishi" uchun motorni yoqamiz
-        setTimeout(initReveal, 100);
+        window.requestAnimationFrame(initReveal);
 
         // ⚡ BOOT SMOOTHING TUGADI: tovarlar chizildi -> zaif bo'lmagan telefonda
         //    vaqtincha yoqilgan 'lite'ni olib tashlaymiz (premium ko'rinish tiklanadi).

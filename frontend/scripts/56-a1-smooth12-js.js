@@ -76,7 +76,7 @@
         document.body.appendChild(e);
         var raf = 0;
         document.addEventListener('scroll', function (ev) {
-            if (raf) return;
+        if (raf || (ev.target !== document && ev.target !== document.documentElement && ev.target !== document.body && !(ev.target.classList && ev.target.classList.contains('container')))) return;
             raf = requestAnimationFrame(function () {
                 raf = 0;
                 var t = ev.target, y = 0;

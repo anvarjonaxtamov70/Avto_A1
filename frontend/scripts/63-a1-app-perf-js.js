@@ -18,34 +18,7 @@
             var im = node.querySelectorAll('img'); for (var i = 0; i < im.length; i++) fixImg(im[i]);
         }
     }
-    /* 3) Bezak uchun cheksiz animatsiyalar (kartadagi yaltiroq, storis halqasi,
-          tebranish, AI tugmasi orbitasi …) ishlaydi, faqat SKROLL paytida bir
-          lahzaga to'xtab turadi — barmoq qo'yib yuborilgach ~0.2s da davom etadi.
-          Shunda ro'yxat silliq aylanadi, tinch turganda esa hammasi «tirik».
-          Yuklanish belgilari (spinner, skelet, shesterna) hech qachon to'xtamaydi. */
-    var KEEP = /^(wlGearIdle|wlGearIn|gearSpin|wlIndet|wlLoad|skeleton-loading|skelShimmer|shimmerSlide|p2Shimmer|gold-loading|hourglass-anim|pulse-text|dotPulse|sgDot|a1Spin|aibSpin|aoSpin|mpSpin|ordlSpin|ordlSpinR|rvSpin|mapLocateSpin)$/;
-    var held = null, resumeT = 0;
-    function holdAnimations() {
-        if (held || !document.getAnimations) return;
-        held = [];
-        try {
-            document.getAnimations().forEach(function (a) {
-                var n = a.animationName; if (!n || KEEP.test(n) || a.playState !== 'running') return;
-                var t = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
-                if (!t || t.iterations !== Infinity) return;
-                a.pause(); held.push(a);
-            });
-        } catch (e) {}
-    }
-    function releaseAnimations() {
-        var list = held; held = null;
-        if (list) list.forEach(function (a) { try { if (a.playState === 'paused') a.play(); } catch (e) {} });
-    }
-    document.addEventListener('scroll', function () {
-        holdAnimations();
-        clearTimeout(resumeT);
-        resumeT = setTimeout(releaseAnimations, 220);
-    }, { passive: true, capture: true });
+    // Card decoration visibility is handled by the shared intersection observer.
     scan(document.body);
     try {
         new MutationObserver(function (ms) {
