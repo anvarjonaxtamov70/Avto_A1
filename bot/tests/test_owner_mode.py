@@ -487,6 +487,48 @@ def test_start_buyrugi_xojayinni_royxatga_solmaydi():
 # =====================================================================
 #  ISHGA TUSHIRUVCHI (pytest bo'lmasa ham ishlaydi)
 # =====================================================================
+def test_version_question_and_route():
+    assert B._version_question("  OXIRGI   kod qaysi ? ")
+    assert B._version_question("Охирги код қайси?")
+    assert not B._version_question("Radiatorning oxirgi kodi qaysi?")
+    assert not B._version_question("SMS kod qaysi?")
+    pos = _handler_qatorlari()
+    assert pos["owner_version"] < pos["unknown_command"]
+    assert B._RUNNING_VERSION == B._running_version()
+    assert B.re.fullmatch(r"A1-1\.1 · [A-F0-9]{12}", B._RUNNING_VERSION)
+
+
+def test_version_private_only_no_ai():
+    from unittest.mock import AsyncMock
+    for uid, typ in [(OWNER, "private"), (STRANGER, "private"), (OWNER, "group")]:
+        msg = pytypes.SimpleNamespace(
+            text="Oxirgi kod qaysi?", from_user=pytypes.SimpleNamespace(id=uid),
+            chat=pytypes.SimpleNamespace(id=uid, type=typ), answer=AsyncMock())
+        _run(B.owner_version(msg))
+        if uid == OWNER and typ == "private":
+            assert B._RUNNING_VERSION in msg.answer.call_args.args[0]
+            msg.answer.reset_mock()
+            _run(B.owner_free_chat(msg, None))
+            assert B._RUNNING_VERSION in msg.answer.call_args.args[0]
+        else:
+            msg.answer.assert_not_awaited()
+
+
+def test_version_startup_only_for_owner():
+    from unittest.mock import AsyncMock, patch
+    send = AsyncMock()
+    with patch.object(B, "bot", pytypes.SimpleNamespace(send_message=send)), \
+            patch.object(B, "ADMIN_IDS", [OWNER, STRANGER]), \
+            patch.object(B, "ADMIN_NOTIFY_LIFECYCLE", True):
+        _run(B.notify_admin_lifecycle(True))
+        assert send.await_count == 2
+        for call in send.await_args_list:
+            assert (B._RUNNING_VERSION in call.kwargs["text"]) == (call.kwargs["chat_id"] == OWNER)
+        send.reset_mock()
+        _run(B.notify_admin_lifecycle(False))
+        assert all(B._RUNNING_VERSION not in c.kwargs["text"] for c in send.await_args_list)
+
+
 def _main():
     tests = [(n, f) for n, f in sorted(globals().items())
              if n.startswith("test_") and callable(f)]

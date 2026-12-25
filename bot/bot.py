@@ -713,7 +713,7 @@ os.makedirs(DOWNLOADS_DIR, exist_ok=True)
 #   Endi bitta yordamchi barcha adminlarga yuboradi va bittasiga yetmasa
 #   (bloklagan, chat ochilmagan) qolganlari baribir oladi.
 # =====================================================================
-async def notify_admins(text, parse_mode="HTML", exclude=None):
+async def notify_admins(text, parse_mode="HTML", exclude=None, *, owner_suffix=""):
     """Barcha adminlarga xabar yuboradi. Nechtasiga yetganini qaytaradi."""
     sent = 0
     skip = set(exclude or ())
@@ -721,7 +721,8 @@ async def notify_admins(text, parse_mode="HTML", exclude=None):
         if aid in skip:
             continue
         try:
-            await bot.send_message(chat_id=aid, text=text, parse_mode=parse_mode)
+            body = text + owner_suffix if owner_suffix and _is_owner(aid) else text
+            await bot.send_message(chat_id=aid, text=body, parse_mode=parse_mode)
             sent += 1
         except Exception as e:
             logging.warning(f"Adminga ({aid}) xabar yuborib bo'lmadi: {e}")
@@ -1166,6 +1167,42 @@ class BlockedUserMiddleware(BaseMiddleware):
 
 
 import shogird as _shogird
+
+
+def _running_version():
+    """Read source once during import, never from a later checkout on /versiya."""
+    import hashlib
+    from pathlib import Path
+
+    digest = hashlib.sha256()
+    try:
+        for filename in (__file__, _shogird.__file__, ai_agent.__file__):
+            source = Path(filename).read_bytes().replace(b"\r\n", b"\n")
+            digest.update(len(source).to_bytes(8, "big"))
+            digest.update(source)
+    except (OSError, TypeError, AttributeError, NameError):
+        return "A1-1.1 (belgi o‘qilmadi)"
+    return "A1-1.1 · " + digest.hexdigest()[:12].upper()
+
+
+_RUNNING_VERSION = _running_version()
+
+
+def _version_question(text):
+    query = " ".join((text or "").casefold().split()).rstrip("?!., ").strip()
+    return query in {
+        "oxirgi kod", "oxirgi kod qaysi", "oxirgi kod nechi", "oxirgi kod nechchi",
+        "oxirgi kod qancha", "oxirgi kod nima", "oxirgi versiya", "bot versiyasi",
+        "охирги код", "охирги код қайси", "охирги код нечи", "бот версияси",
+    }
+
+
+@dp.message(Command("versiya", "version"))
+async def owner_version(message: types.Message):
+    user = message.from_user
+    if not user or not _is_owner(user.id) or message.chat.type != "private" or message.chat.id != user.id:
+        return
+    await message.answer("Xo‘jayin, hozir ishlayotgan kod — <code>" + _RUNNING_VERSION + "</code>", parse_mode="HTML")
 
 
 async def process_mini_app_ai():
@@ -2584,6 +2621,9 @@ async def owner_free_chat(message: types.Message, state: FSMContext):
     `ImportState` (Excel import) ataylab bu filtrga KIRMAYDI: o'sha yerda
     xo'jayin kurs/ustama raqamini kiritadi va u AI ga ketmasligi kerak.
     """
+    if _version_question(message.text):
+        await owner_version(message)
+        return
     if await state.get_state() is not None:
         await state.clear()
 
@@ -4722,7 +4762,8 @@ async def notify_admin_lifecycle(started: bool):
         text = (f"🔴 <b>Bot to'xtadi</b>\n\nQayerda: {where_am_i()}\n\n"
                 "<i>Sabab: qayta deploy, server to'xtatildi yoki bepul soat "
                 "limiti tugadi. Yashil xabar kelmasa — bot ishlamayapti.</i>")
-    await notify_admins(text)
+    suffix = f"\n\nIshlayotgan kod — <code>{_RUNNING_VERSION}</code>  /versiya" if started else ""
+    await notify_admins(text, owner_suffix=suffix)
 
 
 async def _on_shutdown(*args, **kwargs):
@@ -4764,6 +4805,7 @@ async def setup_bot_commands():
     # ishlatolmaydi (handler `_is_owner` ni tekshiradi), ro'yxatda turishi
     # esa chalkashlik keltirardi.
     owner_extra = admin_extra + [
+        BotCommand(command="versiya", description="Ishlayotgan bot kodini tekshirish"),
         BotCommand(command="panel", description="Xo'jayin paneli (tugmalar)"),
         BotCommand(command="orqaga", description="Oxirgi AI o'zgarishini qaytarish"),
     ]

@@ -56,6 +56,42 @@ class BlockedUserMiddleware(BaseMiddleware):
 import shogird as _shogird
 
 
+def _running_version():
+    """Read source once during import, never from a later checkout on /versiya."""
+    import hashlib
+    from pathlib import Path
+
+    digest = hashlib.sha256()
+    try:
+        for filename in (__file__, _shogird.__file__, ai_agent.__file__):
+            source = Path(filename).read_bytes().replace(b"\r\n", b"\n")
+            digest.update(len(source).to_bytes(8, "big"))
+            digest.update(source)
+    except (OSError, TypeError, AttributeError, NameError):
+        return "A1-1.1 (belgi o‘qilmadi)"
+    return "A1-1.1 · " + digest.hexdigest()[:12].upper()
+
+
+_RUNNING_VERSION = _running_version()
+
+
+def _version_question(text):
+    query = " ".join((text or "").casefold().split()).rstrip("?!., ").strip()
+    return query in {
+        "oxirgi kod", "oxirgi kod qaysi", "oxirgi kod nechi", "oxirgi kod nechchi",
+        "oxirgi kod qancha", "oxirgi kod nima", "oxirgi versiya", "bot versiyasi",
+        "охирги код", "охирги код қайси", "охирги код нечи", "бот версияси",
+    }
+
+
+@dp.message(Command("versiya", "version"))
+async def owner_version(message: types.Message):
+    user = message.from_user
+    if not user or not _is_owner(user.id) or message.chat.type != "private" or message.chat.id != user.id:
+        return
+    await message.answer("Xo‘jayin, hozir ishlayotgan kod — <code>" + _RUNNING_VERSION + "</code>", parse_mode="HTML")
+
+
 async def process_mini_app_ai():
     # 🟢 Yurak urishi: oxirgi yozilgan vaqt. Har tsiklda emas, ~30 sekundda
     #    bir yozamiz — aks holda 2 sekundlik tsikl bazani bekorga urardi.
