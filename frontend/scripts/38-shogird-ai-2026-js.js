@@ -3,7 +3,7 @@
   'use strict';
 
   var $ = function (id) { return document.getElementById(id); };
-  var E = function (s) { return (window.escHtml ? window.escHtml(s) : String(s == null ? '' : s)); };
+  var E = function (s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); };
 
   /** ⚠️ `db` asosiy skriptda `const` bilan e'lon qilingan — u `window` ga
    *  TUSHMAYDI (`window.db` doim undefined). Keyingi skriptdan u NOM bilan
@@ -41,7 +41,7 @@
     var fresh = ts && (Date.now() - Number(ts) < STALE_MS);
     m.classList.toggle('is-online', !!fresh);
     m.classList.toggle('is-offline', !fresh);
-    tx.textContent = fresh ? 'Onlayn — javob beradi' : 'Oflayn — javob kechikadi';
+    tx.textContent = fresh ? 'Onlayn' : 'Oflayn';
   }
   function watchStatus() {
     try {
@@ -214,19 +214,23 @@
   // ===================================================================
   // CHIZISH
   // ===================================================================
-  var TIPS = ['Moybor filtr bormi?', 'Nexia uchun kalotka', 'Gazel porshen narxi', 'Rasm bo\u2018yicha topish'];
-
+  var TIPS = [
+    ['Detal tanlash', 'Gazel uchun ehtiyot qism tanlamoqchiman. ', 'M10 3h4l1 3 3 1 3 2-1 3 1 3-3 3-3 1-1 3h-4l-1-3-3-1-3-3 1-3-1-3 3-2 3-1z M15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0'],
+    ['Nosozlik', 'Mashinamda shunday alomat bor: ', 'M2 12h5l3-8 4 16 3-8h5'],
+    ['Kod bo‘yicha', 'Shu kodli detal qaysi mashinaga mos? Kod: ', 'M3 6V3h4m10 0h4v3M3 18v3h4m10 0h4v-3M6 8v8m4-8v8m3-8v8m5-8v8'],
+    ['Rasm yuborish', 'Rasm', 'M3 8h4l2-3h6l2 3h4v12H3z M15.5 13.5a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0']
+  ];
   function helloHTML() {
-    return '<div class="sg-hello">' +
-      '<div class="sg-h-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15z"/></svg></div>' +
-      '<h3>Assalomu alaykum!</h3>' +
-      '<p>Men Shogird \u2014 zapchast tanlashda yordam beraman.<br>Nomini yozing yoki <b>rasmini yuboring</b>.</p>' +
-      '<div class="sg-tips">' + TIPS.map(function (t) {
-        return '<span class="sg-tip" onclick="aiTip(\'' + E(t).replace(/'/g, '&#39;') + '\')">' + E(t) + '</span>';
+    return '<div class="sg-hello"><div class="sg-ride"><svg class="sg-truck" viewBox="0 0 340 136" fill="none" aria-hidden="true"><defs><linearGradient id="sgPaint" x2="0.1" y2="1"><stop stop-color="#8e795b"/><stop offset=".22" stop-color="#332f28"/><stop offset=".58" stop-color="#161719"/><stop offset=".62" stop-color="#494238"/><stop offset="1" stop-color="#141518"/></linearGradient><linearGradient id="sgBox" x2=".1" y2="1"><stop stop-color="#483e2e"/><stop offset="1" stop-color="#141416"/></linearGradient><linearGradient id="sgRoad"><stop stop-color="#d7b576" stop-opacity="0"/><stop offset=".45" stop-color="#d7b576"/><stop offset="1" stop-color="#d7b576" stop-opacity="0"/></linearGradient></defs><g stroke="#d5ae70" stroke-width=".55" opacity=".4"><path d="M22 31h297M23 99h294M82 14v112M244 14v112" stroke-dasharray="2 5"/><path d="M37 120v6m256-6v6M37 123h256M119 18v9m174-9v9M119 22h174m-178 3 7-6m167 6 7-6"/><path d="M292 27q-45-30-100-17M62 26q-34 9-39 54" opacity=".48"/></g><g stroke="#e9c58b" stroke-width="1.15" stroke-linejoin="round"><path d="M65 82h225v11H65z" fill="#171618" stroke="#8c7655"/><path d="M118 32h175v48H118z" fill="url(#sgBox)"/><path d="M119 36h173m-174 40h175m-174 7h174M125 36v40m161-40v40M173 36v40m65-40v40" stroke="#a28a60"/><path d="M130 42h38m10 0h55m10 0h38M130 49h38m10 0h55m10 0h38M130 56h38m10 0h55m10 0h38M130 63h38m10 0h55m10 0h38M130 70h38m10 0h55m10 0h38" stroke="#b89d72" opacity=".32"/><path d="M122 90h35v12h-35zM164 91h44v10h-44z" fill="#181818" stroke="#927958"/><path d="M219 102q0-25 25-25t25 25M289 84v15h-12" stroke-width="2" stroke="#a0875d"/><path d="M37 96V80q0-7 7-12l11-7 15-25q3-6 13-6h24q7 0 7 7v61H103q-2-20-21-20T61 99H43z" fill="url(#sgPaint)"/><path d="M61 61 76 37h26v23z" fill="#0c1012"/><path d="M79 38 67 59M104 35h3v58h-4M69 61l-2 19M42 70l20-5h39M46 76l17-2m31-7h7" stroke="#c4aa79"/><path d="M62 54h8v11h-8z" fill="#1b1b1b"/><path d="M37 87h19l-2 10H35v-7z" fill="#262421"/><path d="m38 78 15-2-5 7H37z" fill="#ffe4a0"/><path d="M290 85h5v7h-5z" fill="#ee9f61"/><g transform="translate(82 99)"><circle r="17.2" fill="#090a0c" stroke="#c3995b"/><circle r="13.9" stroke="#8c734e" stroke-dasharray="1 2"/><circle r="10.8" fill="#2c271f"/><circle r="8.3" stroke="#91774d"/><path transform="rotate(0)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(60)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(120)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(180)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(240)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(300)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><circle r="3.1" fill="#ad8f5e"/></g><g transform="translate(244 99)"><circle r="17.2" fill="#090a0c" stroke="#c3995b"/><circle r="13.9" stroke="#8c734e" stroke-dasharray="1 2"/><circle r="10.8" fill="#2c271f"/><circle r="8.3" stroke="#91774d"/><path transform="rotate(0)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(60)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(120)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(180)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(240)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><path transform="rotate(300)" d="M-1.3-6.3h2.6" stroke-width="1.6"/><circle r="3.1" fill="#ad8f5e"/></g></g><path stroke="url(#sgRoad)" d="M0 117h340"/><path class="sg-beam" d="M37 78 0 75v28l37-20z" fill="url(#sgRoad)" opacity=".16"/></svg></div>' +
+      '<div class="sg-kicker">AVTO A1 <i></i> GAZEL</div><h3>Qanday yordam beray?</h3>' +
+      '<p>Detal nomini yozing yoki mashinada nima o‘zgarganini ayting.</p>' +
+      '<div class="sg-tips">' + TIPS.map(function(t,i) {
+        return '<button type="button" class="sg-tip" onclick="aiTip(' + i + ')"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="'+t[2]+'"/></svg><span>'+E(t[0])+'</span></button>';
       }).join('') + '</div></div>';
   }
 
   window.aiTip = function (t) {
+    if (typeof t === 'number' && TIPS[t]) t = TIPS[t][1];
     var i = $('ai-chat-input');
     if (!i) return;
     if (/rasm/i.test(t)) { var f = $('sg-file'); if (f) f.click(); return; }
@@ -240,11 +244,11 @@
     for (var i = 0; i < ids.length; i++) {
       var p = null;
       for (var j = 0; j < list.length; j++) { if (list[j] && list[j].id == ids[i]) { p = list[j]; break; } }
-      if (!p) continue;
+      if (!p || p.is_draft || !/^[0-9]{1,15}$/.test(String(p.id))) continue;
       out += '<div class="sg-prod" onclick="closeModal(); setTimeout(function(){ openProduct(' + p.id + '); }, 280);">' +
-        '<img src="' + E(p.img || '') + '" alt="" loading="lazy" decoding="async" onerror="this.style.visibility=\'hidden\'">' +
+        '<img src="' + E(p.img && window._thumb ? window._thumb(p.img, 88) : (p.img || '')) + '" alt="" loading="lazy" decoding="async" onerror="this.style.visibility=\'hidden\'">' +
         '<div class="sg-prod-tx"><b>' + E(p.name || '') + '</b>' +
-        '<span>' + (Number(p.price) || 0).toLocaleString() + " so'm</span></div></div>";
+        '<span>' + (Number(p.price) > 0 ? Number(p.price).toLocaleString() + " so‘m" : 'Narxni aniqlashtiring') + '</span></div></div>';
     }
     return out;
   }
@@ -253,6 +257,12 @@
     var box = $('ai-chat-box');
     if (!box) return;
     var msgs = msgsOf(S.chats[S.chatId]);
+    var last = msgs[msgs.length - 1];
+    var key = JSON.stringify([S.uid,S.chatId,S.busy,msgs.length,last]);
+    if (box.__sgView === key && box.innerHTML) return;
+    var follow = box.__sgRoom !== S.chatId || !last || last.sender === 'user' || box.scrollHeight - box.scrollTop - box.clientHeight < 96;
+    var previousTop = box.scrollTop;
+    box.__sgView = key; box.__sgRoom = S.chatId;
     if (!msgs.length) {
       box.innerHTML = helloHTML();
       return;
@@ -269,9 +279,9 @@
         (me ? '' : prodHTML(m.found_products)) +
         '<span class="sg-time">' + fmtWhen(m.time) + '</span></div>';
     }
-    if (S.busy) html += '<div class="sg-typing"><i></i><i></i><i></i></div>';
+    if (S.busy) html += '<div class="sg-typing"><span>Shogird yozmoqda</span><i></i><i></i><i></i></div>';
     box.innerHTML = html;
-    box.scrollTop = box.scrollHeight;
+    box.scrollTop = follow ? box.scrollHeight : previousTop;
   }
   window._sgPaint = paint;
 
@@ -292,7 +302,7 @@
     var img = (S.attach && !S.attach.pending && S.attach.url) ? S.attach.url : '';
     if (S.attach && S.attach.pending) { showToast('Rasm hali yuklanmoqda…', 'warning'); return; }
     if (!text && !img) return;
-    if (!text && img) text = 'Bu qanday zapchast? Menga mos variantni toping.';
+    if (!text && img) text = 'Rasmdagi detalni aniqlashga yordam bering. Qaysi belgilarini tekshiray?';
 
     if (!S.chatId || !S.chats[S.chatId]) window.aiNewChat();
 
@@ -354,7 +364,7 @@
       inp.addEventListener('input', autosize);
       inp.addEventListener('keydown', function (e) {
         // Enter — yuborish, Shift+Enter — yangi qator
-        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); window.sendAiMessage(); }
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); window.sendAiMessage(); }
       });
     }
 

@@ -1165,6 +1165,9 @@ class BlockedUserMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
+import shogird as _shogird
+
+
 async def process_mini_app_ai():
     # 🟢 Yurak urishi: oxirgi yozilgan vaqt. Har tsiklda emas, ~30 sekundda
     #    bir yozamiz — aks holda 2 sekundlik tsikl bazani bekorga urardi.
@@ -1223,68 +1226,11 @@ async def process_mini_app_ai():
                         async with session.get(fb_url("products")) as pr:
                             products = await pr.json()
 
-                        # So'rovga mos mahsulotlarnigina yuboramiz (butun katalogni emas)
-                        last_user_msg = ""
-                        for m in reversed(messages):
-                            if m.get("sender") == "user":
-                                last_user_msg = str(m.get("text", ""))
-                                break
-                        relevant = _select_relevant_products(products, last_user_msg)
-
-                        def _prod_line(p):
-                            # AI ga foydali, ammo ixcham kontekst: nom, narx, mavjudlik
-                            # va (bo'lsa) mashina/izoh — shunda u to'g'ri maslahat beradi.
-                            price = 0
-                            try:
-                                price = int(float(p.get("price", 0)))
-                            except (TypeError, ValueError):
-                                price = 0
-                            parts = [f"ID:{p.get('id')}",
-                                     str(p.get("name", "")).strip(),
-                                     f"{price:,} so'm".replace(",", " ")]
-                            model = str(p.get("model", "")).strip()
-                            if _norm(model) not in _GENERIC_VALUES:
-                                parts.append(f"mashina: {model}")
-                            desc = str(p.get("desc", "")).strip()
-                            if desc and _norm(desc) not in _GENERIC_VALUES and not desc.lower().startswith("mashina:"):
-                                parts.append(desc[:60])
-                            parts.append("omborda mavjud" if _in_stock(p) else "buyurtma asosida (so'rovga ko'ra keltiriladi)")
-                            return " | ".join(parts)
-
-                        # Omborda mavjud tovarlar kontekstda BIRINCHI tursin — AI ularni
-                        # birinchi tavsiya qilsin (ishonchli, "bor" deb ayta oladigan).
-                        relevant_for_ctx = sorted(relevant, key=lambda p: 0 if _in_stock(p) else 1)
-                        prod_context = "\n".join(_prod_line(p) for p in relevant_for_ctx) or "(hozircha mos tovar yo'q)"
-                        relevant_ids = {p.get("id") for p in relevant}
-
-                        groq_msgs = [{
-                            "role": "system",
-                            "content": (
-                                "Sen 'Avto_A1' avto-ehtiyot qismlar do'konining TAJRIBALI "
-                                "sotuvchi-maslahatchisisan. Mijozga tirik, aqlli mutaxassis "
-                                "kabi yordam ber — quruq javob beruvchi bot emas.\n\n"
-                                "USLUB:\n"
-                                "- Mijoz qaysi tilda yozsa (o'zbekcha/ruscha), AYNAN o'sha tilda javob ber.\n"
-                                "- JUDA QISQA va lo'nda: 1-3 ta qisqa gap yoki kichik ro'yxat. Suv yo'q.\n"
-                                "- Samimiy, ishonchli, foydali maslahat ohangi (robotdek emas).\n\n"
-                                "VAZIFALAR:\n"
-                                "1. Mijoz ehtiyot qism so'rasa — quyidagi BAZAdan O'ZING qidirib top va tavsiya et.\n"
-                                "2. Mos tovar(lar) topsang, javob OXIRIGA aniq shu formatda yoz: [IDS: 1, 4]\n"
-                                "   (faqat haqiqiy mos ID'lar; kartochka avtomatik chiqadi — narx/nomni qayta yozma).\n"
-                                "3. So'rov noaniq bo'lsa (qaysi mashina, yili, dvigatel, old/orqa va h.k.) — "
-                                "tavsiya berishdan oldin 1 ta ANIQ savol ber.\n"
-                                "4. Imkon bo'lsa to'ldiruvchi qismni ham taklif qil (mas. kolodka so'rasa — disk/datchik).\n"
-                                "5. OMBOR: 'omborda mavjud' tovarlarni BIRINCHI tavsiya qil. Tovar "
-                                "'buyurtma asosida' bo'lsa — ISHONCH bilan ayt: bor, so'rovga ko'ra keltiramiz. "
-                                "'Bor-yo'qligini bilmayman' yoki 'aniqlashim kerak' kabi IKKILANISH iboralarini ISHLATMA.\n"
-                                "6. Bazada umuman bo'lmasa: qisqa uzr + qaysi mashinaga kerakligini so'ra yoki "
-                                f"{SHOP_PHONE} raqamiga yo'naltir.\n\n"
-                                "CHEKLOV: faqat BAZAdagi tovarlarni tavsiya qil, narxni o'zing to'qima, "
-                                "ochiq havola yozma."
-                                + _owner_identity_block(uid, chat_name)
-                                + f"\n\nDO'KON BAZASI (mavjud tovarlar):\n{prod_context}"
-                            )
-                        }]
+                        relevant = _shogird.shortlist(products, messages)
+                        prompt = _shogird.system_prompt(
+                            _owner_identity_block(uid, chat_name), SHOP_PHONE,
+                            _shogird.product_context(relevant))
+                        groq_msgs = [{"role": "system", "content": prompt}]
                         # 🖼 RASM QO'SHILGANMI — oxirgi mijoz xabarini tekshiramiz.
                         #    Ilgari Mini App'dan rasm YUBORISH imkoni yo'q edi.
                         #    Endi mijoz rasm biriktirsa, u `image` maydonida keladi
@@ -1295,9 +1241,9 @@ async def process_mini_app_ai():
                                 last_img = str(m.get("image") or "").strip()
                                 break
 
-                        for m in messages:
+                        for m in messages[-14:]:
                             role = "user" if m.get("sender") == "user" else "assistant"
-                            groq_msgs.append({"role": role, "content": str(m.get("text", ""))})
+                            groq_msgs.append({"role": role, "content": str(m.get("text", ""))[:2000]})
 
                         use_model = None
                         if last_img.startswith("http"):
@@ -1325,19 +1271,12 @@ async def process_mini_app_ai():
                             use_model = GROQ_VISION_MODEL
 
                         # `model=None` -> matn modeli (avvalgidek). Rasm bo'lsa vision.
-                        bot_reply = await groq_chat(groq_msgs, model=use_model, temperature=0.4)
+                        bot_reply = await groq_chat(groq_msgs, model=use_model, temperature=0.22)
                         if bot_reply is None:
                             bot_reply = ("Uzr, hozir javob bera olmayapman 🙏 Bir oz vaqtdan so'ng qayta urinib ko'ring.\n"
                                          "Извините, сейчас не могу ответить — попробуйте чуть позже.")
 
-                        found_ids = []
-                        match = re.search(r"\[IDS:\s*([\d,\s]+)\]", bot_reply)
-                        if match:
-                            found_ids = [int(i.strip()) for i in match.group(1).split(",") if i.strip().isdigit()]
-                            bot_reply = re.sub(r"\[IDS:\s*[\d,\s]+\]", "", bot_reply).strip()
-                            # AI faqat ko'rsatilgan bazadagi tovarlarni ko'rsatsin
-                            # (xato/yo'q ID yoki qoralama kartochka chiqib qolmasin).
-                            found_ids = [i for i in found_ids if i in relevant_ids]
+                        bot_reply, found_ids = _shogird.clean_answer(bot_reply, relevant)
 
                         messages.append({
                             "sender": "bot",

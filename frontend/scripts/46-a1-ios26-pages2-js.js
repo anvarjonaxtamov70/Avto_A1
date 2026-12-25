@@ -347,10 +347,7 @@
     (function () {
         var mk = document.querySelector('#shogird-launcher .shogird-mark');
         if (!mk) return;
-        mk.innerHTML = '<svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="a1SparkG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f6dc7e"/><stop offset=".55" stop-color="#d4af37"/><stop offset="1" stop-color="#a8851f"/></linearGradient></defs>' +
-            '<path class="a1-spark-big" d="M13 3.5c.9 5.6 3.4 8.2 9 9.2v.6c-5.6 1-8.1 3.6-9 9.2h-.6c-.9-5.6-3.4-8.2-9-9.2v-.6c5.6-1 8.1-3.6 9-9.2z"/>' +
-            '<path class="a1-spark-sm" d="M23.5 2.5c.4 2.6 1.5 3.7 4 4.2v.4c-2.5.5-3.6 1.6-4 4.2h-.4c-.4-2.6-1.5-3.7-4-4.2v-.4c2.5-.5 3.6-1.6 4-4.2z"/>' +
-            '<path class="a1-spark-xs" d="M24 18.5c.3 2 1.2 2.9 3.2 3.3v.3c-2 .4-2.9 1.3-3.2 3.3h-.3c-.3-2-1.2-2.9-3.2-3.3v-.3c2-.4 2.9-1.3 3.2-3.3z"/></svg>';
+    // The launcher and header share the same static Avto A1 mark.
         var b = $('shogird-launcher'); if (b) b.setAttribute('aria-label', 'Shogird — Avto A1 AI yordamchisi');
     })();
 })();
