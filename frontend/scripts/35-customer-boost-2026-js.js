@@ -793,10 +793,13 @@
     Z.index = Math.max(0, Math.min(Z.srcs.length - 1, index || 0));
     Z.natW = Z.natH = 0;
     Z.img.setAttribute('data-step', '0');
+    Z.img.fetchPriority = 'high';
+    Z.img.setAttribute('data-full', Z.srcs[Z.index]);
     Z.img.src = zoomSrc(Z.srcs[Z.index]);
     updateCount();
     if (Z.hint) Z.hint.style.opacity = '1';
     Z.el.classList.add('open');
+    if (window._a1WatchCardImages) window._a1WatchCardImages(Z.el);
     resetTransform();
 
     // 🧭 NAVIGATSIYA — ilovaning MAVJUD naqshi bo'yicha (`__scanner__`,
@@ -856,7 +859,7 @@
       // Gorizontal surish (rasmlar orasida o'tish) bilan chalkashmasin
       if (Date.now() - st > 350) return;
       if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) return;
-      var imgs = slider.querySelectorAll('img');
+      var imgs = slider.querySelectorAll('img:not(.a1-ph)');
       if (!imgs.length) return;
       var srcs = [], idx = 0;
       for (var i = 0; i < imgs.length; i++) {

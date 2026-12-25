@@ -675,6 +675,8 @@
     <!-- 💎 PREMIUM TIPOGRAFIKA: Playfair Display (sarlavhalar - elegant serif) +
          Inter (asosiy matn - zamonaviy sans-serif). Joriy Montserrat saqlanadi
          (eski elementlar uchun fallback). -->
+    <link rel="preconnect" href="https://images.weserv.nl">
+    <link rel="preconnect" href="https://avtoa1bot.anvaraxtamov70.workers.dev">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <!-- ⚡ SHRIFTLAR ENDI CHIZISHNI TO'XTATMAYDI.
@@ -5653,10 +5655,10 @@
              baza o'chsa ham bosh sahifa bo'sh qolmaydi.
              `data-partner="1"` — «HAMKORLIK» belgisi shu slaydda chiqadi. -->
         <div class="slider" id="main-slider" onscroll="updatePartnerBadge()">
-            <img src="banners/banner1.svg" data-partner="0" onload="this.style.opacity=1" alt="AVTO A1 - biz haqimizda va bog'lanish">
-            <img src="banners/banner2.svg" data-partner="0" onload="this.style.opacity=1" alt="Kafolatlangan - 100% haqiqiy tovar">
-            <img src="banners/banner3.svg" data-partner="0" onload="this.style.opacity=1" alt="Rossiya va Xitoy tovarlari - sifat va keng assortiment">
-            <img src="https://i.postimg.cc/NM8SWXFy/Gemini-Generated-Image-wz3selwz3selwz3s-(1).png" data-partner="1" onload="this.style.opacity=1" alt="FARA CLUB SAM - hamkorlik banneri">
+            <img fetchpriority="high" decoding="async" src="banners/banner1.svg" data-partner="0" onload="this.style.opacity=1" alt="AVTO A1 - biz haqimizda va bog'lanish">
+            <img loading="lazy" fetchpriority="low" decoding="async" src="banners/banner2.svg" data-partner="0" onload="this.style.opacity=1" alt="Kafolatlangan - 100% haqiqiy tovar">
+            <img loading="lazy" fetchpriority="low" decoding="async" src="banners/banner3.svg" data-partner="0" onload="this.style.opacity=1" alt="Rossiya va Xitoy tovarlari - sifat va keng assortiment">
+            <img loading="lazy" fetchpriority="low" decoding="async" src="https://i.postimg.cc/NM8SWXFy/Gemini-Generated-Image-wz3selwz3selwz3s-(1).png" data-partner="1" onload="this.style.opacity=1" alt="FARA CLUB SAM - hamkorlik banneri">
         </div>
     </div>
 <div class="search-input-container">
@@ -8415,13 +8417,13 @@ document.addEventListener('touchmove', function(e) {
     window._imgFallback = _imgFallback;
 
     // A native lazy image may remain pending for minutes without an error.
-    // Only visible cards get a bounded, independent fallback probe. Do not
+    // Only visible cards, gallery photos and banners get a bounded fallback.
     // replace a slow original until the fallback has actually loaded.
     (function installCardImageWatchdog() {
         if (typeof IntersectionObserver !== 'function' || typeof Image !== 'function') return;
         const pending = new Map();
         const attemptedImages = new WeakSet();
-        const HEDGE_DELAY = 8000, PROBE_LIMIT = 28000, MAX_PROBES = 3;
+        const HEDGE_DELAY = 1500, PROBE_LIMIT = 28000, MAX_PROBES = 3;
         let inFlight = 0;
         function clearTimer(state) {
             if (state.timer !== null) clearTimeout(state.timer);
@@ -8482,6 +8484,7 @@ document.addEventListener('touchmove', function(e) {
                 if (state.visible) {
                     // Eager only once actually visible, not the whole catalog.
                     img.loading = 'eager';
+                img.fetchPriority = 'high';
                     if (state.timer === null) arm(img, state, HEDGE_DELAY);
                 } else {
                     clearTimer(state);
@@ -8494,7 +8497,7 @@ document.addEventListener('touchmove', function(e) {
                 if (!img.isConnected || loaded(img) || img.src !== state.original) finish(img, state);
             });
             if (!root || !root.querySelectorAll) return;
-            root.querySelectorAll('img.card-img-lazy[data-full]').forEach(function (img) {
+            root.querySelectorAll('img.card-img-lazy[data-full], #pm-slider-wrapper img[data-full], #main-slider img[data-full], #pmz-img[data-full]').forEach(function (img) {
                 if (pending.has(img) || attemptedImages.has(img) || loaded(img) || !img.isConnected) return;
                 // Only the thumbnail stage is hedged; normal onerror fallback
                 // still handles the subsequent source failures.
@@ -9770,6 +9773,14 @@ function _a1WatchGrid(c) {
         if(hc) { 
             let hi = displayDB.slice(0, limitCount); 
             hc.innerHTML = hi.map(x => cardHTML(x)).join(''); 
+        if (hc.querySelectorAll) {
+            const photos = hc.querySelectorAll('img.card-img-lazy');
+            for (let i = 0; i < Math.min(2, photos.length); i++) {
+                photos[i].fetchPriority = 'high';
+                photos[i].loading = 'eager';
+            }
+            if (window._a1WatchCardImages) window._a1WatchCardImages(hc);
+        }
         }
         
         // Katalog papkalariga (mashina bo'limlari) tovarlarni chizish.
@@ -9989,16 +10000,19 @@ function openProduct(id) {
     }, 600);
 
     let imgs = [];
-    if (Array.isArray(p.images) && p.images.length > 0) { imgs = p.images; } else if (p.img) { imgs = [p.img]; }
+    const galleryUrls = Array.isArray(p.images) ? p.images : Object.values(p.images && typeof p.images === 'object' ? p.images : {});
+    imgs = galleryUrls.filter(src => typeof src === 'string' && src.trim()).map(src => src.trim());
+    if (!imgs.length && typeof p.img === 'string' && p.img.trim()) imgs = [p.img.trim()];
 
     let sliderWrapper = document.getElementById('pm-slider-wrapper');
     let dotsWrapper = document.getElementById('pm-slider-dots');
 
     if (imgs.length > 0) {
-        // ⚪ ASLIY ORIGINAL OQ FON (XATOSIZ YUKLASH) — optimallashtirilgan thumbnail (w=820)
-        sliderWrapper.innerHTML = imgs.map(src => `
-            <img src="${escHtml(_thumb(src, 820))}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:contain; padding:25px; box-sizing:border-box; display:block;" data-full="${escHtml(src)}" onerror="window._imgFallback(this)">
+        // Keep the original URL for zoom and recovery, size only the phone preview.
+        sliderWrapper.innerHTML = imgs.map((src, i) => `
+            <img src="${escHtml(_thumb(src, 480))}" loading="${i ? 'lazy' : 'eager'}" fetchpriority="${i ? 'low' : 'high'}" decoding="async" style="width:100%; height:100%; object-fit:contain; padding:25px; box-sizing:border-box; display:block;" data-full="${escHtml(src)}" onerror="window._imgFallback(this)">
          `).join('');
+        if (window._a1WatchCardImages) window._a1WatchCardImages(sliderWrapper);
          dotsWrapper.innerHTML = imgs.length > 1 ? imgs.map((_, i) => `<div class="pm-dot ${i===0?'active':''}"></div>`).join('') : '';
     } else {
         sliderWrapper.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;width:100%;color:gray;">Rasm yuklanmagan</div>`;
@@ -29063,10 +29077,13 @@ html body .flying-img.mo-fly {
     Z.index = Math.max(0, Math.min(Z.srcs.length - 1, index || 0));
     Z.natW = Z.natH = 0;
     Z.img.setAttribute('data-step', '0');
+    Z.img.fetchPriority = 'high';
+    Z.img.setAttribute('data-full', Z.srcs[Z.index]);
     Z.img.src = zoomSrc(Z.srcs[Z.index]);
     updateCount();
     if (Z.hint) Z.hint.style.opacity = '1';
     Z.el.classList.add('open');
+    if (window._a1WatchCardImages) window._a1WatchCardImages(Z.el);
     resetTransform();
 
     // 🧭 NAVIGATSIYA — ilovaning MAVJUD naqshi bo'yicha (`__scanner__`,
@@ -29126,7 +29143,7 @@ html body .flying-img.mo-fly {
       // Gorizontal surish (rasmlar orasida o'tish) bilan chalkashmasin
       if (Date.now() - st > 350) return;
       if (Math.abs(e.clientX - sx) > 10 || Math.abs(e.clientY - sy) > 10) return;
-      var imgs = slider.querySelectorAll('img');
+      var imgs = slider.querySelectorAll('img:not(.a1-ph)');
       if (!imgs.length) return;
       var srcs = [], idx = 0;
       for (var i = 0; i < imgs.length; i++) {
@@ -32038,11 +32055,12 @@ html.lite body .ai-luxury-btn .shogird-orbit { animation: none !important; }
                 ' data-full="' + E(b.img) + '"' +
                 ' data-partner="' + (b.partner ? '1' : '0') + '"' +
                 ' alt="' + E(b.alt) + '" decoding="async"' +
-                (i === 0 ? ' fetchpriority="high"' : ' loading="lazy"') +
+                (i === 0 ? ' fetchpriority="high"' : ' loading="lazy" fetchpriority="low"') +
                 ' onload="this.style.opacity=1"' +
                 ' onerror="window._imgFallback && window._imgFallback(this)">';
         }).join('');
         sl.scrollLeft = 0;
+    if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
         // Nuqta indikatorini va «HAMKORLIK» belgisini yangi slaydlarga moslaymiz
         try { if (window.refreshHomeSliderDots) window.refreshHomeSliderDots(); } catch (e) {}
         try { if (window.updatePartnerBadge) window.updatePartnerBadge(); } catch (e) {}
@@ -38804,16 +38822,21 @@ html body #productModal.a7 .pm-sticky-btn:disabled::before { display: none; }
         var imgs = Array.prototype.slice.call(sl.querySelectorAll(':scope > img'));
         imgs.forEach(function (im) {
             var s = document.createElement('div'); s.className = 'a7-slide';
-            var bg = document.createElement('div'); bg.className = 'a7-blur'; bg.style.backgroundImage = 'url("' + String(im.getAttribute('src') || '').replace(/"/g, '%22') + '")';
+            var bg = document.createElement('div'); bg.className = 'a7-blur';
+            // The blurred layer is hidden on current phones. Avoid a second eager request.
+            var paintBlur = function () {
+                if (bg.isConnected && getComputedStyle(bg).display !== 'none') bg.style.backgroundImage = 'url(' + JSON.stringify(im.currentSrc || im.src) + ')';
+            };
             sl.insertBefore(s, im); s.appendChild(bg); s.appendChild(im);
-            im.removeAttribute('loading');
+            if (im.complete && im.naturalWidth) paintBlur();
+            else im.addEventListener('load', paintBlur, { once: true });
         });
         sl.scrollLeft = 0;
         var all = sl.querySelectorAll('.a7-slide > img');
         var th = M.querySelector('.a7-thumbs');
         if (all.length > 1) {
             th.innerHTML = Array.prototype.map.call(all, function (im, i) {
-                return '<button type="button" class="a7-th' + (i === 0 ? ' on' : '') + '" data-i="' + i + '" aria-label="' + (i + 1) + '-rasm"><img src="' + esc(im.getAttribute('src')) + '" alt="" loading="lazy"></button>';
+                return '<button type="button" class="a7-th' + (i === 0 ? ' on' : '') + '" data-i="' + i + '" aria-label="' + (i + 1) + '-rasm"><img src="' + esc(i && window._thumb ? window._thumb(im.getAttribute('data-full') || im.src, 96) : im.src) + '" alt="" fetchpriority="low" decoding="async" loading="lazy" data-full="' + esc(im.getAttribute('data-full') || im.src) + '" onerror="window._imgFallback(this)"></button>';
             }).join('');
             th.hidden = false;
             th.onclick = function (e) { var b = e.target.closest('.a7-th'); if (!b) return; hap('selection'); sl.scrollTo({ left: sl.clientWidth * (+b.getAttribute('data-i')), behavior: 'smooth' }); };
@@ -39307,7 +39330,7 @@ html body #productModal.a7 .pmz-tip.pmz-tip:active { transform: scale(.92); back
         e.preventDefault(); e.stopPropagation();
         var slider = document.getElementById('pm-slider-wrapper');
         if (!slider) return;
-        var imgs = slider.querySelectorAll('img');
+        var imgs = slider.querySelectorAll('img:not(.a1-ph)');
         if (!imgs.length) return;
         var srcs = [];
         for (var i = 0; i < imgs.length; i++) srcs.push(imgs[i].getAttribute('data-full') || imgs[i].src);
@@ -39448,7 +39471,8 @@ html body #productModal.a7 .a7-slide > img.a1-ph-main.a1-in { opacity: 1; }
             slide.querySelectorAll('img.a1-ph').forEach(function (x) { x.remove(); });
             big.classList.remove('a1-ph-main', 'a1-in');
             if (big.complete && big.naturalWidth > 0) return;           // allaqachon tayyor
-            var card = document.querySelector('.luxury-card[data-pid="' + String(id).replace(/"/g, '') + '"] img');
+            var cards = document.querySelectorAll('.luxury-card[data-pid="' + String(id).replace(/"/g, '') + '"] img.card-img-lazy');
+            var card = Array.prototype.find.call(cards, function (im) { return im.complete && im.naturalWidth && im.getAttribute('data-full') === big.getAttribute('data-full'); });
             if (!card || !card.complete || !card.naturalWidth) return;
             var src = card.currentSrc || card.src;
             var ph = document.createElement('img');

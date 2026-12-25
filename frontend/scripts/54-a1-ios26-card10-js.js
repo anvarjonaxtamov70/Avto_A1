@@ -8,7 +8,7 @@
         e.preventDefault(); e.stopPropagation();
         var slider = document.getElementById('pm-slider-wrapper');
         if (!slider) return;
-        var imgs = slider.querySelectorAll('img');
+        var imgs = slider.querySelectorAll('img:not(.a1-ph)');
         if (!imgs.length) return;
         var srcs = [];
         for (var i = 0; i < imgs.length; i++) srcs.push(imgs[i].getAttribute('data-full') || imgs[i].src);

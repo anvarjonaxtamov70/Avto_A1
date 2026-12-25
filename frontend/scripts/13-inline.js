@@ -747,13 +747,13 @@ document.addEventListener('touchmove', function(e) {
     window._imgFallback = _imgFallback;
 
     // A native lazy image may remain pending for minutes without an error.
-    // Only visible cards get a bounded, independent fallback probe. Do not
+    // Only visible cards, gallery photos and banners get a bounded fallback.
     // replace a slow original until the fallback has actually loaded.
     (function installCardImageWatchdog() {
         if (typeof IntersectionObserver !== 'function' || typeof Image !== 'function') return;
         const pending = new Map();
         const attemptedImages = new WeakSet();
-        const HEDGE_DELAY = 8000, PROBE_LIMIT = 28000, MAX_PROBES = 3;
+        const HEDGE_DELAY = 1500, PROBE_LIMIT = 28000, MAX_PROBES = 3;
         let inFlight = 0;
         function clearTimer(state) {
             if (state.timer !== null) clearTimeout(state.timer);
@@ -814,6 +814,7 @@ document.addEventListener('touchmove', function(e) {
                 if (state.visible) {
                     // Eager only once actually visible, not the whole catalog.
                     img.loading = 'eager';
+                img.fetchPriority = 'high';
                     if (state.timer === null) arm(img, state, HEDGE_DELAY);
                 } else {
                     clearTimer(state);
@@ -826,7 +827,7 @@ document.addEventListener('touchmove', function(e) {
                 if (!img.isConnected || loaded(img) || img.src !== state.original) finish(img, state);
             });
             if (!root || !root.querySelectorAll) return;
-            root.querySelectorAll('img.card-img-lazy[data-full]').forEach(function (img) {
+            root.querySelectorAll('img.card-img-lazy[data-full], #pm-slider-wrapper img[data-full], #main-slider img[data-full], #pmz-img[data-full]').forEach(function (img) {
                 if (pending.has(img) || attemptedImages.has(img) || loaded(img) || !img.isConnected) return;
                 // Only the thumbnail stage is hedged; normal onerror fallback
                 // still handles the subsequent source failures.
@@ -2102,6 +2103,14 @@ function _a1WatchGrid(c) {
         if(hc) { 
             let hi = displayDB.slice(0, limitCount); 
             hc.innerHTML = hi.map(x => cardHTML(x)).join(''); 
+        if (hc.querySelectorAll) {
+            const photos = hc.querySelectorAll('img.card-img-lazy');
+            for (let i = 0; i < Math.min(2, photos.length); i++) {
+                photos[i].fetchPriority = 'high';
+                photos[i].loading = 'eager';
+            }
+            if (window._a1WatchCardImages) window._a1WatchCardImages(hc);
+        }
         }
         
         // Katalog papkalariga (mashina bo'limlari) tovarlarni chizish.
@@ -2321,16 +2330,19 @@ function openProduct(id) {
     }, 600);
 
     let imgs = [];
-    if (Array.isArray(p.images) && p.images.length > 0) { imgs = p.images; } else if (p.img) { imgs = [p.img]; }
+    const galleryUrls = Array.isArray(p.images) ? p.images : Object.values(p.images && typeof p.images === 'object' ? p.images : {});
+    imgs = galleryUrls.filter(src => typeof src === 'string' && src.trim()).map(src => src.trim());
+    if (!imgs.length && typeof p.img === 'string' && p.img.trim()) imgs = [p.img.trim()];
 
     let sliderWrapper = document.getElementById('pm-slider-wrapper');
     let dotsWrapper = document.getElementById('pm-slider-dots');
 
     if (imgs.length > 0) {
-        // ⚪ ASLIY ORIGINAL OQ FON (XATOSIZ YUKLASH) — optimallashtirilgan thumbnail (w=820)
-        sliderWrapper.innerHTML = imgs.map(src => `
-            <img src="${escHtml(_thumb(src, 820))}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:contain; padding:25px; box-sizing:border-box; display:block;" data-full="${escHtml(src)}" onerror="window._imgFallback(this)">
+        // Keep the original URL for zoom and recovery, size only the phone preview.
+        sliderWrapper.innerHTML = imgs.map((src, i) => `
+            <img src="${escHtml(_thumb(src, 480))}" loading="${i ? 'lazy' : 'eager'}" fetchpriority="${i ? 'low' : 'high'}" decoding="async" style="width:100%; height:100%; object-fit:contain; padding:25px; box-sizing:border-box; display:block;" data-full="${escHtml(src)}" onerror="window._imgFallback(this)">
          `).join('');
+        if (window._a1WatchCardImages) window._a1WatchCardImages(sliderWrapper);
          dotsWrapper.innerHTML = imgs.length > 1 ? imgs.map((_, i) => `<div class="pm-dot ${i===0?'active':''}"></div>`).join('') : '';
     } else {
         sliderWrapper.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;width:100%;color:gray;">Rasm yuklanmagan</div>`;
