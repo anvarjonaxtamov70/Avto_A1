@@ -21,10 +21,12 @@ window.generateAiDescription = function (type) {
     const desc = get('desc');
     const modal = desc.closest('.tf-sheet');
     const button = modal.querySelector('.tf-ai-gen');
-    if (button.disabled) return;
+    if (button.disabled || (type === 'add' && _newProductPending)) return;
     const label = button.querySelector('span');
     const facts = () => ({
         product_name: get('name').value.trim().slice(0, 200),
+        notes: desc.value.trim() === 'Tavsif kiritilmagan' ? '' : desc.value.trim().slice(0, 500),
+        aliases: (get('aliases')?.value || '').trim().slice(0, 200),
         product_code: (get('code')?.value || '').trim().slice(0, 80),
         origin: get('origin-chips')?.querySelector('.selected')?.dataset.origin || '',
         image_url: ['img-url', 'img-url2', 'img-url3'].map(k => get(k)?.value || '')
@@ -33,6 +35,7 @@ window.generateAiDescription = function (type) {
             chip => chip.textContent.trim()).slice(0, 20)
     });
     const input = facts();
+    const session = modal.dataset.addSession;
     if (!input.product_name) return showToast('Avval tovar nomini yozing.', 'warning');
     const before = desc.value, id = get('id')?.value, oldLabel = label.textContent;
     let ref, timer, observer, done = false;
@@ -49,7 +52,7 @@ window.generateAiDescription = function (type) {
         label.textContent = oldLabel;
         button.disabled = false;
         button.removeAttribute('aria-busy');
-        if (modal.style.display === 'none' || id !== get('id')?.value || before !== desc.value) return;
+        if (modal.dataset.addSession !== session || modal.style.display === 'none' || id !== get('id')?.value || before !== desc.value) return;
         if (text) {
             if (JSON.stringify(input) !== JSON.stringify(facts()))
                 return showToast('Tovar ma’lumotlari o‘zgardi. Qayta urinib ko‘ring.', 'warning');
@@ -65,6 +68,8 @@ window.generateAiDescription = function (type) {
     }
     function receive(snap) {
         const data = snap.val();
+        if (data?.error === 'need_details')
+            return finish('Tovar turini, artikulini yoki qadoqdagi ma’lumotni kiriting.', '');
         if (data?.error) return finish(data.error === 'not_configured' ?
             'Serverda AI kaliti sozlanmagan.' : 'AI javob bermadi. Qayta urinib ko‘ring.');
         if (typeof data?.result === 'string' && data.result.trim())

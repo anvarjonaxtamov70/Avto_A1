@@ -6553,7 +6553,11 @@ window.saveEditProduct = async function(keepDraft = false) {
 // =====================================
 let _newProductPending = false;
 window.saveNewProduct = async function() {
-    if (_newProductPending) return false;
+    if (_newProductPending || document.querySelector('.a1-saved')) return false;
+    if (document.querySelector('#addProductModal .tf-ai-gen[aria-busy="true"]')) {
+        showToast('AI tavsifni yozmoqda. Tayyor bo‘lgach saqlang.', 'warning');
+        return false;
+    }
     let n = document.getElementById('add-name').value.trim();
     let p = parsePrice(document.getElementById('add-price').value);
     let codeEl = document.getElementById('add-code');
@@ -6637,20 +6641,83 @@ window.saveNewProduct = async function() {
     })();
 
     _newProductPending = true;
+    const modal = document.getElementById('addProductModal');
+    const button = modal.querySelector('.tf-dock .tf-pri');
+    const label = button.querySelector('span');
+    const original = label.textContent;
+    const form = document.getElementById('add-name');
+    const session = modal.dataset.addSession;
+    const current = () => activeModal === 'addProductModal' && session === modal.dataset.addSession;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    label.textContent = 'Saqlanmoqda…';
+    if (modal.contains(document.activeElement)) document.activeElement.blur();
+    modal.querySelector('.tf-body').inert = true;
     try {
         await window._createProductAtomic(newProduct);
-        if (activeModal === 'addProductModal') window._formDirty = false;
-        showToast("✅ Tovar qo'shildi!", "success");
-        // Reload o'rniga xotirada yangilaymiz — tezroq va silliqroq
+    } catch (error) {
+        showToast("Tovar saqlanmadi. Ulanishni tekshiring.", "warning");
+        return false;
+    } finally {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        label.textContent = original;
+        modal.querySelector('.tf-body').inert = false;
+        _newProductPending = false;
+    }
+
+    // Yozuv tasdiqlandi. Ko‘rinishni yangilashdagi xato takroriy yozuvga olib kelmasin.
+    if (current()) {
+        window._formDirty = false;
+        const layer = document.createElement('div');
+        layer.className = 'a1-saved';
+        layer.setAttribute('role', 'dialog');
+        layer.setAttribute('aria-modal', 'true');
+        layer.setAttribute('aria-labelledby', 'a1-saved-title');
+        layer.innerHTML = `<div class="a1-saved-card">
+          <svg viewBox="0 0 96 96" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round">
+            <circle cx="48" cy="48" r="40" stroke-width="2.5" pathLength="100"/>
+            <path d="M29 48l13 13 26-28" stroke-width="6" stroke-linejoin="round" pathLength="100"/>
+          </svg>
+          <h2 id="a1-saved-title">Tovar qo‘shildi</h2><p></p>
+          <button type="button">Tayyor</button><button type="button">Yana qo‘shish</button>
+        </div>`;
+        layer.querySelector('p').textContent = n;
+        const [done, more] = layer.querySelectorAll('button');
+        const clear = () => {
+            window.removeEventListener('popstate', clear);
+            observer.disconnect();
+            modal.inert = false;
+            layer.remove();
+        };
+        const observer = new MutationObserver(() => {
+            if (!current() || modal.style.display === 'none') clear();
+        });
+        observer.observe(modal, {attributes:true, attributeFilter:['style','data-add-session']});
+        window.addEventListener('popstate', clear, {once:true});
+        done.onclick = () => { clear(); if (current()) closeModal(); };
+        more.onclick = () => {
+            clear();
+            if (!current()) return;
+            resetAddForm();
+            window._formDirty = false;
+            modal.scrollTop = 0;
+            form.focus({preventScroll:true});
+        };
+        layer.onkeydown = e => { if (e.key === 'Escape') done.click(); };
+        modal.inert = true;
+        document.body.appendChild(layer);
+        done.focus({preventScroll:true});
+    } else {
+        showToast('Tovar qo‘shildi', 'success');
+    }
+    // Avval tasdiq kadri chizilsin.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
         displayDB = _sortDisplayDB(productsDB.filter(x => !x.is_draft).slice().reverse());
         renderProducts();
-        if (typeof filterAdminDrafts === 'function' && document.getElementById('adminDraftsModal') && document.getElementById('adminDraftsModal').style.display === 'flex') filterAdminDrafts();
-        if (activeModal === 'addProductModal') { resetAddForm(); closeModal(); }
-        return true;
-    } catch(e) {
-        showToast("Saqlashda xato! Internetni tekshiring.", "warning");
-        return false;
-    } finally { _newProductPending = false; }
+        if (typeof filterAdminDrafts === 'function' && document.getElementById('adminDraftsModal')?.style.display === 'flex') filterAdminDrafts();
+    }));
+    return true;
 };
 // =====================================
 // 🚀 AQLLI OMMAVIY QO'SHISH (SMART BULK IMPORT)
@@ -6899,10 +6966,12 @@ window.generateAiDescription = function (type) {
     const desc = get('desc');
     const modal = desc.closest('.tf-sheet');
     const button = modal.querySelector('.tf-ai-gen');
-    if (button.disabled) return;
+    if (button.disabled || (type === 'add' && _newProductPending)) return;
     const label = button.querySelector('span');
     const facts = () => ({
         product_name: get('name').value.trim().slice(0, 200),
+        notes: desc.value.trim() === 'Tavsif kiritilmagan' ? '' : desc.value.trim().slice(0, 500),
+        aliases: (get('aliases')?.value || '').trim().slice(0, 200),
         product_code: (get('code')?.value || '').trim().slice(0, 80),
         origin: get('origin-chips')?.querySelector('.selected')?.dataset.origin || '',
         image_url: ['img-url', 'img-url2', 'img-url3'].map(k => get(k)?.value || '')
@@ -6911,6 +6980,7 @@ window.generateAiDescription = function (type) {
             chip => chip.textContent.trim()).slice(0, 20)
     });
     const input = facts();
+    const session = modal.dataset.addSession;
     if (!input.product_name) return showToast('Avval tovar nomini yozing.', 'warning');
     const before = desc.value, id = get('id')?.value, oldLabel = label.textContent;
     let ref, timer, observer, done = false;
@@ -6927,7 +6997,7 @@ window.generateAiDescription = function (type) {
         label.textContent = oldLabel;
         button.disabled = false;
         button.removeAttribute('aria-busy');
-        if (modal.style.display === 'none' || id !== get('id')?.value || before !== desc.value) return;
+        if (modal.dataset.addSession !== session || modal.style.display === 'none' || id !== get('id')?.value || before !== desc.value) return;
         if (text) {
             if (JSON.stringify(input) !== JSON.stringify(facts()))
                 return showToast('Tovar ma’lumotlari o‘zgardi. Qayta urinib ko‘ring.', 'warning');
@@ -6943,6 +7013,8 @@ window.generateAiDescription = function (type) {
     }
     function receive(snap) {
         const data = snap.val();
+        if (data?.error === 'need_details')
+            return finish('Tovar turini, artikulini yoki qadoqdagi ma’lumotni kiriting.', '');
         if (data?.error) return finish(data.error === 'not_configured' ?
             'Serverda AI kaliti sozlanmagan.' : 'AI javob bermadi. Qayta urinib ko‘ring.');
         if (typeof data?.result === 'string' && data.result.trim())
@@ -9558,6 +9630,8 @@ window._rewriteProductsSafely = async function(mutator) {
 
 // ---------- 7) ADD FORMANI TOZALASH / OCHISH / KLON ----------
 window.resetAddForm = () => {
+    const sheet = document.getElementById('addProductModal');
+    if (sheet) sheet.dataset.addSession = String(Number(sheet.dataset.addSession || 0) + 1);
     ['add-name','add-price','add-code','add-desc','add-aliases','add-img-url','add-img-url2','add-img-url3','add-flash-price','add-flash-hours'].forEach(id => { let el = document.getElementById(id); if (el) el.value = ''; });
     let st = document.getElementById('add-stock'); if (st) st.value = 10;
     let pt = document.getElementById('admin-prod-type'); if (pt) pt.value = 'oddiy';
