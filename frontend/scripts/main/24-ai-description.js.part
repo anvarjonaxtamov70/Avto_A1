@@ -21,7 +21,8 @@ window.generateAiDescription = function (type) {
     const desc = get('desc');
     const modal = desc.closest('.tf-sheet');
     const button = modal.querySelector('.tf-ai-gen');
-    if (button.disabled || (type === 'add' && _newProductPending)) return;
+    if (button.disabled || (type === 'add' ? _newProductPending : _editProductPending)) return;
+    if (modal.dataset.uploading) return showToast('Rasm yuklangach tavsif yarating.', 'warning');
     const label = button.querySelector('span');
     const facts = () => ({
         product_name: get('name').value.trim().slice(0, 200),
@@ -42,6 +43,7 @@ window.generateAiDescription = function (type) {
     function finish(message, text) {
         if (done) return;
         done = true;
+        if (modal._cancelDescription === cancel) delete modal._cancelDescription;
         clearTimeout(timer);
         observer?.disconnect();
         desc.removeEventListener('input', cancel);
@@ -76,6 +78,7 @@ window.generateAiDescription = function (type) {
             finish(data.source === 'text' ? 'Tavsif matn asosida tayyorlandi.' : 'Tavsif tayyor.', data.result.trim());
     }
     try {
+        modal._cancelDescription = cancel;
         button.disabled = true;
         button.setAttribute('aria-busy', 'true');
         label.textContent = 'Yozilmoqda…';

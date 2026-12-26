@@ -114,8 +114,11 @@ function uploadFileWithProgress(file, onProgress) {
 
 window.handleMultiImgUpload = async function(event, prefix, replaceMain = false) {
     const edit = prefix === 'edit' ? document.getElementById('editModal') : null;
+    const sheet = edit || document.getElementById('addProductModal');
     const baseline = window._productEditBaseline;
-    if (edit && (edit.dataset.uploading || _editProductPending)) {
+    const session = sheet.dataset.addSession;
+    const current = () => edit ? baseline === window._productEditBaseline : session === sheet.dataset.addSession;
+    if (sheet.dataset.uploading || (edit ? _editProductPending : _newProductPending)) {
         event.target.value = '';
         return showToast('Oldingi amal tugashini kuting.', 'warning');
     }
@@ -133,29 +136,37 @@ window.handleMultiImgUpload = async function(event, prefix, replaceMain = false)
         box.innerHTML = existHtml + progHtml;
     }
 
-    if (edit) edit.dataset.uploading = '1';
+    sheet.dataset.uploading = '1';
     let uploaded = [];
     for (let i = 0; i < files.length; i++) {
+        if (!current()) return;
         let cell = document.getElementById(`up-prog-${prefix}-${i}`);
         try {
-            let url = await uploadFileWithProgress(files[i], (pct) => {
+            let deadline;
+            const send = uploadFileWithProgress(files[i], (pct) => {
                 if (cell) { let b = cell.querySelector('.up-bar'); let t = cell.querySelector('.up-pct'); if (b) b.style.width = pct + '%'; if (t) t.innerText = pct + '%'; }
             });
-            uploaded.push(url);
+            try {
+                const url = await Promise.race([send, new Promise((_,reject)=>{
+                    deadline = setTimeout(()=>reject(new Error('Yuklash vaqti tugadi')),60000);
+                })]);
+                if (!current()) return;
+                if (!/^https:\/\//i.test(url)) throw new Error('Rasm manzili noto‘g‘ri');
+                uploaded.push(url);
+            } finally { clearTimeout(deadline); }
             if (cell) { let t = cell.querySelector('.up-pct'); if (t) t.innerText = '✅'; let b = cell.querySelector('.up-bar'); if (b) b.style.width = '100%'; }
         } catch (err) {
+            if (!current()) return;
             if (cell) { let t = cell.querySelector('.up-pct'); if (t) t.innerText = '❌'; }
             showToast(`${i + 1}-rasm xatosi: ${err.message}`, 'warning');
         }
     }
 
-    if (edit) {
-        if (baseline !== window._productEditBaseline) return;
-        delete edit.dataset.uploading;
-        if (JSON.stringify(existing) !== JSON.stringify(readImgUrls(prefix))) {
-            updateImgPreviews(prefix);
-            return showToast('Rasmlar o‘zgardi. Qayta urinib ko‘ring.', 'warning');
-        }
+    if (!current()) return;
+    delete sheet.dataset.uploading;
+    if (JSON.stringify(existing) !== JSON.stringify(readImgUrls(prefix))) {
+        updateImgPreviews(prefix);
+        return showToast('Rasmlar o‘zgardi. Qayta urinib ko‘ring.', 'warning');
     }
     if (uploaded.length > 0) {
         setImgUrls(prefix, replaceMain ? uploaded.concat(existing.slice(1)) : existing.concat(uploaded));

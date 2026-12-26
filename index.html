@@ -14133,6 +14133,7 @@ window.openEditModal = function(e, directId = null) {
     window._savedEdit = null;
     const sheet = document.getElementById('editModal');
     window._modalCancelClose?.(sheet);
+    sheet._cancelDescription?.();
     delete sheet.dataset.uploading;
     sheet.querySelector('.tf-body').inert = false;
     const editBaseline = window._productEditBaseline = JSON.parse(JSON.stringify(p));
@@ -14437,6 +14438,10 @@ window.saveEditProduct = async function(keepDraft = false) {
 let _newProductPending = false;
 window.saveNewProduct = async function() {
     if (_newProductPending || document.querySelector('.a1-saved')) return false;
+    if (document.getElementById('addProductModal').dataset.uploading) {
+        showToast('Rasm yuklanmoqda. Tugagach saqlang.', 'warning');
+        return false;
+    }
     if (document.querySelector('#addProductModal .tf-ai-gen[aria-busy="true"]')) {
         showToast('AI tavsifni yozmoqda. Tayyor bo‘lgach saqlang.', 'warning');
         return false;
@@ -14849,7 +14854,8 @@ window.generateAiDescription = function (type) {
     const desc = get('desc');
     const modal = desc.closest('.tf-sheet');
     const button = modal.querySelector('.tf-ai-gen');
-    if (button.disabled || (type === 'add' && _newProductPending)) return;
+    if (button.disabled || (type === 'add' ? _newProductPending : _editProductPending)) return;
+    if (modal.dataset.uploading) return showToast('Rasm yuklangach tavsif yarating.', 'warning');
     const label = button.querySelector('span');
     const facts = () => ({
         product_name: get('name').value.trim().slice(0, 200),
@@ -14870,6 +14876,7 @@ window.generateAiDescription = function (type) {
     function finish(message, text) {
         if (done) return;
         done = true;
+        if (modal._cancelDescription === cancel) delete modal._cancelDescription;
         clearTimeout(timer);
         observer?.disconnect();
         desc.removeEventListener('input', cancel);
@@ -14904,6 +14911,7 @@ window.generateAiDescription = function (type) {
             finish(data.source === 'text' ? 'Tavsif matn asosida tayyorlandi.' : 'Tavsif tayyor.', data.result.trim());
     }
     try {
+        modal._cancelDescription = cancel;
         button.disabled = true;
         button.setAttribute('aria-busy', 'true');
         label.textContent = 'Yozilmoqda…';
@@ -17189,8 +17197,11 @@ function uploadFileWithProgress(file, onProgress) {
 
 window.handleMultiImgUpload = async function(event, prefix, replaceMain = false) {
     const edit = prefix === 'edit' ? document.getElementById('editModal') : null;
+    const sheet = edit || document.getElementById('addProductModal');
     const baseline = window._productEditBaseline;
-    if (edit && (edit.dataset.uploading || _editProductPending)) {
+    const session = sheet.dataset.addSession;
+    const current = () => edit ? baseline === window._productEditBaseline : session === sheet.dataset.addSession;
+    if (sheet.dataset.uploading || (edit ? _editProductPending : _newProductPending)) {
         event.target.value = '';
         return showToast('Oldingi amal tugashini kuting.', 'warning');
     }
@@ -17208,29 +17219,37 @@ window.handleMultiImgUpload = async function(event, prefix, replaceMain = false)
         box.innerHTML = existHtml + progHtml;
     }
 
-    if (edit) edit.dataset.uploading = '1';
+    sheet.dataset.uploading = '1';
     let uploaded = [];
     for (let i = 0; i < files.length; i++) {
+        if (!current()) return;
         let cell = document.getElementById(`up-prog-${prefix}-${i}`);
         try {
-            let url = await uploadFileWithProgress(files[i], (pct) => {
+            let deadline;
+            const send = uploadFileWithProgress(files[i], (pct) => {
                 if (cell) { let b = cell.querySelector('.up-bar'); let t = cell.querySelector('.up-pct'); if (b) b.style.width = pct + '%'; if (t) t.innerText = pct + '%'; }
             });
-            uploaded.push(url);
+            try {
+                const url = await Promise.race([send, new Promise((_,reject)=>{
+                    deadline = setTimeout(()=>reject(new Error('Yuklash vaqti tugadi')),60000);
+                })]);
+                if (!current()) return;
+                if (!/^https:\/\//i.test(url)) throw new Error('Rasm manzili noto‘g‘ri');
+                uploaded.push(url);
+            } finally { clearTimeout(deadline); }
             if (cell) { let t = cell.querySelector('.up-pct'); if (t) t.innerText = '✅'; let b = cell.querySelector('.up-bar'); if (b) b.style.width = '100%'; }
         } catch (err) {
+            if (!current()) return;
             if (cell) { let t = cell.querySelector('.up-pct'); if (t) t.innerText = '❌'; }
             showToast(`${i + 1}-rasm xatosi: ${err.message}`, 'warning');
         }
     }
 
-    if (edit) {
-        if (baseline !== window._productEditBaseline) return;
-        delete edit.dataset.uploading;
-        if (JSON.stringify(existing) !== JSON.stringify(readImgUrls(prefix))) {
-            updateImgPreviews(prefix);
-            return showToast('Rasmlar o‘zgardi. Qayta urinib ko‘ring.', 'warning');
-        }
+    if (!current()) return;
+    delete sheet.dataset.uploading;
+    if (JSON.stringify(existing) !== JSON.stringify(readImgUrls(prefix))) {
+        updateImgPreviews(prefix);
+        return showToast('Rasmlar o‘zgardi. Qayta urinib ko‘ring.', 'warning');
     }
     if (uploaded.length > 0) {
         setImgUrls(prefix, replaceMain ? uploaded.concat(existing.slice(1)) : existing.concat(uploaded));
@@ -17543,6 +17562,10 @@ window._rewriteProductsSafely = async function(mutator) {
 // ---------- 7) ADD FORMANI TOZALASH / OCHISH / KLON ----------
 window.resetAddForm = () => {
     const sheet = document.getElementById('addProductModal');
+    if (sheet) {
+        sheet._cancelDescription?.();
+        delete sheet.dataset.uploading;
+    }
     if (sheet) sheet.dataset.addSession = String(Number(sheet.dataset.addSession || 0) + 1);
     ['add-name','add-price','add-code','add-desc','add-aliases','add-img-url','add-img-url2','add-img-url3','add-flash-price','add-flash-hours'].forEach(id => { let el = document.getElementById(id); if (el) el.value = ''; });
     let st = document.getElementById('add-stock'); if (st) st.value = 10;
