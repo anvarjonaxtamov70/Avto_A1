@@ -21,7 +21,8 @@ window.generateAiDescription = function (type) {
     const desc = get('desc');
     const modal = desc.closest('.tf-sheet');
     const button = modal.querySelector('.tf-ai-gen');
-    if (button.disabled || (type === 'add' && _newProductPending)) return;
+    if (button.disabled || (type === 'add' ? _newProductPending : _editProductPending)) return;
+    if (modal.dataset.uploading) return showToast('Rasm yuklangach tavsif yarating.', 'warning');
     const label = button.querySelector('span');
     const facts = () => ({
         product_name: get('name').value.trim().slice(0, 200),
@@ -36,12 +37,13 @@ window.generateAiDescription = function (type) {
     });
     const input = facts();
     const session = modal.dataset.addSession;
-    if (!input.product_name) return showToast('Avval tovar nomini yozing.', 'warning');
+    if (!input.product_name && !input.image_url) return showToast('Rasm yuklang yoki tovar nomini yozing.', 'warning');
     const before = desc.value, id = get('id')?.value, oldLabel = label.textContent;
     let ref, timer, observer, done = false;
     function finish(message, text) {
         if (done) return;
         done = true;
+        if (modal._cancelDescription === cancel) delete modal._cancelDescription;
         clearTimeout(timer);
         observer?.disconnect();
         desc.removeEventListener('input', cancel);
@@ -68,17 +70,20 @@ window.generateAiDescription = function (type) {
     }
     function receive(snap) {
         const data = snap.val();
+        if (data?.error === 'image_unavailable')
+            return finish('AI rasmni o‘qiy olmadi. Boshqa rasm yoki nom bilan urinib ko‘ring.');
         if (data?.error === 'need_details')
             return finish('Tovar turini, artikulini yoki qadoqdagi ma’lumotni kiriting.', '');
         if (data?.error) return finish(data.error === 'not_configured' ?
             'Serverda AI kaliti sozlanmagan.' : 'AI javob bermadi. Qayta urinib ko‘ring.');
         if (typeof data?.result === 'string' && data.result.trim())
-            finish(data.source === 'text' ? 'Tavsif matn asosida tayyorlandi.' : 'Tavsif tayyor.', data.result.trim());
+            finish(data.source === 'text' ? 'Tavsif matn asosida tayyorlandi.' : 'Rasm asosida tavsif tayyor.', data.result.trim());
     }
     try {
+        modal._cancelDescription = cancel;
         button.disabled = true;
         button.setAttribute('aria-busy', 'true');
-        label.textContent = 'Yozilmoqda…';
+        label.textContent = input.image_url ? 'Rasm o‘qilmoqda…' : 'Yozilmoqda…';
         desc.addEventListener('input', cancel);
         observer = new MutationObserver(() => { if (modal.style.display === 'none') cancel(); });
         observer.observe(modal, { attributes: true, attributeFilter: ['style'] });
@@ -88,5 +93,26 @@ window.generateAiDescription = function (type) {
         ref.on('value', receive, failed);
     } catch (error) { failed(error); }
 };
+
+// Pasting a photo into an empty description uses the regular gallery uploader.
+for (const prefix of ['add','edit']) {
+    const field = document.getElementById(prefix + '-desc');
+    field?.addEventListener('paste', async event => {
+        const file = Array.from(event.clipboardData?.files || []).find(f=>f.type.startsWith('image/'));
+        if (!file) return;
+        event.preventDefault();
+        const modal = field.closest('.tf-sheet');
+        const session = modal.dataset.addSession;
+        const edit = window._productEditBaseline;
+        const before = field.value;
+        if (readImgUrls(prefix).length || modal.dataset.uploading || modal._cancelDescription)
+            return showToast('Asosiy rasmni Rasmlar bo‘limida tanlang.', 'warning');
+        await window.handleMultiImgUpload({target:{files:[file]}}, prefix);
+        if (session !== modal.dataset.addSession || (prefix === 'edit' && edit !== window._productEditBaseline)
+            || modal.style.display === 'none' || !readImgUrls(prefix).length || field.value !== before) return;
+        if (!before.trim() || before.trim() === 'Tavsif kiritilmagan') window.generateAiDescription(prefix);
+        else showToast('Rasm yuklandi. Tavsifni yangilash uchun AI bilan yozishni bosing.', 'success');
+    });
+}
 
 // 🚀 AI OMMAVIY QO'SHISH MOTOR

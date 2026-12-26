@@ -4,7 +4,12 @@
 let _editProductPending = false;
 window.saveEditProduct = async function(keepDraft = false) {
     if (_editProductPending) return false;
-    let id = parseInt(document.getElementById('edit-id').value);
+    const sheet = document.getElementById('editModal');
+    if (sheet.dataset.uploading || sheet.querySelector('.tf-ai-gen[aria-busy="true"]')) {
+        showToast('Rasm yoki tavsif tayyor bo‘lishini kuting.', 'warning');
+        return false;
+    }
+    let id = document.getElementById('edit-id').value;
     let n = document.getElementById('edit-name').value.trim();
     let p = parsePrice(document.getElementById('edit-price').value);
     let codeEl = document.getElementById('edit-code');
@@ -29,12 +34,15 @@ window.saveEditProduct = async function(keepDraft = false) {
     // Faqat mashinani o'qiymiz (Motor/xadavoy turi olib tashlangan)
     let sMods = Array.from(document.querySelectorAll('#editModal .model-chip.selected')).map(c => c.getAttribute('data-val'));
 
+    const initial = window._productEditBaseline;
+    const keepCategories = !initial?.is_draft && (initial?.category || Object.keys(initial?.categories || {}).length) &&
+        initial && (initial.product_type || 'oddiy') === pType && JSON.stringify(sMods) === sheet.dataset.initialCategories;
     if (!keepDraft) {
         if (!n || !p || imagesArr.length === 0) { 
             showToast("Ism, narx va kamida 1 ta rasm kerak!", "warning"); 
             return; 
         }
-        if (pType === 'oddiy' && sMods.length === 0) { 
+        if (pType === 'oddiy' && !keepCategories && sMods.length === 0) {
             showToast("Aksessuar yoki mashina modelini tanlang.", "warning");
             return; 
         }
@@ -136,19 +144,42 @@ window.saveEditProduct = async function(keepDraft = false) {
             next.is_draft = true; 
         }
         
+        const preserve = fields => fields.forEach(field => {
+            if (Object.prototype.hasOwnProperty.call(baseline, field)) next[field] = baseline[field];
+            else delete next[field];
+        });
+        if (sheet.dataset.initialPrice === JSON.stringify(['edit-price','edit-flash-price','edit-flash-hours'].map(k=>document.getElementById(k)?.value)) &&
+            baseline.flashUntil > Date.now()) preserve(['price','oldPrice','flashUntil']);
+        if (pType === 'oddiy' && (baseline.product_type || 'oddiy') === pType && String(baseline.stock ?? 10) === String(next.stock))
+            preserve(['stock','product_type','sizes','brand','model']);
+        if (keepCategories) preserve(['category','categories']);
+        if (sheet.dataset.initialOrigin === _edOrigin) preserve(['origin']);
+        if (sheet.dataset.initialImages === JSON.stringify(imagesArr)) preserve(['img','images']);
         _editProductPending = true;
+        sheet.querySelector('.tf-body').inert = true;
+        sheet.setAttribute('aria-busy','true');
         try {
-            await window._mutateExistingProduct(id, cur => _mergeProductEdit(cur, baseline, next));
-            if (window._productEditBaseline === baseline) window._formDirty = false;
-            showToast(keepDraft ? "⏳ Qoralama saqlandi!" : "✅ Mijozlarga chiqarildi!", "success");
+            await window._mutateExistingProduct(id, cur => _mergeProductEdit(cur, baseline, next), true);
+        } catch(e) {
+            showToast(/permission/i.test(e?.code || '') ? 'Tahrirlash uchun admin huquqini tekshiring.' :
+                "Tovar o‘zgargan yoki saqlanmadi. Tahrirlashni qayta oching.", "warning");
+            return false;
+        } finally {
+            sheet.querySelector('.tf-body').inert = false;
+            sheet.removeAttribute('aria-busy');
+            _editProductPending = false;
+        }
+        if (window._productEditBaseline === baseline) {
+            window._formDirty = false;
+            window._savedEdit = baseline;
+        }
+        showToast(keepDraft ? "Qoralama saqlandi!" : "O‘zgarishlar saqlandi!", "success");
+        try {
             displayDB = _sortDisplayDB(productsDB.filter(p => !p.is_draft).slice().reverse());
             renderProducts();
             if(typeof filterAdminDrafts === 'function') filterAdminDrafts();
-            if (window._productEditBaseline === baseline && activeModal === 'editModal') closeEditGoBack();
-            return true;
-        } catch(e) {
-            showToast("Tovar o'zgargan yoki saqlanmadi. Tahrirlashni qayta oching.", "warning");
-            return false;
-        } finally { _editProductPending = false; }
+        } catch(e) { console.warn('Catalog refresh failed after edit'); }
+        if (window._productEditBaseline === baseline && activeModal === 'editModal') closeEditGoBack();
+        return true;
     }
 };

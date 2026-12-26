@@ -50,12 +50,18 @@ window.updateImgPreviews = (prefix) => {
 window.openEditModal = function(e, directId = null) {
     if (e) e.stopPropagation();
     let id = directId;
-    if (!id) {
+    if (id == null) {
         let btn = document.getElementById('pm-buy-btn');
         if (btn) id = btn.getAttribute('data-id');
     }
-    let p = productsDB.find(x => x.id == id);
-    if (!p) return;
+    let p = productsDB.find(x => x && x.id != null && String(x.id) === String(id));
+    if (!p) return showToast('Tovar topilmadi. Katalogni yangilang.', 'warning');
+    window._savedEdit = null;
+    const sheet = document.getElementById('editModal');
+    window._modalCancelClose?.(sheet);
+    sheet._cancelDescription?.();
+    delete sheet.dataset.uploading;
+    sheet.querySelector('.tf-body').inert = false;
     const editBaseline = window._productEditBaseline = JSON.parse(JSON.stringify(p));
     document.getElementById('edit-id').value = p.id;
     document.getElementById('edit-name').value = p.name;
@@ -110,7 +116,7 @@ window.openEditModal = function(e, directId = null) {
         if (p.model) setTimeout(() => { if (window._productEditBaseline !== editBaseline) return; let m = document.getElementById('edit-prod-model'); if (m) m.value = p.model; }, 60);
         let sCont = document.getElementById('edit-sizes-container');
         sCont.innerHTML = '';
-        (p.sizes || []).forEach(s => {
+        Object.values(p.sizes || {}).filter(Boolean).forEach(s => {
             let div = document.createElement('div');
             div.className = 'size-input-row';
             div.style.cssText = 'display:flex;gap:8px;margin-bottom:8px;';
@@ -121,7 +127,9 @@ window.openEditModal = function(e, directId = null) {
     }
 
     // Rasmlarni yuklash va preview ko'rsatish
-    let imgs = (p.images && p.images.length > 0) ? p.images : (p.img ? [p.img] : []);
+    const values = v => typeof v === 'string' ? [v] : Object.values(v || {});
+    let imgs = values(p.images).filter(v => typeof v === 'string' && v.trim());
+    if (!imgs.length && p.img) imgs = [p.img];
     let urlIds = ['edit-img-url', 'edit-img-url2', 'edit-img-url3'];
     urlIds.forEach((id, i) => { let el = document.getElementById(id); if (el) el.value = imgs[i] || ""; });
 
@@ -130,7 +138,8 @@ window.openEditModal = function(e, directId = null) {
 
     // Chip tanlovlarini yuklash
     document.querySelectorAll('#editModal .cat-chip').forEach(c => c.classList.remove('selected'));
-    let cats = p.categories || [p.category];
+    let cats = values(p.categories);
+    if (!cats.length) cats = [p.category];
     cats.forEach(c => {
         if (typeof c !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(c)) return;
         // 1) To'g'ridan-to'g'ri moslik (yangi sxema: "chevy-cobalt")
@@ -142,6 +151,10 @@ window.openEditModal = function(e, directId = null) {
         let tC = document.querySelector(`#editModal .type-chip[data-val="${t}"]`); if (tC) tC.classList.add('selected');
     });
 
+    sheet.dataset.initialCategories = JSON.stringify(Array.from(sheet.querySelectorAll('.model-chip.selected'), c=>c.dataset.val));
+    sheet.dataset.initialImages = JSON.stringify(readImgUrls('edit'));
+    sheet.dataset.initialPrice = JSON.stringify(['edit-price','edit-flash-price','edit-flash-hours'].map(k=>document.getElementById(k)?.value));
+    sheet.dataset.initialOrigin = sheet.querySelector('.origin-chip.selected')?.dataset.origin || '';
     document.getElementById('productModal').style.display = 'none';
     document.getElementById('editModal').style.display = 'flex';
     activeModal = 'editModal';

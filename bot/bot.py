@@ -122,31 +122,18 @@ ADMIN_ALERT_CHAT_ID = int(os.getenv("ADMIN_ALERT_CHAT_ID", str(ADMIN_ID or 0)) o
 # =====================================================================
 #  GROQ MODELLARI
 #
-#  DIQQAT — AI 2026-yil avgustda ISHLAMAY QOLGANINING SABABI SHU YERDA:
-#  Groq bepul/developer tarifida ikkala eski modelni O'CHIRIB TASHLADI:
-#
-#    llama-3.3-70b-versatile ................ 2026-08-16 da o'chdi
-#      -> o'rniga: openai/gpt-oss-120b
-#    meta-llama/llama-4-scout-17b-16e-instruct  2026-07-17 da o'chdi
-#      -> o'rniga: qwen/qwen3.6-27b (rasmni tushunadi)
-#
-#  Model o'chgach Groq 404/400 qaytaradi, `groq_chat` esa 3 marta urinib
-#  `None` qaytaradi — foydalanuvchi uchun bu "AI umuman javob bermayapti"
-#  bo'lib ko'rinadi. Model nomini almashtirishning o'zi kifoya.
-#
-#  MUHIM: bu qiymatlar Render panelidagi GROQ_TEXT_MODEL / GROQ_VISION_MODEL
-#  o'zgaruvchilari bilan USTIDAN YOZILADI. Render'da eski nom turgan bo'lsa,
-#  shu faylni tuzatish YETARLI EMAS — panelda ham yangilash yoki o'sha
-#  o'zgaruvchilarni butunlay o'chirib tashlash kerak.
-# =====================================================================
+# Groq retired Qwen 3.6 on the free/developer tiers on 2026-09-14.
+# Preserve explicit model choices. If an older override fails, retry
+# with a vision-capable model before the description's text-only pass.
+# https://console.groq.com/docs/deprecations
 GROQ_TEXT_MODEL = os.getenv("GROQ_TEXT_MODEL", "openai/gpt-oss-120b")
-GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.6-27b")
+GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 
 # Asosiy model o'chib qolsa yoki xato bersa — shu zaxira modellar sinaladi.
 # Shu ro'yxat bo'lmasa, Groq keyingi marta model o'chirganda AI yana jimgina
 # o'lib qolardi va sababi loglarda ko'rinmasdi.
-GROQ_TEXT_FALLBACKS = ["openai/gpt-oss-20b", "qwen/qwen3.6-27b"]
-GROQ_VISION_FALLBACKS = ["openai/gpt-oss-120b"]
+GROQ_TEXT_FALLBACKS = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+GROQ_VISION_FALLBACKS = ["qwen/qwen3.8-27b"]
 
 # Firebase service-account JSON (401 xatosini hal qiladi)
 SERVICE_ACCOUNT_FILE = os.path.join(BASE_DIR, os.getenv("SERVICE_ACCOUNT_FILE", "serviceAccount.json"))
@@ -1349,6 +1336,8 @@ async def _describe_product(task):
     facts["aliases"] = str(task.get("aliases") or "")[:200]
     prompt = (
         "Avto A1 uchun usta xaridorga tushuntirgandek tabiiy o‘zbek lotinida yoz. "
+        "Nom kiritilmagan bo‘lsa, rasmdan aniq tanilgan detalning ruscha nomi bilan boshla. "
+        "Ruscha detal nomini o‘z holida qoldir, qolgan tavsifni o‘zbekcha yoz. "
         "3–4 qisqa gapda mahsulot turini, qayerda va nima maqsadda ishlatilishini, "
         "qanday muammoni qanday hal qilishini aniq tushuntir. Turiga xos umumiy "
         "ishlash prinsipini tushuntirish mumkin. Qadoqda ko‘rinsa ishlab chiqaruvchi, "
@@ -1368,6 +1357,8 @@ async def _describe_product(task):
     for source in ("vision", "text"):
         if source == "vision" and not url.lower().startswith("https://"):
             continue
+        if source == "text" and not facts["product_name"].strip():
+            return {"error": "image_unavailable"}
         content = details
         if source == "vision":
             content = [{"type": "text", "text": details},
@@ -1378,6 +1369,8 @@ async def _describe_product(task):
                 messages, model=GROQ_VISION_MODEL if source == "vision" else GROQ_TEXT_MODEL,
                 temperature=0.3, max_retries=1), timeout=9)
             if result and (result.strip().upper().startswith("NEED_DETAILS") or len(result.strip()) < 55):
+                if source == "vision" and facts["product_name"].strip():
+                    continue
                 return {"error": "need_details"}
             if result and not any(c in result for c in "<>"):
                 return {"result": result.strip()[:800], "source": source}
