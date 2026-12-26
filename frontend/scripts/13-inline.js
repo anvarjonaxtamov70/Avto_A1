@@ -10800,15 +10800,21 @@ window._isTelegramId = function (uid) { return /^\d+$/.test(String(uid)); };
 /* 🃏 Kartani surib savatga / sevimlilarga qo'shish OLIB TASHLANDI —
    skroll paytida tasodifan tovar savatga tushib qolardi. */
 
-// 1.3 BOTTOM NAV PULSE — har bir nav-item bosilganda
-document.addEventListener('click', (e) => {
-    const tab = e.target.closest('.nav-item');
-    if (!tab) return;
-    tab.classList.remove('tab-pulse');
-    void tab.offsetWidth;
-    tab.classList.add('tab-pulse');
-    setTimeout(() => tab.classList.remove('tab-pulse'), 400);
-});
+// Keep the idle transform running through taps. Avoid synchronous layout reads.
+(() => {
+    const pulses = new WeakMap();
+    document.addEventListener('click', (e) => {
+        const tab = e.target.closest('.bottom-nav .nav-item');
+        if (!tab || document.documentElement.classList.contains('lite') ||
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        const icon = tab.querySelector('.ni-motion');
+        if (!icon || !icon.animate || !CSS.supports('scale','1')) return;
+        const previous = pulses.get(icon);
+        if (previous && previous.playState === 'running') return;
+        pulses.set(icon, icon.animate([{scale:'1'}, {scale:'1.13',offset:.35}, {scale:'1'}],
+            {duration:360, easing:'ease-in-out'}));
+    });
+})();
 
 // 1.1 + Wishlist toggle wrap
 if (typeof window.toggleWishlist === 'function' && !window._origToggleWishlist) {
