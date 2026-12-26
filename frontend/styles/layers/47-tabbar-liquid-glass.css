@@ -26,14 +26,68 @@ html body .bottom-nav .nav-item {
 html body .bottom-nav .nav-item:active { transform: scale(.9) !important; transition-duration: .1s !important; }
 html body .bottom-nav .nav-item.active { color: #e2c46e !important; transform: none !important; background: transparent !important; }
 
-html body .bottom-nav .nav-item svg { width: 25px !important; height: 25px !important; filter: none !important; flex: 0 0 auto; }
-html body .bottom-nav .nav-item svg.ni-o { display: block; fill: none !important; stroke: currentColor !important; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-html body .bottom-nav .nav-item svg.ni-f { display: none; fill: currentColor !important; stroke: none !important; }
-html body .bottom-nav .nav-item.active svg.ni-o { display: none; }
-html body .bottom-nav .nav-item.active svg.ni-f { display: block; animation: niPop .4s cubic-bezier(.34,1.5,.64,1) both; }
-@keyframes niPop { 0% { transform: scale(.82); } 100% { transform: none; } }
+/* Both drawings share one cell. Switching tabs never restarts the motion. */
+.bottom-nav .ni-motion {
+    display: grid; width: 25px; height: 25px; flex: none; pointer-events: none;
+}
+html body .bottom-nav .nav-item svg {
+    grid-area: 1 / 1; width: 25px !important; height: 25px !important; filter: none !important;
+    transition: opacity .16s ease !important;
+}
+html body .bottom-nav .nav-item svg.ni-o { fill: none !important; stroke: currentColor !important; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+html body .bottom-nav .nav-item svg.ni-f { opacity: 0; fill: currentColor !important; stroke: none !important; }
+html body .bottom-nav .nav-item.active svg.ni-o { opacity: 0; }
+html body .bottom-nav .nav-item.active svg.ni-f { opacity: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.lite) .bottom-nav .ni-motion {
+        animation: var(--ni-loop) 6s ease-in-out var(--ni-phase) infinite !important;
+    }
+    #nav-home { --ni-loop: niLift; --ni-phase: 0s; }
+    #nav-catalog { --ni-loop: niTiles; --ni-phase: -5s; }
+    #nav-wishlist { --ni-loop: niBeat; --ni-phase: -4s; }
+    #nav-cart { --ni-loop: niSwing; --ni-phase: -3s; }
+    #nav-cart .ni-motion { transform-origin: 50% 23%; }
+    #nav-profile { --ni-loop: niNod; --ni-phase: -2s; }
+    #nav-admin { --ni-loop: niGear; --ni-phase: -1s; }
+    body.is-scrolling .bottom-nav .nav-item .ni-motion,
+    body:has(.modal-standard[style*="display: flex"]) .bottom-nav .nav-item .ni-motion {
+        animation-play-state: paused !important;
+    }
+}
+@keyframes niLift {
+    9% { transform: translateY(-2px) scale(1.05); }
+    20%,100% { transform: none; }
+}
+@keyframes niTiles {
+    10% { transform: rotate(24deg) scale(.92); }
+    22%,100% { transform: none; }
+}
+@keyframes niBeat {
+    5%,14% { transform: scale(1.11); }
+    9%,21%,100% { transform: none; }
+}
+@keyframes niSwing {
+    5% { transform: rotate(-10deg); }
+    12% { transform: rotate(7deg); }
+    18% { transform: rotate(-3deg); }
+    24%,100% { transform: none; }
+}
+@keyframes niNod {
+    8% { transform: translateY(-1.5px) rotate(7deg); }
+    15% { transform: rotate(-3deg); }
+    21%,100% { transform: none; }
+}
+@keyframes niGear {
+    12% { transform: rotate(42deg); }
+    26%,100% { transform: none; }
+}
 html body .bottom-nav .nav-item span { font-size: 10.5px !important; font-weight: 500 !important; letter-spacing: .1px !important; color: inherit !important; line-height: 1; white-space: nowrap; }
 html body .bottom-nav .nav-item.active span { font-weight: 600 !important; }
+
+@media (max-width: 359px) {
+    html body .bottom-nav:has(#nav-admin:not(.hidden)) .nav-item span { font-size: 9px !important; letter-spacing: 0 !important; }
+}
 
 /* Faol tab ortidagi tilla kapsula (JS joylashtiradi) */
 html body .bottom-nav .nav-indicator {
@@ -55,6 +109,6 @@ html body .bottom-nav .nav-badge.pulse { animation: niBadge .45s cubic-bezier(.3
 @keyframes niBadge { 0% { transform: scale(.6); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
 
 @media (prefers-reduced-motion: reduce) {
-    html body .bottom-nav .nav-item.active svg.ni-f, html body .bottom-nav .nav-badge.pulse { animation: none !important; }
-    html body .bottom-nav .nav-indicator { transition: none !important; }
+    html body .bottom-nav .nav-item svg, html body .bottom-nav .nav-badge.pulse { animation: none !important; }
+    html body .bottom-nav .nav-item svg, html body .bottom-nav .nav-item, html body .bottom-nav .nav-indicator { transition: none !important; }
 }
