@@ -220,6 +220,10 @@ const P_MALIBU2 = { id: 3, name: 'Fara', categories: ['chevy-malibu2'] };
 const P_CAPTIVA3 = { id: 4, name: 'Opora', categories: ['chevy-captiva3'] };
 const P_OLD = { id: 5, name: 'Eski', category: 'daewoo-tico' };
 
+t('Aksessuar barcha mashinalar uchun', () => {
+  ok(W._carMatches({category: 'aksessuar'}, 'gaz-Gazel Biznes'));
+  ok(W._carMatches({categories: ['aksessuar']}, 'chevy-Cobalt'));
+});
 t('Gazel Biznes -> gazel-biznes tovari', () => ok(W._carMatches(P_GAZEL, 'gaz-Gazel Biznes')));
 t('Gazel Biznes -> Cobalt tovari EMAS', () => ok(!W._carMatches(P_COBALT, 'gaz-Gazel Biznes')));
 t('Cobalt -> chevy-cobalt', () => ok(W._carMatches(P_COBALT, 'chevy-Cobalt')));

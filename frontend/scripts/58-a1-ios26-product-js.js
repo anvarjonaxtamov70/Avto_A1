@@ -156,7 +156,7 @@
     function syncCats(k) {
         var box = $(k + '-model-chips'), out = $(k + '-tf-catn'); if (!box || !out) return;
         var n = box.querySelectorAll('.model-chip.selected').length;
-        out.textContent = n ? n + ' ta tanlandi' : '';
+        out.textContent = box.querySelector('[data-val="aksessuar"].selected') ? 'Universal' : (n ? n + ' ta tanlandi' : '');
     }
     ['add', 'edit'].forEach(function (k) {
         var box = $(k + '-model-chips'); if (!box) return;
