@@ -3,6 +3,8 @@
 // =====================================
 let _newProductPending = false;
 window.saveNewProduct = async function() {
+    if (document.getElementById('addProductModal')?.dataset.uploading)
+        return showToast('Rasm yuklanmoqda…', 'warning');
     if (_newProductPending || document.querySelector('.a1-saved')) return false;
     if (document.querySelector('#addProductModal .tf-ai-gen[aria-busy="true"]')) {
         showToast('AI tavsifni yozmoqda. Tayyor bo‘lgach saqlang.', 'warning');
@@ -104,6 +106,7 @@ window.saveNewProduct = async function() {
     if (modal.contains(document.activeElement)) document.activeElement.blur();
     modal.querySelector('.tf-body').inert = true;
     try {
+        if (window.a1Cover && !await window.a1Cover.apply(newProduct, current)) return false;
         await window._createProductAtomic(newProduct);
     } catch (error) {
         showToast("Tovar saqlanmadi. Ulanishni tekshiring.", "warning");

@@ -6553,6 +6553,8 @@ window.saveEditProduct = async function(keepDraft = false) {
 // =====================================
 let _newProductPending = false;
 window.saveNewProduct = async function() {
+    if (document.getElementById('addProductModal')?.dataset.uploading)
+        return showToast('Rasm yuklanmoqda…', 'warning');
     if (_newProductPending || document.querySelector('.a1-saved')) return false;
     if (document.querySelector('#addProductModal .tf-ai-gen[aria-busy="true"]')) {
         showToast('AI tavsifni yozmoqda. Tayyor bo‘lgach saqlang.', 'warning');
@@ -6654,6 +6656,7 @@ window.saveNewProduct = async function() {
     if (modal.contains(document.activeElement)) document.activeElement.blur();
     modal.querySelector('.tf-body').inert = true;
     try {
+        if (window.a1Cover && !await window.a1Cover.apply(newProduct, current)) return false;
         await window._createProductAtomic(newProduct);
     } catch (error) {
         showToast("Tovar saqlanmadi. Ulanishni tekshiring.", "warning");
@@ -9268,7 +9271,7 @@ window.updateImgPreviews = (prefix) => {
     if (urls.length === 0) { box.innerHTML = ''; updateLivePreview(prefix); return; }
     box.innerHTML = urls.map((url, i) => `
         <div class="img-thumb-wrap" style="margin:4px;">
-            <img src="${url}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid ${i===0?'var(--luxury-gold)':'var(--glass-border)'};display:block;background:#fff;" onerror="this.style.borderColor='#ff453a';this.src=window._brandPlaceholder('Xato')">
+            <img src="${url.replace(/&/g,"&amp;").replace(/"/g,"&quot;")}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid ${i===0?'var(--luxury-gold)':'var(--glass-border)'};display:block;background:#fff;" onerror="this.style.borderColor='#ff453a';this.src=window._brandPlaceholder('Xato')">
             <button type="button" class="img-ctrl img-del" onclick="removeImg('${prefix}',${i})" title="O'chirish">✕</button>
             <button type="button" class="img-ctrl" style="top:-8px;left:-8px;background:${i===0?'var(--luxury-gold)':'rgba(0,0,0,0.7)'};color:${i===0?'#000':'#fff'};" onclick="setMainImg('${prefix}',${i})" title="${i===0?'Asosiy rasm':'Asosiy qilish'}">⭐</button>
             <div class="img-move-row">
@@ -9305,6 +9308,9 @@ function uploadFileWithProgress(file, onProgress) {
 }
 
 window.handleMultiImgUpload = async function(event, prefix) {
+    const sheet = document.getElementById('addProductModal');
+    const session = sheet.dataset.addSession;
+    if (prefix === 'add' && (sheet.dataset.uploading || _newProductPending)) return;
     let existing = readImgUrls(prefix);
     let slots = 3 - existing.length;
     if (slots <= 0) { showToast("Maksimum 3 ta rasm. Avval birortasini o'chiring.", "warning"); event.target.value = ''; return; }
@@ -9314,12 +9320,13 @@ window.handleMultiImgUpload = async function(event, prefix) {
 
     const box = document.getElementById(`${prefix}-img-previews`);
     if (box) {
-        let existHtml = existing.map(url => `<div class="img-thumb-wrap" style="margin:4px;opacity:0.5;"><img src="${url}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid var(--glass-border);background:#fff;"></div>`).join('');
+        let existHtml = existing.map(url => `<div class="img-thumb-wrap" style="margin:4px;opacity:0.5;"><img src="${url.replace(/&/g,"&amp;").replace(/"/g,"&quot;")}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid var(--glass-border);background:#fff;"></div>`).join('');
         let progHtml = files.map((f, i) => `<div class="up-prog" id="up-prog-${prefix}-${i}" style="margin:4px;"><span class="up-pct">0%</span><div class="up-bar"></div></div>`).join('');
         box.innerHTML = existHtml + progHtml;
     }
 
-    let uploaded = [];
+    if (prefix === 'add') sheet.dataset.uploading = '1';
+    let uploaded = [], originals = [];
     for (let i = 0; i < files.length; i++) {
         let cell = document.getElementById(`up-prog-${prefix}-${i}`);
         try {
@@ -9327,6 +9334,7 @@ window.handleMultiImgUpload = async function(event, prefix) {
                 if (cell) { let b = cell.querySelector('.up-bar'); let t = cell.querySelector('.up-pct'); if (b) b.style.width = pct + '%'; if (t) t.innerText = pct + '%'; }
             });
             uploaded.push(url);
+            originals.push(files[i]);
             if (cell) { let t = cell.querySelector('.up-pct'); if (t) t.innerText = '✅'; let b = cell.querySelector('.up-bar'); if (b) b.style.width = '100%'; }
         } catch (err) {
             if (cell) { let t = cell.querySelector('.up-pct'); if (t) t.innerText = '❌'; }
@@ -9334,6 +9342,15 @@ window.handleMultiImgUpload = async function(event, prefix) {
         }
     }
 
+    if (prefix === 'add') {
+        if (sheet.dataset.addSession !== session) return;
+        delete sheet.dataset.uploading;
+        if (JSON.stringify(existing) !== JSON.stringify(readImgUrls(prefix))) {
+            updateImgPreviews(prefix);
+            return showToast('Rasmlar o‘zgardi. Qayta yuklang.', 'warning');
+        }
+        uploaded.forEach((url, i) => window.a1Cover?.remember(url, originals[i]));
+    }
     if (uploaded.length > 0) {
         setImgUrls(prefix, existing.concat(uploaded));
         updateImgPreviews(prefix);
@@ -9630,6 +9647,7 @@ window._rewriteProductsSafely = async function(mutator) {
 
 // ---------- 7) ADD FORMANI TOZALASH / OCHISH / KLON ----------
 window.resetAddForm = () => {
+    window.a1Cover?.reset();
     const sheet = document.getElementById('addProductModal');
     if (sheet) sheet.dataset.addSession = String(Number(sheet.dataset.addSession || 0) + 1);
     ['add-name','add-price','add-code','add-desc','add-aliases','add-img-url','add-img-url2','add-img-url3','add-flash-price','add-flash-hours'].forEach(id => { let el = document.getElementById(id); if (el) el.value = ''; });
@@ -9655,6 +9673,7 @@ window.openAddProduct = () => {
 };
 window.fillAddFormFromProduct = (p) => {
     resetAddForm();
+    window.a1Cover?.clone();
     document.getElementById('add-name').value = (p.name || '') + ' (nusxa)';
     document.getElementById('add-price').value = formatNumber(p.price);
     let codeEl = document.getElementById('add-code'); if (codeEl) codeEl.value = p.code || '';

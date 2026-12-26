@@ -7022,6 +7022,15 @@ html.lite .ad-row { animation: none !important; }
                     <input type="file" id="add-multi-file" accept="image/png,image/jpeg,image/jpg,image/heic,image/heif,image/webp" multiple onchange="handleMultiImgUpload(event,'add')">
                 </label>
             </div>
+            <section id="a1-cover" hidden aria-label="Reklama rasmi">
+                <div class="ac-options">
+                    <button type="button" data-mode="local">A1 dizayn</button>
+                    <button type="button" data-mode="studio">AI studiya</button>
+                    <button type="button" data-mode="original">Asl rasm</button>
+                </div>
+                <img alt="Asosiy rasm ko‘rinishi" hidden>
+                <small role="status"></small>
+            </section>
             <details class="tf-links">
                 <summary><span class="tf-ric" style="--c:#8e8e93"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></span><span class="tf-rl">Havola orqali qo'shish</span><svg class="tf-chev" viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5 1.5 11.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
                 <div class="tf-hr"></div>
@@ -14380,6 +14389,8 @@ window.saveEditProduct = async function(keepDraft = false) {
 // =====================================
 let _newProductPending = false;
 window.saveNewProduct = async function() {
+    if (document.getElementById('addProductModal')?.dataset.uploading)
+        return showToast('Rasm yuklanmoqda…', 'warning');
     if (_newProductPending || document.querySelector('.a1-saved')) return false;
     if (document.querySelector('#addProductModal .tf-ai-gen[aria-busy="true"]')) {
         showToast('AI tavsifni yozmoqda. Tayyor bo‘lgach saqlang.', 'warning');
@@ -14481,6 +14492,7 @@ window.saveNewProduct = async function() {
     if (modal.contains(document.activeElement)) document.activeElement.blur();
     modal.querySelector('.tf-body').inert = true;
     try {
+        if (window.a1Cover && !await window.a1Cover.apply(newProduct, current)) return false;
         await window._createProductAtomic(newProduct);
     } catch (error) {
         showToast("Tovar saqlanmadi. Ulanishni tekshiring.", "warning");
@@ -17095,7 +17107,7 @@ window.updateImgPreviews = (prefix) => {
     if (urls.length === 0) { box.innerHTML = ''; updateLivePreview(prefix); return; }
     box.innerHTML = urls.map((url, i) => `
         <div class="img-thumb-wrap" style="margin:4px;">
-            <img src="${url}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid ${i===0?'var(--luxury-gold)':'var(--glass-border)'};display:block;background:#fff;" onerror="this.style.borderColor='#ff453a';this.src=window._brandPlaceholder('Xato')">
+            <img src="${url.replace(/&/g,"&amp;").replace(/"/g,"&quot;")}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid ${i===0?'var(--luxury-gold)':'var(--glass-border)'};display:block;background:#fff;" onerror="this.style.borderColor='#ff453a';this.src=window._brandPlaceholder('Xato')">
             <button type="button" class="img-ctrl img-del" onclick="removeImg('${prefix}',${i})" title="O'chirish">✕</button>
             <button type="button" class="img-ctrl" style="top:-8px;left:-8px;background:${i===0?'var(--luxury-gold)':'rgba(0,0,0,0.7)'};color:${i===0?'#000':'#fff'};" onclick="setMainImg('${prefix}',${i})" title="${i===0?'Asosiy rasm':'Asosiy qilish'}">⭐</button>
             <div class="img-move-row">
@@ -17132,6 +17144,9 @@ function uploadFileWithProgress(file, onProgress) {
 }
 
 window.handleMultiImgUpload = async function(event, prefix) {
+    const sheet = document.getElementById('addProductModal');
+    const session = sheet.dataset.addSession;
+    if (prefix === 'add' && (sheet.dataset.uploading || _newProductPending)) return;
     let existing = readImgUrls(prefix);
     let slots = 3 - existing.length;
     if (slots <= 0) { showToast("Maksimum 3 ta rasm. Avval birortasini o'chiring.", "warning"); event.target.value = ''; return; }
@@ -17141,12 +17156,13 @@ window.handleMultiImgUpload = async function(event, prefix) {
 
     const box = document.getElementById(`${prefix}-img-previews`);
     if (box) {
-        let existHtml = existing.map(url => `<div class="img-thumb-wrap" style="margin:4px;opacity:0.5;"><img src="${url}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid var(--glass-border);background:#fff;"></div>`).join('');
+        let existHtml = existing.map(url => `<div class="img-thumb-wrap" style="margin:4px;opacity:0.5;"><img src="${url.replace(/&/g,"&amp;").replace(/"/g,"&quot;")}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid var(--glass-border);background:#fff;"></div>`).join('');
         let progHtml = files.map((f, i) => `<div class="up-prog" id="up-prog-${prefix}-${i}" style="margin:4px;"><span class="up-pct">0%</span><div class="up-bar"></div></div>`).join('');
         box.innerHTML = existHtml + progHtml;
     }
 
-    let uploaded = [];
+    if (prefix === 'add') sheet.dataset.uploading = '1';
+    let uploaded = [], originals = [];
     for (let i = 0; i < files.length; i++) {
         let cell = document.getElementById(`up-prog-${prefix}-${i}`);
         try {
@@ -17154,6 +17170,7 @@ window.handleMultiImgUpload = async function(event, prefix) {
                 if (cell) { let b = cell.querySelector('.up-bar'); let t = cell.querySelector('.up-pct'); if (b) b.style.width = pct + '%'; if (t) t.innerText = pct + '%'; }
             });
             uploaded.push(url);
+            originals.push(files[i]);
             if (cell) { let t = cell.querySelector('.up-pct'); if (t) t.innerText = '✅'; let b = cell.querySelector('.up-bar'); if (b) b.style.width = '100%'; }
         } catch (err) {
             if (cell) { let t = cell.querySelector('.up-pct'); if (t) t.innerText = '❌'; }
@@ -17161,6 +17178,15 @@ window.handleMultiImgUpload = async function(event, prefix) {
         }
     }
 
+    if (prefix === 'add') {
+        if (sheet.dataset.addSession !== session) return;
+        delete sheet.dataset.uploading;
+        if (JSON.stringify(existing) !== JSON.stringify(readImgUrls(prefix))) {
+            updateImgPreviews(prefix);
+            return showToast('Rasmlar o‘zgardi. Qayta yuklang.', 'warning');
+        }
+        uploaded.forEach((url, i) => window.a1Cover?.remember(url, originals[i]));
+    }
     if (uploaded.length > 0) {
         setImgUrls(prefix, existing.concat(uploaded));
         updateImgPreviews(prefix);
@@ -17457,6 +17483,7 @@ window._rewriteProductsSafely = async function(mutator) {
 
 // ---------- 7) ADD FORMANI TOZALASH / OCHISH / KLON ----------
 window.resetAddForm = () => {
+    window.a1Cover?.reset();
     const sheet = document.getElementById('addProductModal');
     if (sheet) sheet.dataset.addSession = String(Number(sheet.dataset.addSession || 0) + 1);
     ['add-name','add-price','add-code','add-desc','add-aliases','add-img-url','add-img-url2','add-img-url3','add-flash-price','add-flash-hours'].forEach(id => { let el = document.getElementById(id); if (el) el.value = ''; });
@@ -17482,6 +17509,7 @@ window.openAddProduct = () => {
 };
 window.fillAddFormFromProduct = (p) => {
     resetAddForm();
+    window.a1Cover?.clone();
     document.getElementById('add-name').value = (p.name || '') + ' (nusxa)';
     document.getElementById('add-price').value = formatNumber(p.price);
     let codeEl = document.getElementById('add-code'); if (codeEl) codeEl.value = p.code || '';
@@ -41945,6 +41973,14 @@ html.a1-app body #login-screen.login-overlay > .login-card { margin: 0 auto auto
 @keyframes a1Lift { from { transform: translateY(26px) scale(.88); opacity: 0; } }
 @keyframes a1Trace { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
 @keyframes a1Seal { 50% { transform: scale(1.12); } }
+
+#a1-cover { padding: 12px; text-align: center; }
+#a1-cover [hidden], #a1-cover[hidden] { display: none !important; }
+#a1-cover .ac-options { display: flex; padding: 3px; border-radius: 14px; background: rgba(126,126,128,.14); }
+#a1-cover button { flex: 1; min-height: 40px; padding: 2px; border: none; border-radius: 11px; color: inherit; font: 600 12px system-ui; background: transparent; }
+#a1-cover [aria-pressed=true] { background: linear-gradient(115deg,#ffe9ae,#d6aa54); color: #201604; }
+#a1-cover img { display: block; margin: 12px auto 0; width: min(100%,300px); aspect-ratio: 1; object-fit: contain; border-radius: 16px; background: #111; }
+#a1-cover small { display: block; font-size: 13px; line-height: 1.4; margin-top: 8px; }
 </style>
 <script id="a1-ios26-product-js">
 /* ═══════════════════════════════════════════════════════════════════
@@ -42062,6 +42098,7 @@ html.a1-app body #login-screen.login-overlay > .login-card { margin: 0 auto auto
                     '</div>';
             }).join('');
         }
+        if (k === 'add') window.a1Cover?.sync();
         photosState(k);
         if (typeof window.updateLivePreview === 'function') window.updateLivePreview(k);
     };
@@ -42074,7 +42111,7 @@ html.a1-app body #login-screen.login-overlay > .login-card { margin: 0 auto auto
     window.updateLivePreview = function (k) {
         var box = $(k + '-live-preview'); if (!box) return;
         var v = function (id) { var e = $(k + '-' + id); return e ? e.value.trim() : ''; };
-        var name = v('name'), price = num(v('price')), code = v('code'), img = urls(k)[0] || '';
+        var name = v('name'), price = num(v('price')), code = v('code'), img = (k === 'add' && window.a1Cover?.preview()) || urls(k)[0] || '';
         var fp = num(v('flash-price')), fh = parseFloat(String(v('flash-hours')).replace(',', '.')) || 0;
         if (!name && !price && !img) {
             box.innerHTML = '<div class="tf-pv-empty"><span>' + SV('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 1.8) + '</span>Rasm, nom va narxni kiriting — mijozga qanday ko\u2018rinishi shu yerda chiqadi</div>';
@@ -42208,6 +42245,244 @@ html.a1-app body #login-screen.login-overlay > .login-card { margin: 0 auto auto
     var btn = document.getElementById('login-submit-btn'); if (btn && !btn.dataset.busy) btn.textContent = 'Davom etish';
 })();
 
+// A1 product cover. Originals stay in the form until the product write.
+(function () {
+    'use strict';
+    const panel = document.getElementById('a1-cover');
+    if (!panel) return;
+    const modal = document.getElementById('addProductModal');
+    const name = document.getElementById('add-name');
+    const picture = panel.querySelector('img'), status = panel.querySelector('small');
+    const files = new Map();
+    let auto = 'local', mode = 'local', key = '', ready = '', uploaded = '', revision = 0, timer, cancel;
+    const source = () => window.readImgUrls('add')[0] || '';
+    const title = () => name.value.trim().replace(/\s+/g, ' ');
+    const identity = () => JSON.stringify([modal.dataset.addSession, source(), mode, title()]);
+    const studioUrl = u => /^https:\/\/i\.ibb\.co\/[\w.-]+\/[\w.%+-]+$/i.test(u);
+    function clear() {
+        revision++;
+        clearTimeout(timer);
+        if (cancel) cancel();
+        if (ready.startsWith('blob:')) URL.revokeObjectURL(ready);
+        key = ready = uploaded = '';
+        picture.hidden = true;
+        picture.removeAttribute('src');
+    }
+    function show(url, message) {
+        ready = url;
+        picture.src = url;
+        picture.hidden = false;
+        status.textContent = message;
+        window.updateLivePreview?.('add');
+    }
+    function image(src, remote = false) {
+        return new Promise((resolve, reject) => {
+            const el = new Image();
+            if (remote) el.crossOrigin = 'anonymous';
+            const timeout = setTimeout(() => { el.src = ''; reject(); }, 18000);
+            el.onload = () => { clearTimeout(timeout); resolve(el); };
+            el.onerror = () => { clearTimeout(timeout); reject(); };
+            el.src = src;
+        });
+    }
+
+    // Preserve the complete photograph when the edges aren't a neutral tabletop.
+    function frame(img) {
+        const w = img.naturalWidth, h = img.naturalHeight;
+        const small = document.createElement('canvas');
+        small.width = small.height = 128;
+        const c = small.getContext('2d');
+        c.drawImage(img,0,0,128,128);
+        const px = c.getImageData(0,0,128,128).data;
+        const row = new Uint16Array(128), col = new Uint16Array(128);
+        for (let y=0; y<128; y++) for (let x=0; x<128; x++) {
+            const i = 4*(128*y+x), r=px[i], g=px[i+1], b=px[i+2];
+            if (px[i+3]>80 && (Math.max(r,g,b)-Math.min(r,g,b)>60 || Math.max(r,g,b)<62)) {
+                row[y]++; col[x]++;
+            }
+        }
+        // Only trim a dense, isolated rectangular package. Keep irregular parts intact.
+        const rows = [], cols = [];
+        for(let i=0;i<128;i++){
+            if(row[i]>18) rows.push(i);
+            if(col[i]>18) cols.push(i);
+        }
+        const full=[0,0,w,h];
+        if(rows.length<24 || cols.length<24) return full;
+        const l=cols[0], r=cols[cols.length-1], t=rows[0], b=rows[rows.length-1];
+        if(l<4 || t<4 || r>123 || b>123) return full;
+        if(rows.length<b-t || cols.length<r-l) return full;
+        if(rows.some(y=>row[y]<(r-l)*.64) || cols.some(x=>col[x]<(b-t)*.67)) return full;
+        const outside = row.reduce((n,v,i)=>n+(i<t-2 || i>b+2?v:0),0)
+            + col.reduce((n,v,i)=>n+(i<l-2 || i>r+2?v:0),0);
+        if(outside>100) return full;
+        return [l*w/128,t*h/128,(r-l+1)*w/128,(b-t+1)*h/128];
+    }
+    function design(img, text) {
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = 1080;
+        const ctx = cv.getContext('2d');
+        const crop = frame(img), [, , w,h] = crop;
+        const wide = w/h>1.08;
+        const glow = ctx.createRadialGradient(830,800,0,830,800,900);
+        glow.addColorStop(0,'#68451d'); glow.addColorStop(.57,'#211b14'); glow.addColorStop(1,'#0b0b0c');
+        ctx.fillStyle=glow; ctx.fillRect(0,0,1080,1080);
+        const gold=ctx.createLinearGradient(0,40,0,130);
+        gold.addColorStop(0,'#fff3c8'); gold.addColorStop(1,'#dfa33d');
+        ctx.fillStyle=gold; ctx.textAlign='center'; ctx.font='italic 900 60px Arial,sans-serif';
+        ctx.fillText('AVTO A1',540,103);
+        ctx.beginPath(); ctx.moveTo(389,131); ctx.quadraticCurveTo(539,101,691,126);
+        ctx.quadraticCurveTo(539,115,389,131); ctx.fill();
+        const width=wide?950:450;
+        let size=wide?81:88, lines;
+        do {
+            ctx.font='italic 900 '+size+'px Arial,sans-serif';
+            lines=[''];
+            for (const word of text.split(' ')) {
+                const i=lines.length-1, next=(lines[i]+' '+word).trim();
+                if (lines[i] && ctx.measureText(next).width>width) lines.push(word);
+                else lines[i]=next;
+            }
+            if (lines.length*size*1.12 <= (wide?230:615) && lines.every(v=>ctx.measureText(v).width<=width)) break;
+            size-=2;
+        } while (size>=30);
+        const step = Math.max(32,size)*1.12;
+        const count=Math.min(lines.length,Math.floor((wide?230:615)/step));
+        const x=wide?540:48, y=(wide?247:544)-(count-1)*step/2;
+        ctx.textAlign=wide?'center':'left'; ctx.textBaseline='middle';
+        for(let i=0;i<count;i++){
+            ctx.fillStyle=i===count-1?'#f6c253':'#fffdf7';
+            ctx.fillText(lines[i]+(i===count-1 && count<lines.length?'…':''),x,y+i*step,width);
+        }
+        const scale=Math.min((wide?946:495)/w,(wide?617:816)/h);
+        const dw=w*scale,dh=h*scale,dx=(wide?540:786)-dw/2,dy=(wide?702:572)-dh/2;
+        ctx.beginPath();
+        if(ctx.roundRect) ctx.roundRect(dx,dy,dw,dh,32); else ctx.rect(dx,dy,dw,dh);
+        ctx.shadowColor='#0009'; ctx.shadowBlur=36; ctx.shadowOffsetY=18;
+        ctx.fillStyle='#171615'; ctx.fill(); ctx.shadowColor='transparent';
+        ctx.strokeStyle='#dfb562'; ctx.lineWidth=4; ctx.stroke(); ctx.clip();
+        ctx.imageSmoothingQuality='high';
+        ctx.drawImage(img,...crop,dx,dy,dw,dh);
+        return new Promise((resolve,reject)=>cv.toBlob(b=>b?resolve(b):reject(),'image/jpeg',.93));
+    }
+    function studio(url, text) {
+        if (!studioUrl(url)) return Promise.reject(new Error('AI uchun avval galereyadan surat yuklang.'));
+        return new Promise((resolve,reject)=>{
+            const ref=db.ref('ai_admin_tasks').push();
+            let done=false;
+            const finish=(result,error)=>{
+                if(done) return;
+                done=true; clearTimeout(limit); cancel=null;
+                ref.off('value',receive);
+                ref.remove().catch(()=>{});
+                if(result) resolve(result); else reject(new Error(error || 'AI javob bermadi. A1 dizaynni tanlang.'));
+            };
+            const receive=snap=>{
+                const data=snap.val();
+                if(data?.error) return finish(null, data.error==='not_configured'?'AI studiya ulanmagan. A1 dizayn bepul.':
+                    data.error==='limit'?'AI limiti tugadi. A1 dizaynni tanlang.':'AI rasm tayyorlay olmadi. A1 dizaynni tanlang.');
+                if(studioUrl(data?.cover_url)) finish(data.cover_url);
+            };
+            cancel=()=>finish();
+            const limit=setTimeout(cancel,150000);
+            ref.set({action:'product_cover',image_url:url,product_name:text,created_at:firebase.database.ServerValue.TIMESTAMP,needs_processing:true}).catch(()=>finish());
+            ref.on('value',receive,()=>finish());
+        });
+    }
+    async function render(id,url,text) {
+        let object;
+        try {
+            if(mode==='studio'){
+                const result=await studio(url,text);
+                if(id!==revision) return;
+                await image(result);
+                if(id===revision) show(result,'AI rasmi • Qadoq, artikul va yozuvlarni tekshiring.');
+                return;
+            }
+            const file=files.get(url);
+            if(file) object=URL.createObjectURL(file);
+            let img;
+            try { img=await image(object || url,!object); }
+            catch(err) {
+                if(!object || id!==revision) throw err;
+                img=await image(url,true);
+            }
+            if(id!==revision) return;
+            const blob=await design(img,text);
+            if(id===revision) show(URL.createObjectURL(blob),'A1 dizayn • Asosiy rasm tayyor');
+        } catch(e) {
+            if(id!==revision) return;
+            if(mode==='studio') auto='local';
+            status.textContent=mode==='studio' && e?.message?.startsWith('AI') ? e.message :
+                'Rasm tayyorlanmadi. Asl rasmni tanlang yoki qayta yuklang.';
+            key='';
+        } finally { if(object) URL.revokeObjectURL(object); }
+    }
+    function sync() {
+        const url=source(), next=identity();
+        for (const k of files.keys()) if(!window.readImgUrls('add').includes(k)) files.delete(k);
+        if(next===key) return;
+        clear(); key=next;
+        panel.hidden=!url;
+        if(!url) return;
+        panel.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===mode)));
+        if(mode==='original') return show(url,'Asl rasm saqlanadi');
+        const text=title();
+        if(!text) { status.textContent='Tovar nomini kiriting — reklama avtomatik tayyorlanadi.'; return; }
+        if(mode==='studio' && document.activeElement===name) {
+            key=''; status.textContent='Nomni kiritib bo‘lgach, keyingi maydonga o‘ting.'; return;
+        }
+        status.textContent=mode==='studio'?'AI suratni tahrirlayapti…':'A1 dizayn tayyorlanmoqda…';
+        const id=revision;
+        timer=setTimeout(()=>render(id,url,text),mode==='studio'?800:260);
+    }
+    panel.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+        if(b.dataset.mode==='studio' && mode!=='studio' &&
+            !confirm('AI studiya surat va nomni OpenAI xizmatiga yuboradi. Har bir yangi asosiy rasm uchun API xarajati bo‘lishi mumkin. Shu seansda avtomatik ishlatilsinmi?')) return;
+        mode=b.dataset.mode;
+        auto=mode==='studio'?'studio':'local';
+        sync();
+    });
+    name.addEventListener('input',sync);
+    name.addEventListener('blur',()=>{ if(mode==='studio' && !key) sync(); });
+    new MutationObserver(()=>{
+        if(modal.style.display==='none') clear();
+        else if(!key) sync();
+    }).observe(modal,{attributes:true,attributeFilter:['style']});
+    window.a1Cover={
+        remember:(url,file)=>files.set(url,file), sync,
+        preview:()=>key===identity()?ready:'',
+        clone(){ mode='original'; },
+        reset(){ mode=auto; clear(); files.clear(); delete modal.dataset.uploading; panel.hidden=true; },
+        async apply(product,current){
+            if(mode==='original') return current();
+            if(!key || key!==identity()) sync();
+            if(!ready || key!==identity() || product.img!==source()){
+                showToast('Reklama tayyorligini tekshiring yoki Asl rasmni tanlang.', 'warning');
+                return false;
+            }
+            const id=revision;
+            let cover=ready;
+            if(mode==='local' && !uploaded){
+                try {
+                    const blob=await (await fetch(ready)).blob();
+                    const file=new File([blob],'avto-a1.jpg',{type:'image/jpeg'});
+                    let deadline;
+                    try {
+                        cover=await Promise.race([window.uploadFileWithProgress(file,()=>{}),
+                            new Promise((_,reject)=>{deadline=setTimeout(reject,45000);})]);
+                    } finally { clearTimeout(deadline); }
+                    if(id===revision) uploaded=cover;
+                } catch(e) { showToast('Reklama yuklanmadi. Asl rasm saqlanib turibdi.','warning'); return false; }
+            } else if(uploaded) cover=uploaded;
+            if(id!==revision || !current() || key!==identity()) return false;
+            product.originalImage=product.img;
+            product.img=cover;
+            product.images=product.images.length<3 ? [cover,...product.images] : [cover,...product.images.slice(1)];
+            return true;
+        }
+    };
+})();
 </script>
 <style id="a1-auth-pw">
 /* ═══ Telefon + parol bilan kirish — segment, parol maydoni, «unutdim», chiqish ═══ */
