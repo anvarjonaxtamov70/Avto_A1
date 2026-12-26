@@ -75,3 +75,19 @@ assert.equal(c.window._a1SearchMore,null);
 assert.equal(results.innerHTML,'');
 pending(newButton);assert.deepEqual(appended,expected.slice(36));
 console.log('Product detail, inventory, search pagination and stale close regression passed');
+
+// Firebase can return sparse child collections as maps. Repainting the edited
+// product must leave navigation history and the raw transaction baseline alone.
+let pushes=0;
+c.window.history.pushState=()=>pushes++;
+const legacy={id:91,name:'Edited',price:200,stock:1,categories:{a:'parts'},
+    images:{a:'https://i.ibb.co/test/first.jpg',c:'https://i.ibb.co/test/next.jpg'}};
+productsDB.push(legacy);
+c.openProduct(91,'refreshEdit');
+assert.equal(pushes,0);
+assert.equal(elem('pm-title').innerText,'Edited');
+assert.match(elem('pm-slider-wrapper').innerHTML,/first\.jpg/);
+assert.match(elem('pm-slider-wrapper').innerHTML,/next\.jpg/);
+assert.equal(legacy.categories.a,'parts');
+c.openProduct(91);
+assert.equal(pushes,1);

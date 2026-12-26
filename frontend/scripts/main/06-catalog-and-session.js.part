@@ -765,10 +765,15 @@ function cardHTML(p) {
 }
 
 let _productModalGeneration = 0;
-function openProduct(id) {
+function openProduct(id, mode) {
     const safeId = catalogRenderId(id);
     if (safeId === null) return;
     let p = productsDB.find(x => x && catalogRenderId(x.id) === safeId); if(!p) return;
+    // Older Firebase collections can be keyed objects. Keep the raw edit baseline intact.
+    const values = value => typeof value === 'string' ? [value] : Object.values(value || {});
+    const categories = values(p.categories).filter(c=>typeof c==='string' && c);
+    p = {...p, categories: categories.length ? categories : [p.category].filter(c=>typeof c==='string'),
+        sizes: values(p.sizes).filter(s=>s && typeof s==='object')};
     const generation = ++_productModalGeneration;
     const closeAfterFlight = () => setTimeout(() => {
         if (generation === _productModalGeneration && activeModal === 'productModal') {
@@ -919,7 +924,7 @@ function openProduct(id) {
 
     buyB.setAttribute('data-id', id);
     loadProductReviews(id);
-    let edB = document.getElementById('pm-edit-btn'); if (typeof window.isAdmin === 'function' ? window.isAdmin() : ADMIN_IDS.includes(currentUser)) { edB.style.display = 'flex'; edB.onclick = (e) => openEditModal(e); } else { edB.style.display = 'none'; }
+    let edB = document.getElementById('pm-edit-btn'); if (typeof window.isAdmin === 'function' ? window.isAdmin() : ADMIN_IDS.includes(currentUser)) { edB.style.display = 'flex'; edB.onclick = (e) => openEditModal(e, p.id); } else { edB.style.display = 'none'; }
     let sC = document.getElementById('pm-similar-items');
     let pC = p.categories ? p.categories[0] : p.category;
     let sP = [];
@@ -927,7 +932,7 @@ function openProduct(id) {
         if (!candidate || candidate.is_draft) continue;
         const candidateId = catalogRenderId(candidate.id);
         if (candidateId === null || candidateId === safeId) continue;
-        if (candidate.category !== pC && !(candidate.categories && candidate.categories.includes(pC))) continue;
+        if (candidate.category !== pC && !values(candidate.categories).includes(pC)) continue;
         sP.push(candidate);
         if (sP.length === 6) break;
     }
@@ -941,7 +946,7 @@ function openProduct(id) {
         let cmpHtml = `<button class="btn-compare ${inCmp?'active':''}" data-id="${safeId}" onclick="toggleCompare(${safeId}, event)" style="width:100%; margin-bottom:8px;">⚖️ ${inCmp?'Taqqoslashdan chiqarish':'Taqqoslashga qoʻshish (2 ta belgilang)'}</button>`;
         extra.innerHTML = cmpHtml + notifyHtml;
     }
-    let mod = document.getElementById('productModal'); mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
+    let mod = document.getElementById('productModal'); mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; if (mode !== 'refreshEdit') window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
     let cont = document.querySelector('.container');
     if(cont) cont.classList.add('blur-bg');
 }

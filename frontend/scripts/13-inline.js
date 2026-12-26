@@ -2331,10 +2331,15 @@ function cardHTML(p) {
 }
 
 let _productModalGeneration = 0;
-function openProduct(id) {
+function openProduct(id, mode) {
     const safeId = catalogRenderId(id);
     if (safeId === null) return;
     let p = productsDB.find(x => x && catalogRenderId(x.id) === safeId); if(!p) return;
+    // Older Firebase collections can be keyed objects. Keep the raw edit baseline intact.
+    const values = value => typeof value === 'string' ? [value] : Object.values(value || {});
+    const categories = values(p.categories).filter(c=>typeof c==='string' && c);
+    p = {...p, categories: categories.length ? categories : [p.category].filter(c=>typeof c==='string'),
+        sizes: values(p.sizes).filter(s=>s && typeof s==='object')};
     const generation = ++_productModalGeneration;
     const closeAfterFlight = () => setTimeout(() => {
         if (generation === _productModalGeneration && activeModal === 'productModal') {
@@ -2485,7 +2490,7 @@ function openProduct(id) {
 
     buyB.setAttribute('data-id', id);
     loadProductReviews(id);
-    let edB = document.getElementById('pm-edit-btn'); if (typeof window.isAdmin === 'function' ? window.isAdmin() : ADMIN_IDS.includes(currentUser)) { edB.style.display = 'flex'; edB.onclick = (e) => openEditModal(e); } else { edB.style.display = 'none'; }
+    let edB = document.getElementById('pm-edit-btn'); if (typeof window.isAdmin === 'function' ? window.isAdmin() : ADMIN_IDS.includes(currentUser)) { edB.style.display = 'flex'; edB.onclick = (e) => openEditModal(e, p.id); } else { edB.style.display = 'none'; }
     let sC = document.getElementById('pm-similar-items');
     let pC = p.categories ? p.categories[0] : p.category;
     let sP = [];
@@ -2493,7 +2498,7 @@ function openProduct(id) {
         if (!candidate || candidate.is_draft) continue;
         const candidateId = catalogRenderId(candidate.id);
         if (candidateId === null || candidateId === safeId) continue;
-        if (candidate.category !== pC && !(candidate.categories && candidate.categories.includes(pC))) continue;
+        if (candidate.category !== pC && !values(candidate.categories).includes(pC)) continue;
         sP.push(candidate);
         if (sP.length === 6) break;
     }
@@ -2507,7 +2512,7 @@ function openProduct(id) {
         let cmpHtml = `<button class="btn-compare ${inCmp?'active':''}" data-id="${safeId}" onclick="toggleCompare(${safeId}, event)" style="width:100%; margin-bottom:8px;">⚖️ ${inCmp?'Taqqoslashdan chiqarish':'Taqqoslashga qoʻshish (2 ta belgilang)'}</button>`;
         extra.innerHTML = cmpHtml + notifyHtml;
     }
-    let mod = document.getElementById('productModal'); mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
+    let mod = document.getElementById('productModal'); mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; if (mode !== 'refreshEdit') window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
     let cont = document.querySelector('.container');
     if(cont) cont.classList.add('blur-bg');
 }
@@ -4189,7 +4194,11 @@ async function changeOrderStatus(uid, orderId, newStatus) {
                     } else {
                         activeModal = 'productModal';
                         _reshowModal('productModal');
+                        if (window._savedEdit === window._productEditBaseline && window._savedEdit) {
+                            openProduct(window._savedEdit.id, 'refreshEdit');
+                        }
                     }
+                    window._savedEdit = null;
                     document.body.style.overflow = 'hidden';
                     window._modalStack = []; // 🧭 stack toza
                     updateBtns();
@@ -6284,12 +6293,17 @@ window.updateImgPreviews = (prefix) => {
 window.openEditModal = function(e, directId = null) {
     if (e) e.stopPropagation();
     let id = directId;
-    if (!id) {
+    if (id == null) {
         let btn = document.getElementById('pm-buy-btn');
         if (btn) id = btn.getAttribute('data-id');
     }
-    let p = productsDB.find(x => x.id == id);
-    if (!p) return;
+    let p = productsDB.find(x => x && x.id != null && String(x.id) === String(id));
+    if (!p) return showToast('Tovar topilmadi. Katalogni yangilang.', 'warning');
+    window._savedEdit = null;
+    const sheet = document.getElementById('editModal');
+    window._modalCancelClose?.(sheet);
+    delete sheet.dataset.uploading;
+    sheet.querySelector('.tf-body').inert = false;
     const editBaseline = window._productEditBaseline = JSON.parse(JSON.stringify(p));
     document.getElementById('edit-id').value = p.id;
     document.getElementById('edit-name').value = p.name;
@@ -6344,7 +6358,7 @@ window.openEditModal = function(e, directId = null) {
         if (p.model) setTimeout(() => { if (window._productEditBaseline !== editBaseline) return; let m = document.getElementById('edit-prod-model'); if (m) m.value = p.model; }, 60);
         let sCont = document.getElementById('edit-sizes-container');
         sCont.innerHTML = '';
-        (p.sizes || []).forEach(s => {
+        Object.values(p.sizes || {}).filter(Boolean).forEach(s => {
             let div = document.createElement('div');
             div.className = 'size-input-row';
             div.style.cssText = 'display:flex;gap:8px;margin-bottom:8px;';
@@ -6355,7 +6369,9 @@ window.openEditModal = function(e, directId = null) {
     }
 
     // Rasmlarni yuklash va preview ko'rsatish
-    let imgs = (p.images && p.images.length > 0) ? p.images : (p.img ? [p.img] : []);
+    const values = v => typeof v === 'string' ? [v] : Object.values(v || {});
+    let imgs = values(p.images).filter(v => typeof v === 'string' && v.trim());
+    if (!imgs.length && p.img) imgs = [p.img];
     let urlIds = ['edit-img-url', 'edit-img-url2', 'edit-img-url3'];
     urlIds.forEach((id, i) => { let el = document.getElementById(id); if (el) el.value = imgs[i] || ""; });
 
@@ -6364,7 +6380,8 @@ window.openEditModal = function(e, directId = null) {
 
     // Chip tanlovlarini yuklash
     document.querySelectorAll('#editModal .cat-chip').forEach(c => c.classList.remove('selected'));
-    let cats = p.categories || [p.category];
+    let cats = values(p.categories);
+    if (!cats.length) cats = [p.category];
     cats.forEach(c => {
         if (typeof c !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(c)) return;
         // 1) To'g'ridan-to'g'ri moslik (yangi sxema: "chevy-cobalt")
@@ -6376,6 +6393,10 @@ window.openEditModal = function(e, directId = null) {
         let tC = document.querySelector(`#editModal .type-chip[data-val="${t}"]`); if (tC) tC.classList.add('selected');
     });
 
+    sheet.dataset.initialCategories = JSON.stringify(Array.from(sheet.querySelectorAll('.model-chip.selected'), c=>c.dataset.val));
+    sheet.dataset.initialImages = JSON.stringify(readImgUrls('edit'));
+    sheet.dataset.initialPrice = JSON.stringify(['edit-price','edit-flash-price','edit-flash-hours'].map(k=>document.getElementById(k)?.value));
+    sheet.dataset.initialOrigin = sheet.querySelector('.origin-chip.selected')?.dataset.origin || '';
     document.getElementById('productModal').style.display = 'none';
     document.getElementById('editModal').style.display = 'flex';
     activeModal = 'editModal';
@@ -6400,7 +6421,12 @@ window.closeEditGoBack = () => {
 let _editProductPending = false;
 window.saveEditProduct = async function(keepDraft = false) {
     if (_editProductPending) return false;
-    let id = parseInt(document.getElementById('edit-id').value);
+    const sheet = document.getElementById('editModal');
+    if (sheet.dataset.uploading || sheet.querySelector('.tf-ai-gen[aria-busy="true"]')) {
+        showToast('Rasm yoki tavsif tayyor bo‘lishini kuting.', 'warning');
+        return false;
+    }
+    let id = document.getElementById('edit-id').value;
     let n = document.getElementById('edit-name').value.trim();
     let p = parsePrice(document.getElementById('edit-price').value);
     let codeEl = document.getElementById('edit-code');
@@ -6425,12 +6451,15 @@ window.saveEditProduct = async function(keepDraft = false) {
     // Faqat mashinani o'qiymiz (Motor/xadavoy turi olib tashlangan)
     let sMods = Array.from(document.querySelectorAll('#editModal .model-chip.selected')).map(c => c.getAttribute('data-val'));
 
+    const initial = window._productEditBaseline;
+    const keepCategories = !initial?.is_draft && (initial?.category || Object.keys(initial?.categories || {}).length) &&
+        initial && (initial.product_type || 'oddiy') === pType && JSON.stringify(sMods) === sheet.dataset.initialCategories;
     if (!keepDraft) {
         if (!n || !p || imagesArr.length === 0) { 
             showToast("Ism, narx va kamida 1 ta rasm kerak!", "warning"); 
             return; 
         }
-        if (pType === 'oddiy' && sMods.length === 0) { 
+        if (pType === 'oddiy' && !keepCategories && sMods.length === 0) {
             showToast("Aksessuar yoki mashina modelini tanlang.", "warning");
             return; 
         }
@@ -6532,20 +6561,43 @@ window.saveEditProduct = async function(keepDraft = false) {
             next.is_draft = true; 
         }
         
+        const preserve = fields => fields.forEach(field => {
+            if (Object.prototype.hasOwnProperty.call(baseline, field)) next[field] = baseline[field];
+            else delete next[field];
+        });
+        if (sheet.dataset.initialPrice === JSON.stringify(['edit-price','edit-flash-price','edit-flash-hours'].map(k=>document.getElementById(k)?.value)) &&
+            baseline.flashUntil > Date.now()) preserve(['price','oldPrice','flashUntil']);
+        if (pType === 'oddiy' && (baseline.product_type || 'oddiy') === pType && String(baseline.stock ?? 10) === String(next.stock))
+            preserve(['stock','product_type','sizes','brand','model']);
+        if (keepCategories) preserve(['category','categories']);
+        if (sheet.dataset.initialOrigin === _edOrigin) preserve(['origin']);
+        if (sheet.dataset.initialImages === JSON.stringify(imagesArr)) preserve(['img','images']);
         _editProductPending = true;
+        sheet.querySelector('.tf-body').inert = true;
+        sheet.setAttribute('aria-busy','true');
         try {
-            await window._mutateExistingProduct(id, cur => _mergeProductEdit(cur, baseline, next));
-            if (window._productEditBaseline === baseline) window._formDirty = false;
-            showToast(keepDraft ? "⏳ Qoralama saqlandi!" : "✅ Mijozlarga chiqarildi!", "success");
+            await window._mutateExistingProduct(id, cur => _mergeProductEdit(cur, baseline, next), true);
+        } catch(e) {
+            showToast(/permission/i.test(e?.code || '') ? 'Tahrirlash uchun admin huquqini tekshiring.' :
+                "Tovar o‘zgargan yoki saqlanmadi. Tahrirlashni qayta oching.", "warning");
+            return false;
+        } finally {
+            sheet.querySelector('.tf-body').inert = false;
+            sheet.removeAttribute('aria-busy');
+            _editProductPending = false;
+        }
+        if (window._productEditBaseline === baseline) {
+            window._formDirty = false;
+            window._savedEdit = baseline;
+        }
+        showToast(keepDraft ? "Qoralama saqlandi!" : "O‘zgarishlar saqlandi!", "success");
+        try {
             displayDB = _sortDisplayDB(productsDB.filter(p => !p.is_draft).slice().reverse());
             renderProducts();
             if(typeof filterAdminDrafts === 'function') filterAdminDrafts();
-            if (window._productEditBaseline === baseline && activeModal === 'editModal') closeEditGoBack();
-            return true;
-        } catch(e) {
-            showToast("Tovar o'zgargan yoki saqlanmadi. Tahrirlashni qayta oching.", "warning");
-            return false;
-        } finally { _editProductPending = false; }
+        } catch(e) { console.warn('Catalog refresh failed after edit'); }
+        if (window._productEditBaseline === baseline && activeModal === 'editModal') closeEditGoBack();
+        return true;
     }
 };
 // =====================================
@@ -9304,9 +9356,15 @@ function uploadFileWithProgress(file, onProgress) {
     });
 }
 
-window.handleMultiImgUpload = async function(event, prefix) {
+window.handleMultiImgUpload = async function(event, prefix, replaceMain = false) {
+    const edit = prefix === 'edit' ? document.getElementById('editModal') : null;
+    const baseline = window._productEditBaseline;
+    if (edit && (edit.dataset.uploading || _editProductPending)) {
+        event.target.value = '';
+        return showToast('Oldingi amal tugashini kuting.', 'warning');
+    }
     let existing = readImgUrls(prefix);
-    let slots = 3 - existing.length;
+    let slots = replaceMain ? 1 : 3 - existing.length;
     if (slots <= 0) { showToast("Maksimum 3 ta rasm. Avval birortasini o'chiring.", "warning"); event.target.value = ''; return; }
     const files = Array.from(event.target.files).slice(0, slots);
     event.target.value = '';
@@ -9314,11 +9372,12 @@ window.handleMultiImgUpload = async function(event, prefix) {
 
     const box = document.getElementById(`${prefix}-img-previews`);
     if (box) {
-        let existHtml = existing.map(url => `<div class="img-thumb-wrap" style="margin:4px;opacity:0.5;"><img src="${url}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid var(--glass-border);background:#fff;"></div>`).join('');
+        let existHtml = existing.map(url => `<div class="img-thumb-wrap" style="margin:4px;opacity:0.5;"><img src="${escHtml(url)}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid var(--glass-border);background:#fff;"></div>`).join('');
         let progHtml = files.map((f, i) => `<div class="up-prog" id="up-prog-${prefix}-${i}" style="margin:4px;"><span class="up-pct">0%</span><div class="up-bar"></div></div>`).join('');
         box.innerHTML = existHtml + progHtml;
     }
 
+    if (edit) edit.dataset.uploading = '1';
     let uploaded = [];
     for (let i = 0; i < files.length; i++) {
         let cell = document.getElementById(`up-prog-${prefix}-${i}`);
@@ -9334,8 +9393,16 @@ window.handleMultiImgUpload = async function(event, prefix) {
         }
     }
 
+    if (edit) {
+        if (baseline !== window._productEditBaseline) return;
+        delete edit.dataset.uploading;
+        if (JSON.stringify(existing) !== JSON.stringify(readImgUrls(prefix))) {
+            updateImgPreviews(prefix);
+            return showToast('Rasmlar o‘zgardi. Qayta urinib ko‘ring.', 'warning');
+        }
+    }
     if (uploaded.length > 0) {
-        setImgUrls(prefix, existing.concat(uploaded));
+        setImgUrls(prefix, replaceMain ? uploaded.concat(existing.slice(1)) : existing.concat(uploaded));
         updateImgPreviews(prefix);
         window._formDirty = true;
         showToast(`✅ ${uploaded.length} ta rasm yuklandi!`, 'success');
@@ -9395,7 +9462,7 @@ function _lookupProductMutationKeys() {
     }
     return _productMutationLookup;
 }
-window._mutateExistingProduct = async (id, mutate) => {
+window._mutateExistingProduct = async (id, mutate, keepLoaded = false) => {
     if (id == null || typeof mutate !== 'function') throw new Error('Invalid product mutation');
     const pid = String(id);
     const local = productsDB.find(p => p && String(p.id) === pid);
@@ -9403,10 +9470,24 @@ window._mutateExistingProduct = async (id, mutate) => {
     const keys = await _lookupProductMutationKeys();
     const key = keys.get(pid);
     if (key == null) throw new Error('Product missing or ambiguous');
-    const result = await db.ref('products/' + key).transaction(cur => {
-        if (!cur || cur.id == null || String(cur.id) !== pid) return;
-        return mutate(cur);
-    }, undefined, false);
+    const target = db.ref('products/' + key);
+    // A one-time catalog read can be evicted before the first transaction callback.
+    // Pin only the selected row until commit. Never seed a missing row from the form.
+    let result, listener;
+    try {
+        if (keepLoaded) {
+            await new Promise((resolve, reject) => {
+                listener = snap => snap.exists() ? resolve() : reject(new Error('Missing product'));
+                target.on('value', listener, reject);
+            });
+        }
+        result = await target.transaction(cur => {
+            if (!cur || cur.id == null || String(cur.id) !== pid) return;
+            return mutate(cur);
+        }, undefined, false);
+    } finally {
+        if (listener) target.off('value', listener);
+    }
     if (!result || !result.committed) throw new Error('Product changed');
     // No optimistic mutation. Reconcile the confirmed snapshot only if no
     // other local update has replaced or changed this object in the meantime.

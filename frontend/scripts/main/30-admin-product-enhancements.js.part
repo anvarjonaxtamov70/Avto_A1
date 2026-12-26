@@ -112,9 +112,15 @@ function uploadFileWithProgress(file, onProgress) {
     });
 }
 
-window.handleMultiImgUpload = async function(event, prefix) {
+window.handleMultiImgUpload = async function(event, prefix, replaceMain = false) {
+    const edit = prefix === 'edit' ? document.getElementById('editModal') : null;
+    const baseline = window._productEditBaseline;
+    if (edit && (edit.dataset.uploading || _editProductPending)) {
+        event.target.value = '';
+        return showToast('Oldingi amal tugashini kuting.', 'warning');
+    }
     let existing = readImgUrls(prefix);
-    let slots = 3 - existing.length;
+    let slots = replaceMain ? 1 : 3 - existing.length;
     if (slots <= 0) { showToast("Maksimum 3 ta rasm. Avval birortasini o'chiring.", "warning"); event.target.value = ''; return; }
     const files = Array.from(event.target.files).slice(0, slots);
     event.target.value = '';
@@ -122,11 +128,12 @@ window.handleMultiImgUpload = async function(event, prefix) {
 
     const box = document.getElementById(`${prefix}-img-previews`);
     if (box) {
-        let existHtml = existing.map(url => `<div class="img-thumb-wrap" style="margin:4px;opacity:0.5;"><img src="${url}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid var(--glass-border);background:#fff;"></div>`).join('');
+        let existHtml = existing.map(url => `<div class="img-thumb-wrap" style="margin:4px;opacity:0.5;"><img src="${escHtml(url)}" style="width:80px;height:80px;object-fit:cover;border-radius:12px;border:2px solid var(--glass-border);background:#fff;"></div>`).join('');
         let progHtml = files.map((f, i) => `<div class="up-prog" id="up-prog-${prefix}-${i}" style="margin:4px;"><span class="up-pct">0%</span><div class="up-bar"></div></div>`).join('');
         box.innerHTML = existHtml + progHtml;
     }
 
+    if (edit) edit.dataset.uploading = '1';
     let uploaded = [];
     for (let i = 0; i < files.length; i++) {
         let cell = document.getElementById(`up-prog-${prefix}-${i}`);
@@ -142,8 +149,16 @@ window.handleMultiImgUpload = async function(event, prefix) {
         }
     }
 
+    if (edit) {
+        if (baseline !== window._productEditBaseline) return;
+        delete edit.dataset.uploading;
+        if (JSON.stringify(existing) !== JSON.stringify(readImgUrls(prefix))) {
+            updateImgPreviews(prefix);
+            return showToast('Rasmlar o‘zgardi. Qayta urinib ko‘ring.', 'warning');
+        }
+    }
     if (uploaded.length > 0) {
-        setImgUrls(prefix, existing.concat(uploaded));
+        setImgUrls(prefix, replaceMain ? uploaded.concat(existing.slice(1)) : existing.concat(uploaded));
         updateImgPreviews(prefix);
         window._formDirty = true;
         showToast(`✅ ${uploaded.length} ta rasm yuklandi!`, 'success');
@@ -203,7 +218,7 @@ function _lookupProductMutationKeys() {
     }
     return _productMutationLookup;
 }
-window._mutateExistingProduct = async (id, mutate) => {
+window._mutateExistingProduct = async (id, mutate, keepLoaded = false) => {
     if (id == null || typeof mutate !== 'function') throw new Error('Invalid product mutation');
     const pid = String(id);
     const local = productsDB.find(p => p && String(p.id) === pid);
@@ -211,10 +226,24 @@ window._mutateExistingProduct = async (id, mutate) => {
     const keys = await _lookupProductMutationKeys();
     const key = keys.get(pid);
     if (key == null) throw new Error('Product missing or ambiguous');
-    const result = await db.ref('products/' + key).transaction(cur => {
-        if (!cur || cur.id == null || String(cur.id) !== pid) return;
-        return mutate(cur);
-    }, undefined, false);
+    const target = db.ref('products/' + key);
+    // A one-time catalog read can be evicted before the first transaction callback.
+    // Pin only the selected row until commit. Never seed a missing row from the form.
+    let result, listener;
+    try {
+        if (keepLoaded) {
+            await new Promise((resolve, reject) => {
+                listener = snap => snap.exists() ? resolve() : reject(new Error('Missing product'));
+                target.on('value', listener, reject);
+            });
+        }
+        result = await target.transaction(cur => {
+            if (!cur || cur.id == null || String(cur.id) !== pid) return;
+            return mutate(cur);
+        }, undefined, false);
+    } finally {
+        if (listener) target.off('value', listener);
+    }
     if (!result || !result.committed) throw new Error('Product changed');
     // No optimistic mutation. Reconcile the confirmed snapshot only if no
     // other local update has replaced or changed this object in the meantime.
