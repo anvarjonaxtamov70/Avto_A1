@@ -18,6 +18,8 @@ old = "qwen/qwen3.6-27b"
 
 async def create(model, messages, **kwargs):
     calls.append(model)
+    if mode == "unavailable":
+        raise ValueError("simulated provider error")
     if model == old:
         raise ValueError("model_decommissioned")
     if model == vision:
@@ -47,3 +49,14 @@ for mode in ("standard", "legacy", "short", "unclear", "missing"):
         assert result["source"] == "vision"
         assert calls == ([old, vision] if mode == "legacy" else [vision])
 print("5 product description scenarios passed")
+
+for mode in ('image_only', 'unavailable', 'unclear'):
+    calls = []
+    groq_client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    result = asyncio.run(_describe_product({**task, 'product_name': ''}))
+    assert calls == [vision]
+    if mode == 'image_only':
+        assert result['source'] == 'vision'
+    else:
+        assert result['error'] == ('image_unavailable' if mode == 'unavailable' else 'need_details')
+print('3 image-only scenarios passed')

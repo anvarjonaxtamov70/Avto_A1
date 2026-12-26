@@ -6749,7 +6749,7 @@ html.lite .ad-row { animation: none !important; }
                 </div>
             </div>
             <div class="tf-hr"></div>
-            <textarea id="edit-desc" class="tf-ta" rows="4" placeholder="Tovar haqida qisqacha — yoki AI yozib bersin"></textarea>
+            <textarea id="edit-desc" class="tf-ta" rows="4" placeholder="Rasmni shu yerga joylang yoki asosiy rasm uchun «AI bilan yozish»ni bosing"></textarea>
             <div class="tf-ai">
                 <button type="button" class="tf-chipbtn tf-ai-gen" onclick="generateAiDescription('edit')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg><span>AI bilan yozish</span></button>
                 <button type="button" class="tf-chipbtn tf-ai-mic" onclick="startVoice('edit-desc')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5 10.5v.5a7 7 0 0 0 14 0v-.5"/><path d="M12 18v3.5"/></svg><span>Ovoz bilan</span></button>
@@ -7126,7 +7126,7 @@ html.lite .ad-row { animation: none !important; }
                 </div>
             </div>
             <div class="tf-hr"></div>
-            <textarea id="add-desc" class="tf-ta" rows="4" placeholder="Tovar haqida qisqacha — yoki AI yozib bersin"></textarea>
+            <textarea id="add-desc" class="tf-ta" rows="4" placeholder="Rasmni shu yerga joylang yoki asosiy rasm uchun «AI bilan yozish»ni bosing"></textarea>
             <div class="tf-ai">
                 <button type="button" class="tf-chipbtn tf-ai-gen" onclick="generateAiDescription('add')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 14.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg><span>AI bilan yozish</span></button>
                 <button type="button" class="tf-chipbtn tf-ai-mic" onclick="startVoice('add-desc')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5 10.5v.5a7 7 0 0 0 14 0v-.5"/><path d="M12 18v3.5"/></svg><span>Ovoz bilan</span></button>
@@ -14870,7 +14870,7 @@ window.generateAiDescription = function (type) {
     });
     const input = facts();
     const session = modal.dataset.addSession;
-    if (!input.product_name) return showToast('Avval tovar nomini yozing.', 'warning');
+    if (!input.product_name && !input.image_url) return showToast('Rasm yuklang yoki tovar nomini yozing.', 'warning');
     const before = desc.value, id = get('id')?.value, oldLabel = label.textContent;
     let ref, timer, observer, done = false;
     function finish(message, text) {
@@ -14903,18 +14903,20 @@ window.generateAiDescription = function (type) {
     }
     function receive(snap) {
         const data = snap.val();
+        if (data?.error === 'image_unavailable')
+            return finish('AI rasmni o‘qiy olmadi. Boshqa rasm yoki nom bilan urinib ko‘ring.');
         if (data?.error === 'need_details')
             return finish('Tovar turini, artikulini yoki qadoqdagi ma’lumotni kiriting.', '');
         if (data?.error) return finish(data.error === 'not_configured' ?
             'Serverda AI kaliti sozlanmagan.' : 'AI javob bermadi. Qayta urinib ko‘ring.');
         if (typeof data?.result === 'string' && data.result.trim())
-            finish(data.source === 'text' ? 'Tavsif matn asosida tayyorlandi.' : 'Tavsif tayyor.', data.result.trim());
+            finish(data.source === 'text' ? 'Tavsif matn asosida tayyorlandi.' : 'Rasm asosida tavsif tayyor.', data.result.trim());
     }
     try {
         modal._cancelDescription = cancel;
         button.disabled = true;
         button.setAttribute('aria-busy', 'true');
-        label.textContent = 'Yozilmoqda…';
+        label.textContent = input.image_url ? 'Rasm o‘qilmoqda…' : 'Yozilmoqda…';
         desc.addEventListener('input', cancel);
         observer = new MutationObserver(() => { if (modal.style.display === 'none') cancel(); });
         observer.observe(modal, { attributes: true, attributeFilter: ['style'] });
@@ -14924,6 +14926,27 @@ window.generateAiDescription = function (type) {
         ref.on('value', receive, failed);
     } catch (error) { failed(error); }
 };
+
+// Pasting a photo into an empty description uses the regular gallery uploader.
+for (const prefix of ['add','edit']) {
+    const field = document.getElementById(prefix + '-desc');
+    field?.addEventListener('paste', async event => {
+        const file = Array.from(event.clipboardData?.files || []).find(f=>f.type.startsWith('image/'));
+        if (!file) return;
+        event.preventDefault();
+        const modal = field.closest('.tf-sheet');
+        const session = modal.dataset.addSession;
+        const edit = window._productEditBaseline;
+        const before = field.value;
+        if (readImgUrls(prefix).length || modal.dataset.uploading || modal._cancelDescription)
+            return showToast('Asosiy rasmni Rasmlar bo‘limida tanlang.', 'warning');
+        await window.handleMultiImgUpload({target:{files:[file]}}, prefix);
+        if (session !== modal.dataset.addSession || (prefix === 'edit' && edit !== window._productEditBaseline)
+            || modal.style.display === 'none' || !readImgUrls(prefix).length || field.value !== before) return;
+        if (!before.trim() || before.trim() === 'Tavsif kiritilmagan') window.generateAiDescription(prefix);
+        else showToast('Rasm yuklandi. Tavsifni yangilash uchun AI bilan yozishni bosing.', 'success');
+    });
+}
 
 // 🚀 AI OMMAVIY QO'SHISH MOTOR
 // ============================================================================

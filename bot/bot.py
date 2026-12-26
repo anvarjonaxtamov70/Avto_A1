@@ -1336,6 +1336,7 @@ async def _describe_product(task):
     facts["aliases"] = str(task.get("aliases") or "")[:200]
     prompt = (
         "Avto A1 uchun usta xaridorga tushuntirgandek tabiiy o‘zbek lotinida yoz. "
+        "Nom kiritilmagan bo‘lsa, rasmdan aniq tanilgan detalning ruscha nomi bilan boshla. "
         "Ruscha detal nomini o‘z holida qoldir, qolgan tavsifni o‘zbekcha yoz. "
         "3–4 qisqa gapda mahsulot turini, qayerda va nima maqsadda ishlatilishini, "
         "qanday muammoni qanday hal qilishini aniq tushuntir. Turiga xos umumiy "
@@ -1356,6 +1357,8 @@ async def _describe_product(task):
     for source in ("vision", "text"):
         if source == "vision" and not url.lower().startswith("https://"):
             continue
+        if source == "text" and not facts["product_name"].strip():
+            return {"error": "image_unavailable"}
         content = details
         if source == "vision":
             content = [{"type": "text", "text": details},
