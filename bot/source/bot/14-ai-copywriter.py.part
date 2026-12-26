@@ -12,6 +12,7 @@ async def _describe_product(task):
     facts["aliases"] = str(task.get("aliases") or "")[:200]
     prompt = (
         "Avto A1 uchun usta xaridorga tushuntirgandek tabiiy o‘zbek lotinida yoz. "
+        "Ruscha detal nomini o‘z holida qoldir, qolgan tavsifni o‘zbekcha yoz. "
         "3–4 qisqa gapda mahsulot turini, qayerda va nima maqsadda ishlatilishini, "
         "qanday muammoni qanday hal qilishini aniq tushuntir. Turiga xos umumiy "
         "ishlash prinsipini tushuntirish mumkin. Qadoqda ko‘rinsa ishlab chiqaruvchi, "
@@ -41,6 +42,8 @@ async def _describe_product(task):
                 messages, model=GROQ_VISION_MODEL if source == "vision" else GROQ_TEXT_MODEL,
                 temperature=0.3, max_retries=1), timeout=9)
             if result and (result.strip().upper().startswith("NEED_DETAILS") or len(result.strip()) < 55):
+                if source == "vision" and facts["product_name"].strip():
+                    continue
                 return {"error": "need_details"}
             if result and not any(c in result for c in "<>"):
                 return {"result": result.strip()[:800], "source": source}
