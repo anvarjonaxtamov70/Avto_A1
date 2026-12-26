@@ -5971,7 +5971,7 @@ body:has(.modal-standard[style*="display: flex"]) #main-slider .bm-slide *{anima
 
   // slug -> ko'rinadigan nom — TREE dan qayta quriladi (marka/model o'zgarganda yangilanadi)
   function rebuildCarNames(TREE) {
-    var CAR = {};
+    var CAR = { aksessuar: 'Barcha mashinalar' };
     (TREE || []).forEach(function (b) {
       (b.models || []).forEach(function (m) { CAR[m.slug] = m.carName || m.name; });
     });
@@ -5980,6 +5980,21 @@ body:has(.modal-standard[style*="display: flex"]) #main-slider .bm-slide *{anima
   rebuildCarNames(window.CATALOG_TREE);
 
   var CHEVRON = '<div class="luxury-model-arrow"><svg class="uic" aria-hidden="true"><use href="#i-chevron"></use></svg></div>';
+
+  // Universal tovar bitta kategoriya bilan saqlanadi, yangi modellarga ham mos.
+  window.a1FitsCategory = function (p, slug) {
+    return !!p && (p.category === 'aksessuar' || p.category === slug ||
+      (Array.isArray(p.categories) && (p.categories.includes('aksessuar') || p.categories.includes(slug))));
+  };
+
+  window.a1PickModel = function (chip) {
+    const universal = chip.dataset.val === 'aksessuar';
+    const group = chip.closest('.tf-cats');
+    group.querySelectorAll('.model-chip.selected').forEach(other => {
+      if ((other.dataset.val === 'aksessuar') !== universal) other.classList.remove('selected');
+    });
+    toggleChip(chip);
+  };
 
   function buildCatalog() {
     var ca = document.getElementById('content-area');
@@ -6000,6 +6015,27 @@ body:has(.modal-standard[style*="display: flex"]) #main-slider .bm-slide *{anima
           (n ? '<span class="a1b-n">' + n + '</span>' : '') +
           '<span class="a1b-chev"><svg viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5 1.5 11.5"/></svg></span></div>';
       }).join('') + '</div>';
+    }
+
+    if (bw) {
+      const row = document.createElement('div');
+      row.className = 'a1b-row';
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.innerHTML = '<span class="a1b-logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--a3-gold)" stroke-width="1.6" aria-hidden="true"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg></span>' +
+        '<span class="a1b-tx"><b>Aksessuar</b><i>Barcha mashinalar uchun</i></span>' +
+        '<span class="a1b-chev"><svg viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5 1.5 11.5"/></svg></span>';
+      row.onclick = () => showSection('aksessuar-parts');
+      row.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+      };
+      bw.firstElementChild.appendChild(row);
+    }
+    if (!document.getElementById('aksessuar-parts')) {
+      const grid = document.createElement('div');
+      grid.id = 'aksessuar-parts';
+      grid.className = 'items-grid hidden';
+      ca.appendChild(grid);
     }
 
     // 2) Model ro'yxatlari (#<brand>-models) + mahsulot gridlari (#<slug>-parts)
@@ -6034,15 +6070,22 @@ body:has(.modal-standard[style*="display: flex"]) #main-slider .bm-slide *{anima
     });
 
     // 3) Admin kategoriya chip'lari (add + edit modallar)
-    var chipsHTML = TREE.map(function (b) {
+    var chipsHTML = '<div class="apx-sub">Barcha mashinalar uchun</div>' +
+      '<button type="button" class="cat-chip model-chip" data-val="aksessuar" onclick="a1PickModel(this)">Aksessuar</button>' +
+      TREE.map(function (b) {
       return '<div class="apx-sub" style="font-size:12px; color:var(--text-muted); font-weight:bold; margin:12px 0 8px;">' + esc(b.chipGroup) + '</div>' +
         '<div style="display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 12px; border-bottom: 1px dashed rgba(255,255,255,0.05);">' +
         b.models.map(function (m) {
-          return '<span class="cat-chip model-chip" data-val="' + esc(m.slug) + '" onclick="toggleChip(this)">' + esc(m.chip) + '</span>';
+          return '<span class="cat-chip model-chip" data-val="' + esc(m.slug) + '" onclick="a1PickModel(this)">' + esc(m.chip) + '</span>';
         }).join('') + '</div>';
     }).join('');
-    var ac = document.getElementById('add-model-chips'); if (ac) ac.innerHTML = chipsHTML;
-    var ec = document.getElementById('edit-model-chips'); if (ec) ec.innerHTML = chipsHTML;
+    ['add', 'edit'].forEach(prefix => {
+      const box = document.getElementById(prefix + '-model-chips');
+      if (!box) return;
+      const selected = new Set(Array.from(box.querySelectorAll('.model-chip.selected'), c => c.dataset.val));
+      box.innerHTML = chipsHTML;
+      box.querySelectorAll('.model-chip').forEach(c => c.classList.toggle('selected', selected.has(c.dataset.val)));
+    });
   }
   window.buildCatalog = buildCatalog;
 
@@ -6722,7 +6765,7 @@ html.lite .ad-row { animation: none !important; }
         <div class="tf-card tf-cats-card">
             <div id="edit-model-chips" class="tf-cats"></div>
         </div>
-        <div class="tf-gf">Tovar mos keladigan mashina modellarini belgilang — bir nechtasini tanlash mumkin.</div>
+        <div class="tf-gf">Barcha mashinalar uchun «Aksessuar»ni yoki bir nechta modelni tanlang.</div>
 
         <div class="tf-gh">Amallar</div>
         <div class="tf-card">
@@ -7099,7 +7142,7 @@ html.lite .ad-row { animation: none !important; }
         <div class="tf-card tf-cats-card">
             <div id="add-model-chips" class="tf-cats"></div>
         </div>
-        <div class="tf-gf">Tovar mos keladigan mashina modellarini belgilang — bir nechtasini tanlash mumkin.</div>
+        <div class="tf-gf">Barcha mashinalar uchun «Aksessuar»ni yoki bir nechta modelni tanlang.</div>
 
     </div>
 
@@ -9853,7 +9896,7 @@ document.addEventListener('visibilitychange', function() {
 // ⚡ LAZY KATALOG: bitta mashina bo'limini (#<slug>-parts) joriy ma'lumot bilan chizadi.
 function _a1FillGridNow(c) {
     let catName = c.id.replace('-parts', ''); 
-    let items = displayDB.filter(x => x.category === catName || (x.categories && x.categories.includes(catName))); 
+    let items = displayDB.filter(x => window.a1FitsCategory(x, catName));
     
     if(items.length > 0) {
         c.innerHTML = items.map(x => cardHTML(x)).join(''); 
@@ -14217,7 +14260,7 @@ window.saveEditProduct = async function(keepDraft = false) {
             return; 
         }
         if (pType === 'oddiy' && sMods.length === 0) { 
-            showToast("Mashina rusumini tanlang!", "warning"); 
+            showToast("Aksessuar yoki mashina modelini tanlang.", "warning");
             return; 
         }
     } else {
@@ -14286,6 +14329,7 @@ window.saveEditProduct = async function(keepDraft = false) {
                 return; 
             }
             
+            if (sCats.includes('aksessuar')) brand = model = '';
             next.brand = brand; 
             next.model = model;
             next.sizes = sizes;
@@ -14379,7 +14423,7 @@ window.saveNewProduct = async function() {
     if (pType === 'oddiy') {
         let st = _inventoryStockValue(document.getElementById('add-stock').value);
         if (st === null || st > 1000000) { showToast("Qoldiqni tekshiring", "warning"); return false; }
-        if (sMods.length === 0) { showToast("Mashina rusumini tanlang!", "warning"); return; }
+        if (sMods.length === 0) { showToast("Aksessuar yoki mashina modelini tanlang.", "warning"); return; }
         
         newProduct.stock = st; 
         newProduct.category = sMods[0]; 
@@ -14393,7 +14437,10 @@ window.saveNewProduct = async function() {
         if (sizes.length === 0) { showToast("Kamida 1 razmer kiriting!", "warning"); return; }
         
         let sCats = [];
-        if (brand === 'gaz') {
+        if (sMods.includes('aksessuar')) {
+            sCats = ['aksessuar'];
+            brand = model = '';
+        } else if (brand === 'gaz') {
             sCats = ['gazel-biznes','gazel-next','gazel-eski','volga-2401','volga-2410','volga-3110','volga-31105','volga-31029','sobol'];
         } else {
             if (!model) { showToast("Modelni tanlang!", "warning"); return; }
@@ -14675,57 +14722,74 @@ window.selectOrigin = (el, type) => {
     el.classList.add('selected');
 };
 
-// Asosiy AI Generator (Rasm ko'radigan qilingan)
-window.generateAiDescription = (type) => {
-    let nameInput = document.getElementById(`${type}-name`).value.trim();
-    if(!nameInput) {
-        showToast("Avval tepaga tovar nomini yozing!", "warning");
-        return;
-    }
-    
-    // 📸 1. RASM YUKLANGANINI TEKSHIRAMIZ
-    let imgUrl = document.getElementById(`${type}-img-url`).value;
-    if(!imgUrl) {
-        showToast("Avval rasmni yuklang! Shogird rasmni ko'rib aniq yozadi.", "warning");
-        return;
-    }
-    
-    // Tanlangan davlatni aniqlash
-    let originChip = document.querySelector(`#${type}-origin-chips .origin-chip.selected`);
-    let origin = originChip ? originChip.getAttribute('data-origin') : "Noma'lum";
-    
-    let descBox = document.getElementById(`${type}-desc`);
-    let originalText = descBox.value;
-    descBox.value = "👀 AI rasmni diqqat bilan o'rganmoqda... Kuting...";
-    
-    // Firebase orqali Pythonga vazifa beramiz (Rasm URL si bilan)
-    let taskId = Date.now().toString();
-    db.ref('ai_admin_tasks/' + taskId).set({
-        action: "generate_desc",
-        product_name: nameInput,
-        origin: origin, 
-        image_url: imgUrl, // YANGLIK: Rasm silkasi Pythonga ketdi
-        needs_processing: true
-    }); 
-    
-    // Python javobini kutamiz
-    let ref = db.ref('ai_admin_tasks/' + taskId);
-    ref.on('value', snap => {
-        let data = snap.val();
-        if(data && data.result) {
-            descBox.value = data.result; 
-            ref.off('value'); 
-            db.ref('ai_admin_tasks/' + taskId).remove();
-            if(typeof tg !== 'undefined' && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-            showToast("✨ Shogird rasmni ko'rib yozib berdi!", "success");
-        } else if (data && data.error) {
-            descBox.value = originalText;
-            ref.off('value');
-            showToast("Xatolik yuz berdi", "warning");
-        }
+// Tavsif maydonini kutish xabari bilan almashtirmaymiz.
+window.generateAiDescription = function (type) {
+    const get = suffix => document.getElementById(type + '-' + suffix);
+    const desc = get('desc');
+    const modal = desc.closest('.tf-sheet');
+    const button = modal.querySelector('.tf-ai-gen');
+    if (button.disabled) return;
+    const label = button.querySelector('span');
+    const facts = () => ({
+        product_name: get('name').value.trim().slice(0, 200),
+        product_code: (get('code')?.value || '').trim().slice(0, 80),
+        origin: get('origin-chips')?.querySelector('.selected')?.dataset.origin || '',
+        image_url: ['img-url', 'img-url2', 'img-url3'].map(k => get(k)?.value || '')
+            .find(url => /^https:\/\//i.test(url)) || '',
+        models: Array.from(get('model-chips').querySelectorAll('.model-chip.selected'),
+            chip => chip.textContent.trim()).slice(0, 20)
     });
+    const input = facts();
+    if (!input.product_name) return showToast('Avval tovar nomini yozing.', 'warning');
+    const before = desc.value, id = get('id')?.value, oldLabel = label.textContent;
+    let ref, timer, observer, done = false;
+    function finish(message, text) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        observer?.disconnect();
+        desc.removeEventListener('input', cancel);
+        if (ref) {
+            ref.off('value', receive);
+            ref.remove().catch(() => {});
+        }
+        label.textContent = oldLabel;
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        if (modal.style.display === 'none' || id !== get('id')?.value || before !== desc.value) return;
+        if (text) {
+            if (JSON.stringify(input) !== JSON.stringify(facts()))
+                return showToast('Tovar ma’lumotlari o‘zgardi. Qayta urinib ko‘ring.', 'warning');
+            desc.value = text;
+            desc.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (message) showToast(message, text ? 'success' : 'warning');
+    }
+    function cancel() { finish(); }
+    function failed(error) {
+        finish(/permission/i.test(error?.code || '') ? 'AI uchun admin huquqini tekshiring.' :
+            'AI bilan aloqa uzildi. Qayta urinib ko‘ring.');
+    }
+    function receive(snap) {
+        const data = snap.val();
+        if (data?.error) return finish(data.error === 'not_configured' ?
+            'Serverda AI kaliti sozlanmagan.' : 'AI javob bermadi. Qayta urinib ko‘ring.');
+        if (typeof data?.result === 'string' && data.result.trim())
+            finish(data.source === 'text' ? 'Tavsif matn asosida tayyorlandi.' : 'Tavsif tayyor.', data.result.trim());
+    }
+    try {
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        label.textContent = 'Yozilmoqda…';
+        desc.addEventListener('input', cancel);
+        observer = new MutationObserver(() => { if (modal.style.display === 'none') cancel(); });
+        observer.observe(modal, { attributes: true, attributeFilter: ['style'] });
+        timer = setTimeout(() => finish('AI javobi kechikdi. Qayta urinib ko‘ring.'), 30000);
+        ref = db.ref('ai_admin_tasks').push();
+        ref.set({ ...input, action: 'generate_desc', needs_processing: true }).catch(failed);
+        ref.on('value', receive, failed);
+    } catch (error) { failed(error); }
 };
-
 
 // 🚀 AI OMMAVIY QO'SHISH MOTOR
 // ============================================================================
@@ -28887,6 +28951,7 @@ html body .flying-img.mo-fly {
     if (product) {
       if (Array.isArray(product.categories)) cats = cats.concat(product.categories);
       if (product.category) cats.push(product.category);
+      if (cats.includes('aksessuar')) return true;
     }
     for (var i = 0; i < cats.length; i++) {
       var c = String(cats[i] || '').toLowerCase();
@@ -29045,8 +29110,7 @@ html body .flying-img.mo-fly {
     }
     return src.filter(function (x) {
       if (!x) return false;
-      return x.category === catName ||
-             (Array.isArray(x.categories) && x.categories.indexOf(catName) >= 0);
+      return window.a1FitsCategory(x, catName);
     });
   }
 
@@ -41703,6 +41767,15 @@ html.a1-app body #login-screen.login-overlay { justify-content: flex-start; alig
 html.a1-app body #login-screen.login-overlay > .a1-app-brand { margin-top: auto; flex-shrink: 0; }
 html.a1-app body #login-screen.login-overlay > .login-card { margin: 0 auto auto !important; }
 
+
+.tf-ai-gen[aria-busy="true"] { cursor: progress; }
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.lite) .tf-ai-gen[aria-busy="true"] svg { animation: a1Writing 1.2s ease-in-out infinite alternate; }
+}
+@keyframes a1Writing { from { transform: scale(.85) rotate(-10deg); } to { transform: scale(1.1) rotate(12deg); } }
+@media (prefers-reduced-motion: reduce) {
+    html body .tf-sheet .tf-cats .model-chip { transition: none !important; }
+}
 </style>
 <script id="a1-ios26-product-js">
 /* ═══════════════════════════════════════════════════════════════════
@@ -41862,7 +41935,7 @@ html.a1-app body #login-screen.login-overlay > .login-card { margin: 0 auto auto
     function syncCats(k) {
         var box = $(k + '-model-chips'), out = $(k + '-tf-catn'); if (!box || !out) return;
         var n = box.querySelectorAll('.model-chip.selected').length;
-        out.textContent = n ? n + ' ta tanlandi' : '';
+        out.textContent = box.querySelector('[data-val="aksessuar"].selected') ? 'Universal' : (n ? n + ' ta tanlandi' : '');
     }
     ['add', 'edit'].forEach(function (k) {
         var box = $(k + '-model-chips'); if (!box) return;
@@ -43460,7 +43533,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
         try {
             var list = (typeof displayDB !== 'undefined' && Array.isArray(displayDB)) ? displayDB : [];
             var n = 0;
-            for (var i = 0; i < list.length; i++) { var x = list[i]; if (x && (x.category === slug || (x.categories && x.categories.indexOf(slug) !== -1))) n++; }
+            for (var i = 0; i < list.length; i++) { var x = list[i]; if (window.a1FitsCategory(x, slug)) n++; }
             return n;
         } catch (e) { return 0; }
     }
@@ -43483,6 +43556,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     };
 
     window._a1ModelEmpty = function (slug) {
+        if (slug === 'aksessuar') return '<div class="me-wrap"><h3>Aksessuar</h3><p class="me-lead">Hozircha aksessuarlar yo‘q.</p></div>';
         var f = find(slug);
         var brand = f ? f.b : {}, model = f ? f.m : { name: (window.CAR_NAMES && CAR_NAMES[slug]) || slug };
         var art = model.img || brand.logo;

@@ -25,7 +25,7 @@
         try {
             var list = (typeof displayDB !== 'undefined' && Array.isArray(displayDB)) ? displayDB : [];
             var n = 0;
-            for (var i = 0; i < list.length; i++) { var x = list[i]; if (x && (x.category === slug || (x.categories && x.categories.indexOf(slug) !== -1))) n++; }
+            for (var i = 0; i < list.length; i++) { var x = list[i]; if (window.a1FitsCategory(x, slug)) n++; }
             return n;
         } catch (e) { return 0; }
     }
@@ -48,6 +48,7 @@
     };
 
     window._a1ModelEmpty = function (slug) {
+        if (slug === 'aksessuar') return '<div class="me-wrap"><h3>Aksessuar</h3><p class="me-lead">Hozircha aksessuarlar yo‘q.</p></div>';
         var f = find(slug);
         var brand = f ? f.b : {}, model = f ? f.m : { name: (window.CAR_NAMES && CAR_NAMES[slug]) || slug };
         var art = model.img || brand.logo;

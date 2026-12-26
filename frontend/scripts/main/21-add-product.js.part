@@ -44,7 +44,7 @@ window.saveNewProduct = async function() {
     if (pType === 'oddiy') {
         let st = _inventoryStockValue(document.getElementById('add-stock').value);
         if (st === null || st > 1000000) { showToast("Qoldiqni tekshiring", "warning"); return false; }
-        if (sMods.length === 0) { showToast("Mashina rusumini tanlang!", "warning"); return; }
+        if (sMods.length === 0) { showToast("Aksessuar yoki mashina modelini tanlang.", "warning"); return; }
         
         newProduct.stock = st; 
         newProduct.category = sMods[0]; 
@@ -58,7 +58,10 @@ window.saveNewProduct = async function() {
         if (sizes.length === 0) { showToast("Kamida 1 razmer kiriting!", "warning"); return; }
         
         let sCats = [];
-        if (brand === 'gaz') {
+        if (sMods.includes('aksessuar')) {
+            sCats = ['aksessuar'];
+            brand = model = '';
+        } else if (brand === 'gaz') {
             sCats = ['gazel-biznes','gazel-next','gazel-eski','volga-2401','volga-2410','volga-3110','volga-31105','volga-31029','sobol'];
         } else {
             if (!model) { showToast("Modelni tanlang!", "warning"); return; }

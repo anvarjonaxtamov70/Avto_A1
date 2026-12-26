@@ -66,7 +66,7 @@
 
   // slug -> ko'rinadigan nom — TREE dan qayta quriladi (marka/model o'zgarganda yangilanadi)
   function rebuildCarNames(TREE) {
-    var CAR = {};
+    var CAR = { aksessuar: 'Barcha mashinalar' };
     (TREE || []).forEach(function (b) {
       (b.models || []).forEach(function (m) { CAR[m.slug] = m.carName || m.name; });
     });
@@ -75,6 +75,21 @@
   rebuildCarNames(window.CATALOG_TREE);
 
   var CHEVRON = '<div class="luxury-model-arrow"><svg class="uic" aria-hidden="true"><use href="#i-chevron"></use></svg></div>';
+
+  // Universal tovar bitta kategoriya bilan saqlanadi, yangi modellarga ham mos.
+  window.a1FitsCategory = function (p, slug) {
+    return !!p && (p.category === 'aksessuar' || p.category === slug ||
+      (Array.isArray(p.categories) && (p.categories.includes('aksessuar') || p.categories.includes(slug))));
+  };
+
+  window.a1PickModel = function (chip) {
+    const universal = chip.dataset.val === 'aksessuar';
+    const group = chip.closest('.tf-cats');
+    group.querySelectorAll('.model-chip.selected').forEach(other => {
+      if ((other.dataset.val === 'aksessuar') !== universal) other.classList.remove('selected');
+    });
+    toggleChip(chip);
+  };
 
   function buildCatalog() {
     var ca = document.getElementById('content-area');
@@ -95,6 +110,27 @@
           (n ? '<span class="a1b-n">' + n + '</span>' : '') +
           '<span class="a1b-chev"><svg viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5 1.5 11.5"/></svg></span></div>';
       }).join('') + '</div>';
+    }
+
+    if (bw) {
+      const row = document.createElement('div');
+      row.className = 'a1b-row';
+      row.setAttribute('role', 'button');
+      row.tabIndex = 0;
+      row.innerHTML = '<span class="a1b-logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--a3-gold)" stroke-width="1.6" aria-hidden="true"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg></span>' +
+        '<span class="a1b-tx"><b>Aksessuar</b><i>Barcha mashinalar uchun</i></span>' +
+        '<span class="a1b-chev"><svg viewBox="0 0 8 13" aria-hidden="true"><path d="M1.5 1.5 6.5 6.5 1.5 11.5"/></svg></span>';
+      row.onclick = () => showSection('aksessuar-parts');
+      row.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); row.click(); }
+      };
+      bw.firstElementChild.appendChild(row);
+    }
+    if (!document.getElementById('aksessuar-parts')) {
+      const grid = document.createElement('div');
+      grid.id = 'aksessuar-parts';
+      grid.className = 'items-grid hidden';
+      ca.appendChild(grid);
     }
 
     // 2) Model ro'yxatlari (#<brand>-models) + mahsulot gridlari (#<slug>-parts)
@@ -129,15 +165,22 @@
     });
 
     // 3) Admin kategoriya chip'lari (add + edit modallar)
-    var chipsHTML = TREE.map(function (b) {
+    var chipsHTML = '<div class="apx-sub">Barcha mashinalar uchun</div>' +
+      '<button type="button" class="cat-chip model-chip" data-val="aksessuar" onclick="a1PickModel(this)">Aksessuar</button>' +
+      TREE.map(function (b) {
       return '<div class="apx-sub" style="font-size:12px; color:var(--text-muted); font-weight:bold; margin:12px 0 8px;">' + esc(b.chipGroup) + '</div>' +
         '<div style="display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 12px; border-bottom: 1px dashed rgba(255,255,255,0.05);">' +
         b.models.map(function (m) {
-          return '<span class="cat-chip model-chip" data-val="' + esc(m.slug) + '" onclick="toggleChip(this)">' + esc(m.chip) + '</span>';
+          return '<span class="cat-chip model-chip" data-val="' + esc(m.slug) + '" onclick="a1PickModel(this)">' + esc(m.chip) + '</span>';
         }).join('') + '</div>';
     }).join('');
-    var ac = document.getElementById('add-model-chips'); if (ac) ac.innerHTML = chipsHTML;
-    var ec = document.getElementById('edit-model-chips'); if (ec) ec.innerHTML = chipsHTML;
+    ['add', 'edit'].forEach(prefix => {
+      const box = document.getElementById(prefix + '-model-chips');
+      if (!box) return;
+      const selected = new Set(Array.from(box.querySelectorAll('.model-chip.selected'), c => c.dataset.val));
+      box.innerHTML = chipsHTML;
+      box.querySelectorAll('.model-chip').forEach(c => c.classList.toggle('selected', selected.has(c.dataset.val)));
+    });
   }
   window.buildCatalog = buildCatalog;
 

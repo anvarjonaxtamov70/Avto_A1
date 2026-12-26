@@ -2067,7 +2067,7 @@ document.addEventListener('visibilitychange', function() {
 // ⚡ LAZY KATALOG: bitta mashina bo'limini (#<slug>-parts) joriy ma'lumot bilan chizadi.
 function _a1FillGridNow(c) {
     let catName = c.id.replace('-parts', ''); 
-    let items = displayDB.filter(x => x.category === catName || (x.categories && x.categories.includes(catName))); 
+    let items = displayDB.filter(x => window.a1FitsCategory(x, catName));
     
     if(items.length > 0) {
         c.innerHTML = items.map(x => cardHTML(x)).join(''); 
@@ -6431,7 +6431,7 @@ window.saveEditProduct = async function(keepDraft = false) {
             return; 
         }
         if (pType === 'oddiy' && sMods.length === 0) { 
-            showToast("Mashina rusumini tanlang!", "warning"); 
+            showToast("Aksessuar yoki mashina modelini tanlang.", "warning");
             return; 
         }
     } else {
@@ -6500,6 +6500,7 @@ window.saveEditProduct = async function(keepDraft = false) {
                 return; 
             }
             
+            if (sCats.includes('aksessuar')) brand = model = '';
             next.brand = brand; 
             next.model = model;
             next.sizes = sizes;
@@ -6593,7 +6594,7 @@ window.saveNewProduct = async function() {
     if (pType === 'oddiy') {
         let st = _inventoryStockValue(document.getElementById('add-stock').value);
         if (st === null || st > 1000000) { showToast("Qoldiqni tekshiring", "warning"); return false; }
-        if (sMods.length === 0) { showToast("Mashina rusumini tanlang!", "warning"); return; }
+        if (sMods.length === 0) { showToast("Aksessuar yoki mashina modelini tanlang.", "warning"); return; }
         
         newProduct.stock = st; 
         newProduct.category = sMods[0]; 
@@ -6607,7 +6608,10 @@ window.saveNewProduct = async function() {
         if (sizes.length === 0) { showToast("Kamida 1 razmer kiriting!", "warning"); return; }
         
         let sCats = [];
-        if (brand === 'gaz') {
+        if (sMods.includes('aksessuar')) {
+            sCats = ['aksessuar'];
+            brand = model = '';
+        } else if (brand === 'gaz') {
             sCats = ['gazel-biznes','gazel-next','gazel-eski','volga-2401','volga-2410','volga-3110','volga-31105','volga-31029','sobol'];
         } else {
             if (!model) { showToast("Modelni tanlang!", "warning"); return; }
@@ -6889,57 +6893,74 @@ window.selectOrigin = (el, type) => {
     el.classList.add('selected');
 };
 
-// Asosiy AI Generator (Rasm ko'radigan qilingan)
-window.generateAiDescription = (type) => {
-    let nameInput = document.getElementById(`${type}-name`).value.trim();
-    if(!nameInput) {
-        showToast("Avval tepaga tovar nomini yozing!", "warning");
-        return;
-    }
-    
-    // 📸 1. RASM YUKLANGANINI TEKSHIRAMIZ
-    let imgUrl = document.getElementById(`${type}-img-url`).value;
-    if(!imgUrl) {
-        showToast("Avval rasmni yuklang! Shogird rasmni ko'rib aniq yozadi.", "warning");
-        return;
-    }
-    
-    // Tanlangan davlatni aniqlash
-    let originChip = document.querySelector(`#${type}-origin-chips .origin-chip.selected`);
-    let origin = originChip ? originChip.getAttribute('data-origin') : "Noma'lum";
-    
-    let descBox = document.getElementById(`${type}-desc`);
-    let originalText = descBox.value;
-    descBox.value = "👀 AI rasmni diqqat bilan o'rganmoqda... Kuting...";
-    
-    // Firebase orqali Pythonga vazifa beramiz (Rasm URL si bilan)
-    let taskId = Date.now().toString();
-    db.ref('ai_admin_tasks/' + taskId).set({
-        action: "generate_desc",
-        product_name: nameInput,
-        origin: origin, 
-        image_url: imgUrl, // YANGLIK: Rasm silkasi Pythonga ketdi
-        needs_processing: true
-    }); 
-    
-    // Python javobini kutamiz
-    let ref = db.ref('ai_admin_tasks/' + taskId);
-    ref.on('value', snap => {
-        let data = snap.val();
-        if(data && data.result) {
-            descBox.value = data.result; 
-            ref.off('value'); 
-            db.ref('ai_admin_tasks/' + taskId).remove();
-            if(typeof tg !== 'undefined' && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-            showToast("✨ Shogird rasmni ko'rib yozib berdi!", "success");
-        } else if (data && data.error) {
-            descBox.value = originalText;
-            ref.off('value');
-            showToast("Xatolik yuz berdi", "warning");
-        }
+// Tavsif maydonini kutish xabari bilan almashtirmaymiz.
+window.generateAiDescription = function (type) {
+    const get = suffix => document.getElementById(type + '-' + suffix);
+    const desc = get('desc');
+    const modal = desc.closest('.tf-sheet');
+    const button = modal.querySelector('.tf-ai-gen');
+    if (button.disabled) return;
+    const label = button.querySelector('span');
+    const facts = () => ({
+        product_name: get('name').value.trim().slice(0, 200),
+        product_code: (get('code')?.value || '').trim().slice(0, 80),
+        origin: get('origin-chips')?.querySelector('.selected')?.dataset.origin || '',
+        image_url: ['img-url', 'img-url2', 'img-url3'].map(k => get(k)?.value || '')
+            .find(url => /^https:\/\//i.test(url)) || '',
+        models: Array.from(get('model-chips').querySelectorAll('.model-chip.selected'),
+            chip => chip.textContent.trim()).slice(0, 20)
     });
+    const input = facts();
+    if (!input.product_name) return showToast('Avval tovar nomini yozing.', 'warning');
+    const before = desc.value, id = get('id')?.value, oldLabel = label.textContent;
+    let ref, timer, observer, done = false;
+    function finish(message, text) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        observer?.disconnect();
+        desc.removeEventListener('input', cancel);
+        if (ref) {
+            ref.off('value', receive);
+            ref.remove().catch(() => {});
+        }
+        label.textContent = oldLabel;
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        if (modal.style.display === 'none' || id !== get('id')?.value || before !== desc.value) return;
+        if (text) {
+            if (JSON.stringify(input) !== JSON.stringify(facts()))
+                return showToast('Tovar ma’lumotlari o‘zgardi. Qayta urinib ko‘ring.', 'warning');
+            desc.value = text;
+            desc.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (message) showToast(message, text ? 'success' : 'warning');
+    }
+    function cancel() { finish(); }
+    function failed(error) {
+        finish(/permission/i.test(error?.code || '') ? 'AI uchun admin huquqini tekshiring.' :
+            'AI bilan aloqa uzildi. Qayta urinib ko‘ring.');
+    }
+    function receive(snap) {
+        const data = snap.val();
+        if (data?.error) return finish(data.error === 'not_configured' ?
+            'Serverda AI kaliti sozlanmagan.' : 'AI javob bermadi. Qayta urinib ko‘ring.');
+        if (typeof data?.result === 'string' && data.result.trim())
+            finish(data.source === 'text' ? 'Tavsif matn asosida tayyorlandi.' : 'Tavsif tayyor.', data.result.trim());
+    }
+    try {
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        label.textContent = 'Yozilmoqda…';
+        desc.addEventListener('input', cancel);
+        observer = new MutationObserver(() => { if (modal.style.display === 'none') cancel(); });
+        observer.observe(modal, { attributes: true, attributeFilter: ['style'] });
+        timer = setTimeout(() => finish('AI javobi kechikdi. Qayta urinib ko‘ring.'), 30000);
+        ref = db.ref('ai_admin_tasks').push();
+        ref.set({ ...input, action: 'generate_desc', needs_processing: true }).catch(failed);
+        ref.on('value', receive, failed);
+    } catch (error) { failed(error); }
 };
-
 
 // 🚀 AI OMMAVIY QO'SHISH MOTOR
 // ============================================================================

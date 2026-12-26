@@ -137,6 +137,7 @@
     if (product) {
       if (Array.isArray(product.categories)) cats = cats.concat(product.categories);
       if (product.category) cats.push(product.category);
+      if (cats.includes('aksessuar')) return true;
     }
     for (var i = 0; i < cats.length; i++) {
       var c = String(cats[i] || '').toLowerCase();
@@ -295,8 +296,7 @@
     }
     return src.filter(function (x) {
       if (!x) return false;
-      return x.category === catName ||
-             (Array.isArray(x.categories) && x.categories.indexOf(catName) >= 0);
+      return window.a1FitsCategory(x, catName);
     });
   }
 
