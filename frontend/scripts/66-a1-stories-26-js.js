@@ -1850,10 +1850,40 @@
             if (tb && tb.textContent !== tx) tb.textContent = tx;
         }
     }
+    var probeQueue = [], probeActive = 0;
     function probe(it) {
+        if (MGR.probing[it.sid] || MGR.fs[it.sid] || D.hidden || lowData()) return;
         MGR.probing[it.sid] = 1;
-        fetch(mediaUrl(it), { headers: { Range: 'bytes=0-65535' } }).then(function (r) { return r.ok ? r.arrayBuffer() : null; }).then(function (buf) {
-            if (!buf) return;
+        probeQueue.push(it);
+        drainProbes();
+    }
+    function drainProbes() {
+        while (probeActive < 2 && probeQueue.length) {
+            var item = probeQueue.shift();
+            if (D.hidden || lowData() || !amAdmin() || MGR.fs[item.sid]) {
+                delete MGR.probing[item.sid];
+                continue;
+            }
+            inspectHeader(item);
+        }
+    }
+    function inspectHeader(it) {
+        probeActive++;
+        var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        var guard = ctl && setTimeout(function () { ctl.abort(); }, 9000);
+        Promise.resolve().then(function () {
+            return fetch(mediaUrl(it), { headers: { Range: 'bytes=0-65535' }, signal: ctl ? ctl.signal : undefined });
+        }).then(function (r) {
+            var len = Number(r.headers.get('content-length'));
+            var partial = /^bytes 0-(\d+)\//i.exec(r.headers.get('content-range') || '');
+            if (!r.ok || len > 65536 || !(len > 0 || (r.status === 206 && partial && Number(partial[1]) < 65536))) {
+                if (ctl) ctl.abort();
+                if (r.body && r.body.cancel) r.body.cancel().catch(function () {});
+                return null;
+            }
+            return r.arrayBuffer();
+        }).then(function (buf) {
+            if (!buf || buf.byteLength < 8 || buf.byteLength > 65536) return;
             var b = new Uint8Array(buf), o = 0, order = [];
             while (o + 8 <= b.length && order.length < 6) {
                 var n = ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3];
@@ -1863,11 +1893,17 @@
                 if (t === 'moov' || t === 'mdat' || n < 8) break;
                 o += n;
             }
+            if (order.indexOf('mdat') < 0 && order.indexOf('moov') < 0) return;
             var res = order.indexOf('mdat') >= 0 && order.indexOf('moov') < 0 ? 'slow' : 'ok';
             MGR.fs[it.sid] = res;
             lsSet('a1sv_fs_v1', trimMap(MGR.fs, 300));
             if (res === 'slow') schedule(paintManager);
-        }).catch(function () {}).then(function () { delete MGR.probing[it.sid]; });
+        }).catch(function () {}).then(function () {
+            clearTimeout(guard);
+            delete MGR.probing[it.sid];
+            probeActive--;
+            drainProbes();
+        });
     }
     // /upload auth: Telegram ichida initData, ilova/saytda — Firebase idToken (Bearer)
     function uploadHeaders() {

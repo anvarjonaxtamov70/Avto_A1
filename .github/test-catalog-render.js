@@ -249,3 +249,27 @@ assert.doesNotMatch(html,/\.items-grid\s*>\s*\.luxury-card\s*\{\s*animation:\s*c
  old.firstChild={};finish();assert.equal(cleared,0,'rapid swipe cannot clear a reused slot');
 }
 console.log('Adaptive thumbnail sizing, bounded story preloads and stale transition guards passed');
+
+(async function verifyVideoQueue(){
+ const S=html.slice(html.indexOf('<script id="a1-stories-26-js">'));
+ const MGR={probing:{},fs:{}},calls=[];
+ const ctx={MGR,amAdmin:()=>true,lowData:()=>false,D:{hidden:false},mediaUrl:x=>x.sid,
+   AbortController,setTimeout,clearTimeout,trimMap:()=>({}),lsSet(){},schedule(){},paintManager(){},
+   fetch:(url,opts)=>new Promise(resolve=>calls.push({url,resolve,opts}))};
+ vm.runInNewContext(S.slice(S.indexOf('var probeQueue ='),S.indexOf('function uploadHeaders()')),ctx);
+ const tick=()=>new Promise(r=>setImmediate(r));
+ for(const sid of ['A','A','B','C','D','E'])ctx.probe({sid});
+ await tick();assert.equal(calls.length,2);
+ let reads=0;
+ function reply(i,type,len){
+   calls[i].resolve({ok:true,status:len>65536?200:206,headers:{get:k=>k==='content-length'?String(len):null},
+      arrayBuffer(){reads++;return Uint8Array.from([0,0,0,8,...Buffer.from(type)]).buffer}});
+ }
+ reply(0,'mdat',8);reply(1,'moov',999999);
+ await tick();assert.equal(reads,1);assert.equal(calls.length,4);
+ assert.ok(calls[1].opts.signal.aborted);assert.equal(MGR.fs.A,'slow');assert.equal(MGR.fs.B,undefined);
+ ctx.D.hidden=true;reply(2,'moov',8);reply(3,'free',8);await tick();
+ assert.equal(calls.length,4);assert.equal(MGR.fs.C,'ok');assert.equal(MGR.fs.D,undefined);
+ assert.equal(Object.keys(MGR.probing).length,0);
+ console.log('Admin video header queue, oversized response and unknown MP4 checks passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
