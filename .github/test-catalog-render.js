@@ -203,3 +203,49 @@ assert.doesNotMatch(html,/\.items-grid\s*>\s*\.luxury-card\s*\{\s*animation:\s*c
  slider.clientWidth=0;ctx.updateSliderDots();
  console.log('Gallery bounds and unchanged-frame DOM checks passed');
 }
+
+{
+ const network={saveData:false,effectiveType:'4g'};
+ const ctx={URL,window:{devicePixelRatio:3,navigator:{connection:network}}};
+ vm.runInNewContext(cut('    function _thumb(url, w)','    window._thumb = _thumb;'),ctx);
+ const thumb=(w)=>new URL(ctx._thumb('https://example.com/p.png',w)).searchParams;
+ assert.equal(thumb(240).get('w'),'480');
+ assert.equal(thumb(480).get('w'),'960');
+ assert.equal(thumb(1e9).get('w'),'2400');
+ assert.equal(thumb(-5).get('w'),'800');
+ assert.equal(thumb(240).get('output'),'webp');
+ network.saveData=true;assert.equal(thumb(240).get('w'),'173');assert.equal(thumb(240).get('q'),'72');
+ network.saveData=false;network.effectiveType='slow-2g';assert.equal(thumb(480).get('w'),'346');
+ assert.equal(ctx._thumb('blob:gallery',100),'blob:gallery');
+}
+{
+ let nx={src:'a',type:'image'},low=false,paused=false,weak=false;
+ const S={gen:1,open:true},PRE={img:Object.create(null)},D={},queue=new Map();
+ const load=()=>{for(const [id,fn] of [...queue]){queue.delete(id);fn()}};
+ const ctx={S,PRE,D,lowData:()=>low,tierLow:()=>weak,peekNext:()=>nx,wantPause:()=>paused,
+   setTimeout(fn){queue.set(fn,fn);return fn},clearTimeout(fn){queue.delete(fn)},
+   newVideo:()=>({load(){this.loaded=true}}),mediaUrl:it=>it.src,
+   releaseEl(v){v.released=true},Image:class{removeAttribute(){this.src=''}}};
+ const stories=html.slice(html.indexOf('<script id="a1-stories-26-js">'));
+ vm.runInNewContext(stories.slice(stories.indexOf('function dropPreVideo'),stories.indexOf('function failed(card'))+
+   stories.slice(stories.indexOf('function dropSpeculation()'),stories.indexOf('function next()',stories.indexOf('function dropSpeculation()'))),ctx);
+ const request=()=>ctx.preloadAfter({type:'image'},1);
+ request();assert.equal(queue.size,0);S.ready=true;S.afterReady();load();
+ const img=PRE.img.a;assert.equal(img.fetchPriority,'low');
+ nx={src:'v',type:'video'};request();assert.equal(img.src,'');load();
+ const video=PRE.v;assert.ok(video.loaded);assert.equal(video.preload,'metadata');
+ ctx.dropSpeculation();assert.ok(video.released);assert.equal(PRE.v,null);
+ for(const key of ['closing','hidden','vWaiting']){S[key]=true;request();load();assert.equal(PRE.v,null);S[key]=false}
+ request();D.hidden=true;load();assert.equal(PRE.v,null);D.hidden=false;
+ request();S.gen++;load();assert.equal(PRE.v,null);S.gen--;
+ request();low=true;load();assert.equal(PRE.v,null);low=false;
+ paused=true;request();load();assert.equal(PRE.v,null);paused=false;
+ weak=true;request();load();assert.equal(PRE.v,null);weak=false;
+ request();ctx.dropSpeculation();assert.equal(queue.size,0);
+ nx={src:'b',type:'image'};low=true;request();load();assert.deepEqual(Object.keys(PRE.img),[]);
+ const fn=stories.match(/var fin = function \(\) \{ if \(slot !== old[^\n]+/)[0];
+ const old={firstChild:{},classList:{remove(){}}},card={slots:[old,{}],on:1};let cleared=0;
+ const finish=vm.runInNewContext(fn+';fin',{old,slot:card.slots[1],card,oldMedia:old.firstChild,clearSlot(){cleared++}});
+ old.firstChild={};finish();assert.equal(cleared,0,'rapid swipe cannot clear a reused slot');
+}
+console.log('Adaptive thumbnail sizing, bounded story preloads and stale transition guards passed');
