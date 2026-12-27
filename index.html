@@ -1126,8 +1126,8 @@
             display: grid;
             place-items: center;
             opacity: 0;
-            transform: scale(0.55);
-            animation: wlIconIn 0.95s cubic-bezier(0.34, 1.42, 0.5, 1) 0.1s forwards;
+            transform: scale(0.82);
+            animation: wlIconIn 0.95s cubic-bezier(0.22, 0.78, 0.25, 1) 0.1s forwards;
         }
         @keyframes wlIconIn { to { opacity: 1; transform: scale(1); } }
 
@@ -1146,15 +1146,26 @@
             will-change: transform; transform: translateZ(0);
             /* 1) start: tez aylanib sekinlashadi  2) keyin: sokin doimiy aylanish */
             animation:
-                wlGearIn 1.7s cubic-bezier(0.16, 0.84, 0.3, 1) 0.1s both,
+                wlGearIn 1.7s cubic-bezier(0.25, 0.38, 0.64, 0.83) 0.1s both,
                 wlGearIdle 9s linear 1.8s infinite;
         }
-        @keyframes wlGearIn   { from { transform: rotate(-300deg); } to { transform: rotate(0deg); } }
+        @keyframes wlGearIn   { from { transform: rotate(-144deg); } to { transform: rotate(0deg); } }
         @keyframes wlGearIdle { from { transform: rotate(0deg); }    to { transform: rotate(360deg); } }
-        .wl-gear-body { fill: url(#wlGold); stroke: url(#wlGold); stroke-width: 1.6; stroke-linejoin: round; }
-        /* Ichki nozik halqa — iOS uslubidagi "hairline" detal */
-        .wl-gear-ring { fill: none; stroke: rgba(240, 208, 96, 0.28); stroke-width: 0.8; }
-        .wl-gear-dot  { fill: rgba(240, 208, 96, 0.55); }
+        /* Stationary reflection over the rotating machined rim. */
+        #welcome-screen .wl-icon::after {
+            content: "";
+            position: absolute;
+            inset: 14%;
+            border-radius: 50%;
+            pointer-events: none;
+            background: linear-gradient(135deg, transparent 14%, #fff8ce66 24%, transparent 34%, transparent 73%, #ffe39a44 80%, transparent 88%);
+            -webkit-mask-image: radial-gradient(circle closest-side, transparent 64%, black 66%);
+            mask-image: radial-gradient(circle closest-side, transparent 64%, black 66%);
+        }
+        #welcome-screen .wl-title { font-size: min(34px, 8.3vw) !important; }
+        @media (prefers-reduced-motion: reduce) {
+            #welcome-screen .wl-gear-rot { animation: none !important; }
+        }
 
         .wl-mono {
             position: relative;
@@ -5608,15 +5619,16 @@ body:has(.modal-standard[style*="display: flex"]) #main-slider .bm-slide *{anima
   <div class="wl-aura" aria-hidden="true"></div>
   <div class="wl-stage" aria-hidden="true">
     <div class="wl-icon">
-      <span class="wl-gear-rot"><svg class="wl-gear" viewBox="0 0 100 100" focusable="false">
-        <defs><linearGradient id="wlGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F0D060"/><stop offset=".5" stop-color="#C9A84C"/><stop offset="1" stop-color="#96720A"/></linearGradient></defs>
-        <path class="wl-gear-body" fill-rule="evenodd" d="M44.29 9.90L45.82 3.19A47 47 0 0 1 54.18 3.19L55.71 9.90A40.5 40.5 0 0 1 65.11 12.42L69.79 7.37A47 47 0 0 1 77.03 11.55L74.99 18.13A40.5 40.5 0 0 1 81.87 25.01L88.45 22.97A47 47 0 0 1 92.63 30.21L87.58 34.89A40.5 40.5 0 0 1 90.10 44.29L96.81 45.82A47 47 0 0 1 96.81 54.18L90.10 55.71A40.5 40.5 0 0 1 87.58 65.11L92.63 69.79A47 47 0 0 1 88.45 77.03L81.87 74.99A40.5 40.5 0 0 1 74.99 81.87L77.03 88.45A47 47 0 0 1 69.79 92.63L65.11 87.58A40.5 40.5 0 0 1 55.71 90.10L54.18 96.81A47 47 0 0 1 45.82 96.81L44.29 90.10A40.5 40.5 0 0 1 34.89 87.58L30.21 92.63A47 47 0 0 1 22.97 88.45L25.01 81.87A40.5 40.5 0 0 1 18.13 74.99L11.55 77.03A47 47 0 0 1 7.37 69.79L12.42 65.11A40.5 40.5 0 0 1 9.90 55.71L3.19 54.18A47 47 0 0 1 3.19 45.82L9.90 44.29A40.5 40.5 0 0 1 12.42 34.89L7.37 30.21A47 47 0 0 1 11.55 22.97L18.13 25.01A40.5 40.5 0 0 1 25.01 18.13L22.97 11.55A47 47 0 0 1 30.21 7.37L34.89 12.42A40.5 40.5 0 0 1 44.29 9.90ZM50 16.5A33.5 33.5 0 1 0 50 83.5A33.5 33.5 0 1 0 50 16.5Z"/>
-        <circle class="wl-gear-ring" cx="50" cy="50" r="29.5"/>
-        <circle class="wl-gear-dot" cx="50" cy="23.5" r="1.1"/>
+      <span class="wl-gear-rot"><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="wl-gear" viewBox="0 0 100 100" focusable="false">
+        <defs><linearGradient id="wlGold" x2="0.85" y2="0.55"><stop offset="0.000" stop-color="#89500c"/><stop offset="0.125" stop-color="#e5ac37"/><stop offset="0.250" stop-color="#fff1ad"/><stop offset="0.375" stop-color="#dba33c"/><stop offset="0.500" stop-color="#995a10"/><stop offset="0.625" stop-color="#f8cd62"/><stop offset="0.750" stop-color="#fff2b3"/><stop offset="0.875" stop-color="#cc8e20"/><stop offset="1.000" stop-color="#79440a"/></linearGradient><linearGradient id="wlEdge" x2="0.25" y2="1"><stop offset="0.000" stop-color="#fff5bf"/><stop offset="0.250" stop-color="#d89c2c"/><stop offset="0.500" stop-color="#623503"/><stop offset="0.750" stop-color="#ffe69c"/><stop offset="1.000" stop-color="#b87913"/></linearGradient><linearGradient id="wlWell" x2="0.65" y2="0.85"><stop offset="0.000" stop-color="#3a240a"/><stop offset="0.333" stop-color="#97611a"/><stop offset="0.667" stop-color="#e6b345"/><stop offset="1.000" stop-color="#70430b"/></linearGradient><path id="wlTeeth" d="M42.68 13.22L44.78 12.86Q45.88 12.73 45.86 11.22Q45.65 6.42 47.77 2.65A47.4 47.4 0 0 1 52.23 2.65Q54.35 6.42 54.14 11.22Q54.12 12.73 55.22 12.86L57.32 13.22L59.39 13.69Q60.46 13.99 61.01 12.59Q62.66 8.07 66.06 5.4A47.4 47.4 0 0 1 70.18 7.11Q70.7 11.4 68.67 15.76Q68.07 17.14 69.03 17.69L70.83 18.82L72.57 20.05Q73.45 20.73 74.49 19.65Q77.74 16.11 81.9 14.94A47.4 47.4 0 0 1 85.06 18.1Q83.89 22.26 80.35 25.51Q79.27 26.55 79.95 27.43L81.18 29.17L82.31 30.97Q82.86 31.93 84.24 31.33Q88.6 29.3 92.89 29.82A47.4 47.4 0 0 1 94.6 33.94Q91.93 37.34 87.41 38.99Q86.01 39.54 86.31 40.61L86.78 42.68L87.14 44.78Q87.27 45.88 88.78 45.86Q93.58 45.65 97.35 47.77A47.4 47.4 0 0 1 97.35 52.23Q93.58 54.35 88.78 54.14Q87.27 54.12 87.14 55.22L86.78 57.32L86.31 59.39Q86.01 60.46 87.41 61.01Q91.93 62.66 94.6 66.06A47.4 47.4 0 0 1 92.89 70.18Q88.6 70.7 84.24 68.67Q82.86 68.07 82.31 69.03L81.18 70.83L79.95 72.57Q79.27 73.45 80.35 74.49Q83.89 77.74 85.06 81.9A47.4 47.4 0 0 1 81.9 85.06Q77.74 83.89 74.49 80.35Q73.45 79.27 72.57 79.95L70.83 81.18L69.03 82.31Q68.07 82.86 68.67 84.24Q70.7 88.6 70.18 92.89A47.4 47.4 0 0 1 66.06 94.6Q62.66 91.93 61.01 87.41Q60.46 86.01 59.39 86.31L57.32 86.78L55.22 87.14Q54.12 87.27 54.14 88.78Q54.35 93.58 52.23 97.35A47.4 47.4 0 0 1 47.77 97.35Q45.65 93.58 45.86 88.78Q45.88 87.27 44.78 87.14L42.68 86.78L40.61 86.31Q39.54 86.01 38.99 87.41Q37.34 91.93 33.94 94.6A47.4 47.4 0 0 1 29.82 92.89Q29.3 88.6 31.33 84.24Q31.93 82.86 30.97 82.31L29.17 81.18L27.43 79.95Q26.55 79.27 25.51 80.35Q22.26 83.89 18.1 85.06A47.4 47.4 0 0 1 14.94 81.9Q16.11 77.74 19.65 74.49Q20.73 73.45 20.05 72.57L18.82 70.83L17.69 69.03Q17.14 68.07 15.76 68.67Q11.4 70.7 7.11 70.18A47.4 47.4 0 0 1 5.4 66.06Q8.07 62.66 12.59 61.01Q13.99 60.46 13.69 59.39L13.22 57.32L12.86 55.22Q12.73 54.12 11.22 54.14Q6.42 54.35 2.65 52.23A47.4 47.4 0 0 1 2.65 47.77Q6.42 45.65 11.22 45.86Q12.73 45.88 12.86 44.78L13.22 42.68L13.69 40.61Q13.99 39.54 12.59 38.99Q8.07 37.34 5.4 33.94A47.4 47.4 0 0 1 7.11 29.82Q11.4 29.3 15.76 31.33Q17.14 31.93 17.69 30.97L18.82 29.17L20.05 27.43Q20.73 26.55 19.65 25.51Q16.11 22.26 14.94 18.1A47.4 47.4 0 0 1 18.1 14.94Q22.26 16.11 25.51 19.65Q26.55 20.73 27.43 20.05L29.17 18.82L30.97 17.69Q31.93 17.14 31.33 15.76Q29.3 11.4 29.82 7.11A47.4 47.4 0 0 1 33.94 5.4Q37.34 8.07 38.99 12.59Q39.54 13.99 40.61 13.69L42.68 13.22Z"/></defs>
+        <use xlink:href="#wlTeeth" y="1.45" fill="#613806" stroke="#372007"/><use xlink:href="#wlTeeth" fill="url(#wlGold)" stroke="url(#wlEdge)" stroke-width="1.15" stroke-linejoin="round"/>
+        <circle cx="50" cy="50" r="36" fill="none" stroke="#674007" stroke-width="0.55"/><circle cx="50" cy="50" r="35.2" fill="none" stroke="#fff0a0" stroke-width="0.35"/><circle cx="50" cy="50" r="33.8" fill="url(#wlWell)" stroke="url(#wlEdge)" stroke-width="1.8"/><circle cx="50" cy="50" r="32.2" fill="url(#wlGold)" stroke="#55310a" stroke-width="0.55"/>
+        <circle cx="50" cy="22.4" r="3.35" fill="#100c05" stroke="url(#wlEdge)" stroke-width="1" transform="rotate(0 50 50)"/><circle cx="50" cy="22.4" r="3.35" fill="#100c05" stroke="url(#wlEdge)" stroke-width="1" transform="rotate(45 50 50)"/><circle cx="50" cy="22.4" r="3.35" fill="#100c05" stroke="url(#wlEdge)" stroke-width="1" transform="rotate(90 50 50)"/><circle cx="50" cy="22.4" r="3.35" fill="#100c05" stroke="url(#wlEdge)" stroke-width="1" transform="rotate(135 50 50)"/><circle cx="50" cy="22.4" r="3.35" fill="#100c05" stroke="url(#wlEdge)" stroke-width="1" transform="rotate(180 50 50)"/><circle cx="50" cy="22.4" r="3.35" fill="#100c05" stroke="url(#wlEdge)" stroke-width="1" transform="rotate(225 50 50)"/><circle cx="50" cy="22.4" r="3.35" fill="#100c05" stroke="url(#wlEdge)" stroke-width="1" transform="rotate(270 50 50)"/><circle cx="50" cy="22.4" r="3.35" fill="#100c05" stroke="url(#wlEdge)" stroke-width="1" transform="rotate(315 50 50)"/>
+        <circle cx="50" cy="50" r="22.4" fill="url(#wlWell)" stroke="#593602" stroke-width="0.6"/><circle cx="50" cy="50" r="20.7" fill="#100e09" stroke="url(#wlGold)" stroke-width="2.15"/><circle cx="50" cy="50" r="18.9" fill="none" stroke="#624514" stroke-width="0.55"/>
       </svg></span>
       <span class="wl-mono">A1</span>
     </div>
-    <div class="wl-title"><span class="wl-word"><span class="wl-ch" style="--i:0">A</span><span class="wl-ch" style="--i:1">s</span><span class="wl-ch" style="--i:2">s</span><span class="wl-ch" style="--i:3">a</span><span class="wl-ch" style="--i:4">l</span><span class="wl-ch" style="--i:5">o</span><span class="wl-ch" style="--i:6">m</span><span class="wl-ch" style="--i:7">u</span></span><span class="wl-word"><span class="wl-ch" style="--i:9">a</span><span class="wl-ch" style="--i:10">l</span><span class="wl-ch" style="--i:11">a</span><span class="wl-ch" style="--i:12">y</span><span class="wl-ch" style="--i:13">k</span><span class="wl-ch" style="--i:14">u</span><span class="wl-ch" style="--i:15">m</span></span></div>
+    <div class="wl-title"><span class="wl-word"><span class="wl-ch" style="--i:0">A</span><span class="wl-ch" style="--i:1">s</span><span class="wl-ch" style="--i:2">s</span><span class="wl-ch" style="--i:3">a</span><span class="wl-ch" style="--i:4">l</span><span class="wl-ch" style="--i:5">o</span><span class="wl-ch" style="--i:6">m</span><span class="wl-ch" style="--i:7">u</span></span><span class="wl-word"><span class="wl-ch" style="--i:9">a</span><span class="wl-ch" style="--i:10">l</span><span class="wl-ch" style="--i:11">a</span><span class="wl-ch" style="--i:12">y</span><span class="wl-ch" style="--i:13">k</span><span class="wl-ch" style="--i:14">u</span><span class="wl-ch" style="--i:15">m</span><span class="wl-ch" style="--i:16">!</span></span></div>
     <div class="wl-sub"><b>Avto A1</b><span class="wl-dot"></span>Original ehtiyot qismlar</div>
   </div>
   <div class="wl-progress" aria-hidden="true"><i></i></div>
