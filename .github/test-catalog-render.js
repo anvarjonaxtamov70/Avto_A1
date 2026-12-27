@@ -95,7 +95,9 @@ console.log('Product photo alternatives and bounded fallback: OK');
  function advance(ms){const until=now+ms;while(true){let next=[...timers].filter(([,v])=>v.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;now=next[1].at;timers.delete(next[0]);next[1].fn()}now=until;}
  class IO{constructor(cb){this.cb=cb;IO.last=this}observe(img){observed.add(img)}unobserve(img){observed.delete(img)}}
  class Probe{constructor(){probes.push(this);this.naturalWidth=0;}removeAttribute(){this.src='';}}
- const ctx={window:{TG_PROXY:'https://worker.invalid'},URL,IntersectionObserver:IO,Image:Probe,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,at:now+ms});return seq},clearTimeout:id=>timers.delete(id)};
+ const events={};
+ const on=(name,cb)=>events[name]=cb;
+ const ctx={document:{hidden:false,addEventListener:on},window:{addEventListener:on,TG_PROXY:'https://worker.invalid'},URL,IntersectionObserver:IO,Image:Probe,setTimeout:(fn,ms)=>{timers.set(++seq,{fn,at:now+ms});return seq},clearTimeout:id=>timers.delete(id)};
  vm.createContext(ctx);vm.runInContext(cut('    function _thumb(url, w)','    // 🔐 FIREBASE AUTH'),ctx);
  function card(i){
    const listeners={};const full='https://i.ibb.co/photo'+i+'.jpg';
@@ -131,6 +133,20 @@ console.log('Product photo alternatives and bounded fallback: OK');
  later.forEach(img=>img.isConnected=false);
  ctx.window._a1WatchCardImages({querySelectorAll:()=>[]});
  assert.equal(timers.size,0);assert.equal(observed.size,0);
+ const zoom=card(15), panel={querySelectorAll:()=>[zoom]};
+ const show=()=>{ctx.window._a1WatchCardImages(panel);IO.last.cb([{target:zoom,isIntersecting:true}])};
+ show();advance(1500);
+ const probe=probes.at(-1),late=probe.onload;
+ ctx.document.hidden=true;events.visibilitychange();assert.equal(probe.src,'');
+ assert.equal(timers.size,0);advance(30000);assert.equal(probes.at(-1),probe);
+ ctx.document.hidden=false;events.visibilitychange();events.pageshow();assert.equal(timers.size,1);
+ advance(1500);assert.notEqual(probes.at(-1),probe);
+ ctx.window._a1UnwatchImage(zoom);assert.equal(observed.size,0);assert.equal(timers.size,0);
+ zoom.src='https://example.org/new-thumbnail.jpg';show();advance(1500);
+ assert.equal(observed.size,1);late();assert.equal(observed.size,1);
+ events.pagehide();assert.equal(timers.size,0);events.pageshow();advance(1500);
+ assert.equal(probes.at(-1).src,'https://worker.invalid/img?u='+encodeURIComponent(zoom.full));
+ ctx.window._a1UnwatchImage(zoom);assert.equal(timers.size,0);
 }
 console.log('Visible stalled fifth card, bounded hedged recovery and cleanup: OK');
 
@@ -167,3 +183,23 @@ console.log('Visible stalled fifth card, bounded hedged recovery and cleanup: OK
 console.log('Scroll coalescing, offscreen motion and pagehide: OK');
 assert.match(html,/@keyframes cardFadeIn\s*\{/,'comparison bar keeps its entry animation');
 assert.doesNotMatch(html,/\.items-grid\s*>\s*\.luxury-card\s*\{\s*animation:\s*cardFadeIn/);
+
+{
+ const slider={scrollLeft:-220,clientWidth:300,querySelectorAll:()=>Array(3)};
+ const counter={dataset:{},classList:{toggle(){}}};
+ let writes=0;
+ const dots=[0,1,2].map(()=>({classList:{contains(){return this.on},toggle(k,on){this.on=on;writes++}},
+   getAttribute(){return this.current},setAttribute(k,v){this.current=v;writes++}}));
+ const ctx={$:()=>slider,M:{querySelector:()=>counter,querySelectorAll:()=>dots},
+   document:{getElementById:k=>k==='pm-slider-wrapper'?slider:{children:dots}}};
+ vm.runInNewContext(cut('    function activeIdx() {','    function desc() {').split('\n    function ')[0]+
+   '\n'+cut('    function updateSliderDots() {','window.searchProducts ='),ctx);
+ ctx.activeIdx();assert.equal(counter.textContent,'1 / 3');
+ const first=writes;
+ for(let i=0;i<60;i++){slider.scrollLeft=i;ctx.activeIdx();ctx.updateSliderDots()}
+ assert.equal(writes,first);
+ slider.scrollLeft=920;ctx.updateSliderDots();ctx.activeIdx();
+ assert.equal(counter.textContent,'3 / 3');assert.equal(dots[2].current,'true');
+ slider.clientWidth=0;ctx.updateSliderDots();
+ console.log('Gallery bounds and unchanged-frame DOM checks passed');
+}

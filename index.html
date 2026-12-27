@@ -8605,7 +8605,9 @@ document.addEventListener('touchmove', function(e) {
     (function installCardImageWatchdog() {
         if (typeof IntersectionObserver !== 'function' || typeof Image !== 'function') return;
         const pending = new Map();
-        const attemptedImages = new WeakSet();
+        const attemptedImages = new WeakMap();
+        let suspended = false;
+        const inactive = () => suspended || (typeof document !== 'undefined' && document.hidden);
         const HEDGE_DELAY = 1500, PROBE_LIMIT = 28000, MAX_PROBES = 3;
         let inFlight = 0;
         function clearTimer(state) {
@@ -8621,6 +8623,7 @@ document.addEventListener('touchmove', function(e) {
             probe.removeAttribute('src');
         }
         function finish(img, state) {
+            if (pending.get(img) !== state) return;
             clearTimer(state); stopProbe(state);
             observer.unobserve(img);
             img.removeEventListener('load', state.loaded);
@@ -8630,19 +8633,19 @@ document.addEventListener('touchmove', function(e) {
         function loaded(img) { return img.complete && img.naturalWidth > 0; }
         function arm(img, state, delay) {
             clearTimer(state);
-            if (!state.visible || state.probe || state.attempted) return;
+            if (inactive() || !state.visible || state.probe || state.attempted) return;
             state.timer = setTimeout(function () {
                 state.timer = null;
                 if (!img.isConnected || loaded(img) || img.src !== state.original) {
                     finish(img, state); return;
                 }
-                if (!state.visible) return;
+                if (inactive() || !state.visible) return;
                 if (inFlight >= MAX_PROBES) { arm(img, state, 1000); return; }
                 const full = img.getAttribute('data-full');
                 const backup = full && _safeImg(full);
                 if (!backup || backup === img.src) { finish(img, state); return; }
                 state.attempted = true;
-                attemptedImages.add(img);
+                attemptedImages.set(img, state.original);
                 const probe = new Image();
                 state.probe = probe; inFlight++;
                 probe.decoding = 'async';
@@ -8667,7 +8670,7 @@ document.addEventListener('touchmove', function(e) {
                 if (state.visible) {
                     // Eager only once actually visible, not the whole catalog.
                     img.loading = 'eager';
-                img.fetchPriority = 'high';
+                    img.fetchPriority = 'high';
                     if (state.timer === null) arm(img, state, HEDGE_DELAY);
                 } else {
                     clearTimer(state);
@@ -8675,13 +8678,36 @@ document.addEventListener('touchmove', function(e) {
                 }
             });
         }, { threshold: 0.01 });
+        function syncPending() {
+            pending.forEach(function (state, img) {
+                if (!img.isConnected || loaded(img) || img.src !== state.original) return finish(img, state);
+                if (inactive()) {
+                    clearTimer(state);
+                    if (state.probe) {
+                        stopProbe(state);
+                        state.attempted = false;
+                        attemptedImages.delete(img);
+                    }
+                } else if (state.visible && state.timer === null) arm(img, state, HEDGE_DELAY);
+            });
+        }
+        if (typeof document !== 'undefined' && document.addEventListener)
+            document.addEventListener('visibilitychange', syncPending);
+        if (window.addEventListener) {
+            window.addEventListener('pagehide', () => { suspended = true; syncPending(); });
+            window.addEventListener('pageshow', () => { suspended = false; syncPending(); });
+        }
+        window._a1UnwatchImage = function (img) {
+            const state = pending.get(img);
+            if (state) finish(img, state);
+        };
         window._a1WatchCardImages = function (root) {
             pending.forEach(function (state, img) {
                 if (!img.isConnected || loaded(img) || img.src !== state.original) finish(img, state);
             });
             if (!root || !root.querySelectorAll) return;
             root.querySelectorAll('img.card-img-lazy[data-full], #pm-slider-wrapper img[data-full], #main-slider img[data-full], #pmz-img[data-full]').forEach(function (img) {
-                if (pending.has(img) || attemptedImages.has(img) || loaded(img) || !img.isConnected) return;
+                if (pending.has(img) || attemptedImages.get(img) === img.src || loaded(img) || !img.isConnected) return;
                 // Only the thumbnail stage is hedged; normal onerror fallback
                 // still handles the subsequent source failures.
                 const full = img.getAttribute('data-full');
@@ -10386,10 +10412,11 @@ function openProduct(id, mode) {
 
     function updateSliderDots() {
         let sw = document.getElementById('pm-slider-wrapper');
-        let idx = Math.round(sw.scrollLeft / sw.clientWidth);
-        document.querySelectorAll('#pm-slider-dots .pm-dot').forEach((d, i) => {
-            if(i === idx) d.classList.add('active'); else d.classList.remove('active');
-        });
+        const dots = document.getElementById('pm-slider-dots')?.children;
+        if (!sw || !dots?.length || !sw.clientWidth) return;
+        const idx = Math.max(0, Math.min(dots.length - 1, Math.round(sw.scrollLeft / sw.clientWidth)));
+        if (dots[idx].classList.contains('active')) return;
+        for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('active', i === idx);
     }
 
 window.searchProducts = () => {
@@ -29716,6 +29743,7 @@ html body .flying-img.mo-fly {
     });
 
     Z.img.addEventListener('load', function () {
+      if (!Z.el.classList.contains('open') || !Z.img.naturalWidth) return;
       Z.natW = Z.img.naturalWidth || 0;
       Z.natH = Z.img.naturalHeight || 0;
       resetTransform();
@@ -29724,6 +29752,7 @@ html body .flying-img.mo-fly {
     // Katta rasm yuklanmasa: tekshirilgan original (ImgBB bo'lsa Worker /img),
     // u ham bo'lmasa brend placeholder. ImgBB xato rasmi hech qachon chiqmaydi.
     Z.img.addEventListener('error', function () {
+      if (!Z.el.classList.contains('open')) return;
       var raw = Z.srcs[Z.index];
       var step = Z.img.getAttribute('data-step') || '0';
       if (step === '0') {
@@ -29936,6 +29965,7 @@ html body .flying-img.mo-fly {
   window._closeZoomOverlay = function () {
     if (!Z.el) return;
     Z.el.classList.remove('open');
+    if (window._a1UnwatchImage) window._a1UnwatchImage(Z.img);
     clearTimeout(Z.tapTimer); Z.lastTap = 0; Z.preview.hidden = true; Z.preview.removeAttribute('src');
     clearTimeout(Z.motionTimer);
     Z._pushed = false;
@@ -39962,9 +39992,12 @@ html body #productModal.a7 .pm-sticky-btn:disabled::before { display: none; }
     }
     function activeIdx() {
         var sl = $('pm-slider-wrapper'); if (!sl || !M) return;
-        var n = sl.querySelectorAll('.a7-slide').length, i = Math.round(sl.scrollLeft / (sl.clientWidth || 1));
-        var c = M.querySelector('.a7-count'); if (c && c.dataset.frame !== i + ':' + n) { c.dataset.frame = i + ':' + n; c.textContent = (i + 1) + ' / ' + n; c.classList.toggle('on', n > 1); }
-        M.querySelectorAll('.a7-th').forEach(function (b, k) { b.classList.toggle('on', k === i); });
+        var n = sl.querySelectorAll('.a7-slide').length;
+        var i = Math.max(0, Math.min(n - 1, Math.round(sl.scrollLeft / (sl.clientWidth || 1))));
+        var c = M.querySelector('.a7-count'); if (c && c.dataset.frame !== i + ':' + n) { c.dataset.frame = i + ':' + n; c.textContent = n ? (i + 1) + ' / ' + n : ''; c.classList.toggle('on', n > 1); }
+        M.querySelectorAll('.a7-th').forEach(function (b, k) { if (b.classList.contains('on') !== (k === i)) b.classList.toggle('on', k === i);
+            var current = k === i ? 'true' : 'false';
+            if (b.getAttribute('aria-current') !== current) b.setAttribute('aria-current', current); });
     }
 
     function priceCard(p) {
