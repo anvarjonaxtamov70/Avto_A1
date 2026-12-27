@@ -48,7 +48,7 @@ console.log('✅ Archived demo isolated from retail slider: PASS');
    setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},
    hasAttribute(k){return k in this.attrs},getAttribute(k){return this.attrs[k]??null},
    appendChild(node){this.children.push(node)},replaceChildren(...nodes){this.children=nodes},
-   querySelectorAll(){return this.children},scrollTo({left}){this.scrollLeft=left;this.emit('scroll')}
+   querySelectorAll(){return this.children},scrollTo({left,behavior}){this.lastBehavior=behavior;this.scrollLeft=left;this.emit('scroll')}
  });
  const win=events(),sl=el(),box=el(),bar=el(),photos=[],timers=new Map();
  let seq=0;
@@ -74,6 +74,9 @@ console.log('✅ Archived demo isolated from retail slider: PASS');
  assert.equal(sl.count('scroll'),2);assert.equal(win.count('resize'),2);
  sl.emit('pointerdown');fire(7000);assert.equal(sl.scrollLeft,0);
  win.emit('pointerup');fire(3500);assert.equal(sl.scrollLeft,0);fire(7000);assert.equal(sl.scrollLeft,360);
+ fire(7000);assert.equal(sl.scrollLeft,0);
+ assert.equal(sl.lastBehavior,'smooth','Autoplay must rewind smoothly from the last banner');
+ fire(7000);assert.equal(sl.scrollLeft,360);
  sl.clientWidth=400;win.emit('resize');assert.equal(sl.scrollLeft,400);
  const second=sl.children[1];
  ctx.S.rows=rows('B','C');ctx.renderSlider();assert.equal(sl.children[0],second);assert.equal(sl.scrollLeft,0);

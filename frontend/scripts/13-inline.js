@@ -4361,8 +4361,7 @@ async function changeOrderStatus(uid, orderId, newStatus) {
             const i = Math.max(0, Math.min(items.length - 1, Math.round(sl.scrollLeft / w)));
             const next = (i + 1) % items.length, photo = items[next];
             if (photo.classList.contains('bm-slide') || photo.complete && photo.naturalWidth) {
-                // Don't sweep backwards through all intermediate photos on wrap.
-                sl.scrollTo({ left: next * w, behavior: next ? 'smooth' : 'auto' });
+                sl.scrollTo({ left: next * w, behavior: 'smooth' });
             } else {
                 photo.loading = 'eager';
                 if (window._a1WatchCardImages) window._a1WatchCardImages(sl);
