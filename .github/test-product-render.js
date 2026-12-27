@@ -91,3 +91,29 @@ assert.match(elem('pm-slider-wrapper').innerHTML,/next\.jpg/);
 assert.equal(legacy.categories.a,'parts');
 c.openProduct(91);
 assert.equal(pushes,1);
+
+{
+ const q={value:''};
+ const ctx={document:{getElementById:()=>q},BD:{filter:'all'},productsDB:[
+  {id:1,code:3501,product_type:'razmerli',sizes:[{stock:'1'},{stock:'2'}],categories:['Chevrolet']},
+  {id:2,stock:0},{id:3,stock:0,is_draft:true},{id:4,stock:4},{id:5,stock:1},
+  {id:'invalid',stock:2},{id:6,stock:3},{id:7}
+ ]};
+ ctx.window=ctx;
+ vm.runInNewContext([
+  cut('function catalogRenderId(', 'function renderAdminInventory('),
+  cut('window._invMatchesBrand =', 'window.invToggleSelect ='),
+  cut('function inventoryDisplayStock(', 'window.invSelectAllVisible ='),
+  cut('window._bdVisibleItems =','function bdSelectedIds()')
+ ].join('\n'),ctx);
+ const ids=filter=>{ctx.invFilter=filter;return Array.from(ctx._invVisibleItems(),p=>p.id)};
+ assert.deepEqual(ids('low'),[1,5,6]);
+ assert.deepEqual(ids('out'),[2]);
+ assert.deepEqual(ids('chevy'),[1]);
+ q.value='3501';
+ assert.deepEqual(ids('all'),[1]);
+ assert.deepEqual(Array.from(ctx._bdVisibleItems(),p=>p.id),[1]);
+ vm.runInNewContext("let low='3501';"+cut('let matches = productsDB.filter(p => p && !p.is_draft && String(p.code','if (matches.length === 1)')+'window.found=matches;',ctx);
+ assert.deepEqual(Array.from(ctx.found,p=>p.id),[1]);
+ console.log('Inventory counts, variants, brand filters, numeric SKU and barcode lookup passed');
+}

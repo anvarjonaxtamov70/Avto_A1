@@ -211,7 +211,7 @@
       if (BD.filter === 'plain' && isPromo(p)) return false;
       if (q) {
         var n = (p.name || '').toLowerCase();
-        var c = (p.code || '').toLowerCase();
+        var c = String(p.code ?? '').toLowerCase();
         if (n.indexOf(q) === -1 && c.indexOf(q) === -1) return false;
       }
       return true;

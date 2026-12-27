@@ -196,7 +196,7 @@
         var n = ex.querySelector('.btn-notify');
         if (n && !n.__a7) {
             n.__a7 = true; n.classList.add('a7-row'); n.removeAttribute('style');
-            n.innerHTML = '<span class="a7-row-ic">' + SVG.bell + '</span><span class="a7-row-tx"><b>Kelganda xabar berish</b><i>Sotuvga kirishi bilan Telegram\'da aytamiz</i></span>' + SVG.chev;
+            n.innerHTML = '<span class="a7-row-ic">' + SVG.bell + '</span><span class="a7-row-tx"><b>Kelganda xabar berish</b><i>Xabar olish uchun so‘rov qoldiring</i></span>' + SVG.chev;
         }
     }
 

@@ -2625,7 +2625,7 @@ window.searchProducts = () => {
                 let n = x.name ? x.name.toLowerCase() : "";
                 let desc = x.desc ? x.desc.toLowerCase() : "";
                 let cat = (x.categories || []).join(' ').toLowerCase();
-                let code = x.code ? x.code.toLowerCase() : "";
+                let code = String(x.code ?? "").toLowerCase();
                 return n.includes(q) || desc.includes(q) || cat.includes(q) || (code && (code.includes(q) || code.includes(qRaw)));
             });
         }
@@ -10051,11 +10051,11 @@ window.scanToFindProduct = () => {
         if (!text) return;
         let low = text.toLowerCase();
         // a) aniq kod mosligi
-        let matches = productsDB.filter(p => !p.is_draft && p.code && p.code.toLowerCase() === low);
+        let matches = productsDB.filter(p => p && !p.is_draft && String(p.code ?? '').toLowerCase() === low);
         // b) qisman kod mosligi
-        if (matches.length === 0) matches = productsDB.filter(p => !p.is_draft && p.code && p.code.toLowerCase().includes(low));
+        if (matches.length === 0) matches = productsDB.filter(p => p && !p.is_draft && String(p.code ?? '').toLowerCase().includes(low));
         // c) nom bo'yicha (kod topilmasa)
-        if (matches.length === 0) matches = productsDB.filter(p => !p.is_draft && p.name && p.name.toLowerCase().includes(low));
+        if (matches.length === 0) matches = productsDB.filter(p => p && !p.is_draft && String(p.name ?? '').toLowerCase().includes(low));
 
         if (matches.length === 1) {
             showToast("✅ Topildi: " + matches[0].name, "success");
@@ -10103,7 +10103,7 @@ window._invMatchesBrand = (p, f) => {
     if (f === 'all') return true;
     let cats = (p.categories || (p.category ? [p.category] : [])).join(' ').toLowerCase();
     if (f === 'gaz') return cats.includes('gazel') || cats.includes('volga') || cats.includes('sobol');
-    if (f === 'chevy') return cats.includes('chevy');
+    if (f === 'chevy') return cats.includes('chevy') || cats.includes('chevrolet');
     if (f === 'daewoo') return cats.includes('daewoo');
     if (f === 'uaz') return cats.includes('uaz');
     return true;
@@ -10133,20 +10133,27 @@ window.invClearSelection = () => { window._invSelected = {}; renderAdminInventor
  * tovarlarni ham belgilab qo'yardi va xo'jayin bilmasdan butun katalogga
  * amal qo'llab yuborishi mumkin edi. Endi ikkalasi bitta manbadan oladi.
  */
+function inventoryDisplayStock(p) {
+    if (p.product_type === 'razmerli' && Array.isArray(p.sizes)) {
+        return p.sizes.reduce((sum, x) => sum + catalogRenderStock(x && x.stock), 0);
+    }
+    return p.stock !== undefined ? catalogRenderStock(p.stock) : 10;
+}
 window._invVisibleItems = () => {
     let searchEl = document.getElementById('inv-search');
     let q = (searchEl ? searchEl.value : '').toLowerCase().trim();
     let f = window.invFilter || 'all';
-    const stockOf = (p) => (p.product_type === 'razmerli' && p.sizes)
-        ? p.sizes.reduce((a, x) => a + (x.stock || 0), 0)
-        : (p.stock !== undefined ? p.stock : 0);
     return productsDB.filter(p => {
-        if (!p) return false;
-        if (f === 'low') { if (stockOf(p) > 3) return false; }
+        if (!p || catalogRenderId(p.id) === null) return false;
+        if (f === 'low' || f === 'out') {
+            if (p.is_draft) return false;
+            const stock = inventoryDisplayStock(p);
+            if (f === 'out' ? stock !== 0 : stock < 1 || stock > 3) return false;
+        }
         else if (!_invMatchesBrand(p, f)) return false;
         if (q) {
             let n = (p.name || '').toLowerCase();
-            let code = (p.code || '').toLowerCase();
+            let code = String(p.code ?? '').toLowerCase();
             if (!n.includes(q) && !code.includes(q)) return false;
         }
         return true;
@@ -10279,13 +10286,11 @@ window.renderAdminInventory = () => {
     if (!c) return;
 
     // — Qoldiq hisoblagich (razmerli bo'lsa razmerlar yig'indisi) —
-    const _stockOf = (p) => (p.product_type === 'razmerli' && p.sizes)
-        ? p.sizes.reduce((a, x) => a + catalogRenderStock(x.stock), 0)
-        : (p.stock !== undefined ? catalogRenderStock(p.stock) : 10);
+    const _stockOf = inventoryDisplayStock;
     const _rank = (s) => s <= 0 ? 0 : (s <= 3 ? 1 : 2); // tugagan -> kam -> yetarli
 
     // #30: ombor xulosasi (qoralama bo'lmaganlar bo'yicha)
-    let _live = productsDB.filter(p => p && !p.is_draft);
+    let _live = productsDB.filter(p => p && !p.is_draft && catalogRenderId(p.id) !== null);
     const stocks = new Map();
     let _lowCount = 0, _outCount = 0;
     for (const p of _live) { const s = _stockOf(p); stocks.set(p, s); if (s <= 0) _outCount++; else if (s <= 3) _lowCount++; }
@@ -10585,7 +10590,7 @@ window.notifyMeForProduct = (productId) => {
     if (!productId) return;
     db.ref(`notify_requests/${productId}/${window.currentUser}`)
         .set({ time: Date.now(), userId: window.currentUser, name: (window.myProfile && window.myProfile.name) || '', phone: (window.myProfile && window.myProfile.phone) || '' })
-        .then(() => { showToast('🔔 Sotuvga kirsa, sizga xabar beramiz!', 'success'); _hap('success'); })
+        .then(() => { showToast('🔔 So‘rovingiz saqlandi!', 'success'); _hap('success'); })
         .catch(() => showToast('Xato! Internetni tekshiring', 'warning'));
 };
 

@@ -6,7 +6,11 @@
       if(!slider) return;
       if (slider.__disposeDots) slider.__disposeDots();
     var imgs = slider.children;
-      if(!imgs.length) return;
+      if(!imgs.length) {
+        var oldBar = document.getElementById('main-slider-dots');
+        if (oldBar) oldBar.innerHTML = '';
+        return;
+      }
 
       var cont = (slider.closest && slider.closest('.slider-container')) || slider.parentNode;
       var bar = document.getElementById('main-slider-dots');
@@ -20,7 +24,9 @@
 
       var dots = [];
       for(var i=0;i<imgs.length;i++){
-        var d = document.createElement('span');
+        var d = document.createElement('button');
+        d.type = 'button';
+        d.setAttribute('aria-label', (i+1) + '-banner');
         d.className = 'slider-dot' + (i===0 ? ' active' : '');
         (function(idx){
           d.addEventListener('click', function(){
@@ -39,6 +45,7 @@
         var idx = Math.round(slider.scrollLeft / w);
         for(var i=0;i<dots.length;i++){
           dots[i].classList.toggle('active', i === idx);
+          dots[i].setAttribute('aria-current', i === idx ? 'true' : 'false');
         }
       }
       // ADDITIV: mavjud inline onscroll="updatePartnerBadge()" saqlanadi
