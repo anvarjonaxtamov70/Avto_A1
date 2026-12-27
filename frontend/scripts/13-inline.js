@@ -684,13 +684,18 @@ document.addEventListener('touchmove', function(e) {
             //    DPR=1 (retina 2x emas) + kenglik ~28% kam -> bayt va dekod
             //    yuki sezilarli pasayadi -> yuklanish silliq, qotish kamayadi.
             var weak = false;
-            try { weak = !!window.__perfLite; } catch (e) {}
+            try {
+                var network = window.navigator && window.navigator.connection;
+                weak = !!window.__perfLite || !!(network && (network.saveData || /(^|-)2g$/.test(network.effectiveType)));
+            } catch (e) {}
             var dprCap = weak ? 1 : 2;
             // DPR'ni hisobga olamiz (retina), lekin 2x bilan cheklaymiz (juda katta bo'lmasin)
             var dpr = Math.min(dprCap, Math.max(1, Math.round(window.devicePixelRatio || 1)));
-            var baseW = w || 400;
+            var baseW = Number(w);
+            if (!Number.isFinite(baseW) || baseW <= 0) baseW = 400;
+            baseW = Math.min(1200, Math.max(1, baseW));
             if (weak) baseW = Math.round(baseW * 0.72);
-            var tw = Math.round(baseW * dpr);
+            var tw = Math.max(1, Math.round(baseW * dpr));
             var clean = url.replace(/^https?:\/\//i, '');
             return 'https://images.weserv.nl/?url=' + encodeURIComponent(clean) +
                    '&w=' + tw + '&output=webp&q=' + (weak ? 72 : 80) + '&we';
