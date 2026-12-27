@@ -6420,6 +6420,18 @@ window.closeEditGoBack = () => {
 // 1. TAHRIRLASH (EDIT) FUNKSIYASI
 // =====================================
 let _editProductPending = false;
+function _productSaveWarning(error) {
+    const reason = [error?.code, error?.message].join(' ');
+    if (/permission|unauth|auth\//i.test(reason))
+        return 'Yozishga ruxsat berilmadi. Admin hisobini tekshiring.';
+    if (/missing|ambiguous/i.test(reason))
+        return 'Tovar ID topilmadi yoki takrorlangan. Katalogni yangilang.';
+    if (/Product changed/i.test(reason))
+        return 'Bu ma’lumot katalogda o‘zgargan. Tahrirni solishtirish uchun katalogni yangilang.';
+    if (/network|disconnect|offline|timeout|unavailable/i.test(reason))
+        return 'Aloqa uzildi. Oynani yopmasdan qayta saqlang.';
+    return 'Saqlash tasdiqlanmadi. Oynani yopmasdan qayta urinib ko‘ring.';
+}
 window.saveEditProduct = async function(keepDraft = false) {
     if (_editProductPending) return false;
     const sheet = document.getElementById('editModal');
@@ -6577,10 +6589,11 @@ window.saveEditProduct = async function(keepDraft = false) {
         sheet.querySelector('.tf-body').inert = true;
         sheet.setAttribute('aria-busy','true');
         try {
+            await window._authReady;
+            if (window._productEditBaseline !== baseline) return false;
             await window._mutateExistingProduct(id, cur => _mergeProductEdit(cur, baseline, next), true);
         } catch(e) {
-            showToast(/permission/i.test(e?.code || '') ? 'Tahrirlash uchun admin huquqini tekshiring.' :
-                "Tovar o‘zgargan yoki saqlanmadi. Tahrirlashni qayta oching.", "warning");
+            showToast(_productSaveWarning(e), 'warning');
             return false;
         } finally {
             sheet.querySelector('.tf-body').inert = false;
@@ -6593,6 +6606,7 @@ window.saveEditProduct = async function(keepDraft = false) {
         }
         showToast(keepDraft ? "Qoralama saqlandi!" : "O‘zgarishlar saqlandi!", "success");
         try {
+            try { window._catalogCache?.write(productsDB); } catch (_) {}
             displayDB = _sortDisplayDB(productsDB.filter(p => !p.is_draft).slice().reverse());
             renderProducts();
             if(typeof filterAdminDrafts === 'function') filterAdminDrafts();
@@ -9574,6 +9588,9 @@ function _mergeProductEdit(cur, baseline, next) {
     ];
     for (const group of groups) {
         if (!group.some(k=>!_productSame(baseline[k],next[k]))) continue;
+        // An acknowledged write may have been lost on reconnect. Accept only
+        // an exact match of the whole group, never a partial stock/price change.
+        if (group.every(k=>_productSame(cur[k],next[k]))) continue;
         if (group.some(k=>!_productSame(cur[k],baseline[k]))) return;
         for (const k of group) {
             if (Object.prototype.hasOwnProperty.call(next,k)) out[k]=next[k];
