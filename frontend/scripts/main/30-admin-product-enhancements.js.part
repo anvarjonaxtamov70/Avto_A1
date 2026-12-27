@@ -299,6 +299,9 @@ function _mergeProductEdit(cur, baseline, next) {
     ];
     for (const group of groups) {
         if (!group.some(k=>!_productSame(baseline[k],next[k]))) continue;
+        // An acknowledged write may have been lost on reconnect. Accept only
+        // an exact match of the whole group, never a partial stock/price change.
+        if (group.every(k=>_productSame(cur[k],next[k]))) continue;
         if (group.some(k=>!_productSame(cur[k],baseline[k]))) return;
         for (const k of group) {
             if (Object.prototype.hasOwnProperty.call(next,k)) out[k]=next[k];

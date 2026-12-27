@@ -14,6 +14,15 @@ assert.equal(out.stock,4);assert.equal(out.name,'B');assert.equal(out.custom.a,9
 assert.equal(c._mergeProductEdit(cur,base,{...base,stock:8}),undefined);
 assert.equal(c._mergeProductEdit({...base,price:120},base,{...base,price:130}),undefined);
 assert.equal(c._mergeProductEdit({...base,id:2},base,{...base,name:'B'}),undefined);
+const filter={id:1780230725809,price:60000,stock:29,img:'old',images:['old'],category:'uaz-hunter'};
+const edit={...filter,img:'new',images:['new']};
+assert.equal(c._mergeProductEdit({...edit,stock:28},filter,edit).stock,28);
+assert.equal(c._mergeProductEdit({...edit,images:['new','other']},filter,edit),undefined);
+assert.equal(c._mergeProductEdit({...filter,stock:28},filter,edit).img,'new');
+vm.runInContext(cut('function _productSaveWarning(', 'window.saveEditProduct ='),c);
+assert.match(c._productSaveWarning(Error('permission_denied')),/ruxsat/);
+assert.match(c._productSaveWarning({code:'DISCONNECTED'}),/Aloqa/);
+assert.match(c._productSaveWarning(Error('Product changed')),/katalogda/);
 const promo={...base,oldPrice:150,flashUntil:1000};out=c._mergeProductEdit(promo,promo,base);
 assert.ok(!('oldPrice' in out)&&!('flashUntil' in out));
 function row(name,stock){return {querySelector:s=>({value:s==='.size-name'?name:stock})}}
