@@ -1095,7 +1095,7 @@ const Haptics = {
     // =====================================
     // 📦 2. BAZA VA O'ZGARUVCHILAR
     // =====================================
-    let cart = {}; try { cart = JSON.parse(localStorage.getItem('avto_cart')) || {}; } catch(e) { localStorage.removeItem('avto_cart'); }
+    let cart = {};
     let productsDB = [], displayDB = [], historyStack = ['main-menu'], activeModal = null, searchActive = false, myOrders = [], wishlist = [], isDataLoaded = false;
     let myProfile = { name: userName, phone: urlPhone, address: botRegion !== "Noma'lum" ? botRegion : "" };
 
@@ -1235,6 +1235,9 @@ const Haptics = {
             }
         } catch (e) {}
 
+        var session = _openCartSession();
+        if (session && _userWatch && _userWatch.session === session) return;
+
         // Manual profil yozilib, Worker vaqtincha ishlamagan bo'lsa pending hodisa
         // Firebase UID bilan saqlanadi va keyingi ochilishlarda tasdiqlanguncha qayta
         // reconcile qilinadi. Endpoint deterministic bo'lgani uchun retry dublikat emas.
@@ -1298,10 +1301,15 @@ const Haptics = {
         }
 
         // 3. Savat va Tarixni tortib olish
-        db.ref('users/' + window.currentUser).on('value', (snap) => {
+        session = session || _openCartSession();
+        if (!session || session !== _cartSession || session.uid !== _cartUid() || _userWatch) return;
+        var watch = _userWatch = {session:session, ref:db.ref('users/' + session.uid)};
+        watch.fn = (snap) => {
+            if (_userWatch !== watch || session !== _cartSession || session.uid !== _cartUid()) return;
+            if (!snap.exists()) _acceptCart(session, null);
             if (snap.exists()) {
                 let data = snap.val(); 
-                cart = data.cart || {}; 
+                _acceptCart(session, data.cart);
                 myOrders = (window._toOrdersArray ? window._toOrdersArray(data.orders) : (data.orders || []));
                 wishlist = data.wishlist || [];
                 window.myOrders = myOrders; window.wishlist = wishlist; // Phase2 doim yangi ma'lumot o'qishi uchun
@@ -1351,6 +1359,11 @@ const Haptics = {
                     }, 50);
                 }
             }
+        };
+        watch.ref.on('value', watch.fn, function () {
+            if (_userWatch !== watch) return;
+            _userWatch = null;
+            _cartNotice("Hisob ma’lumotlari yuklanmadi. Ilovani qayta oching.");
         });
     }
 
@@ -1449,19 +1462,136 @@ const Haptics = {
     //    Endi localStorage DARHOL yoziladi (ilova tez javob beradi), Firebase'ga
     //    esa 400ms jimlikdan keyin BIR MARTA yoziladi. Ilova yopilishi mumkin
     //    bo'lgan payt (buyurtma berish) uchun `_flushCart()` bor.
-    var _cartFlushTimer = null;
+    // Cache quantities only. Never attribute the former shared avto_cart to a UID.
+    var _cartAuthStop, _cartSession, _cartFlushTimer, _userWatch;
+    function _cartUid() {
+        try {
+            var u = firebase.auth().currentUser;
+            return u && u.uid && String(u.uid) === String(window.currentUser) ? String(u.uid) : '';
+        } catch (_) { return ''; }
+    }
+    function _cartCopy(raw) {
+        // RTDB may decode dense numeric product IDs as a sparse array.
+        var out = {};
+        if (raw && typeof raw === 'object') Object.keys(raw).forEach(function (k) {
+            if (!k || /[.#$\[\]\/\x00-\x1f\x7f]/.test(k) || k in Object.prototype) return;
+            var n = Number(raw[k]);
+            if (Number.isSafeInteger(n) && n > 0) out[k] = n;
+        });
+        return out;
+    }
+    function _sameCart(a, b) {
+        return Object.keys(a).length === Object.keys(b).length &&
+            Object.keys(a).every(function (k) { return a[k] === b[k]; });
+    }
+    function _cartNotice(msg) { try { showToast(msg, 'warning'); } catch (_) {} }
+    function _cacheCart(s) {
+        try {
+            localStorage.setItem(s.key, JSON.stringify({base:s.base, pending:s.pending, items:cart}));
+        } catch (_) {
+            if (!s.warned && s.pending) {
+                s.warned = true;
+                _cartNotice("Savatni qurilmada saqlab bo‘lmadi. Internetga ulanmaguncha ilovani yopmang.");
+            }
+        }
+    }
+    function _paintCart() {
+        updateCartBadge();
+        if (activeModal === 'cartModal') renderCartItems();
+    }
+    function _openCartSession(resetOnly) {
+        var uid = _cartUid();
+        try {
+            if (!_cartAuthStop && firebase.auth().onAuthStateChanged) {
+                _cartAuthStop = firebase.auth().onAuthStateChanged(function () {
+                    if (_cartSession && _cartSession.uid !== _cartUid()) _openCartSession(true);
+                    if (!_cartSession && _cartUid()) initUserData();
+                });
+            }
+        } catch (_) {}
+        if (uid && _cartSession && _cartSession.uid === uid) return _cartSession;
+        clearTimeout(_cartFlushTimer);
+        if (_userWatch) {
+            _userWatch.ref.off('value', _userWatch.fn);
+            _userWatch = null;
+        }
+        var previous = _cartSession;
+        _cartSession = null;
+        if (previous) { cart = {}; _paintCart(); }
+        if (resetOnly || !uid) return null;
+        var s = _cartSession = {uid:uid, key:'avto_cart:v2:' + uid, base:{}, ready:false, pending:false};
+        var cached;
+        try { cached = JSON.parse(localStorage.getItem(s.key)); } catch (_) {}
+        if (cached && cached.items && cached.base) {
+            s.base = _cartCopy(cached.base);
+            s.pending = cached.pending === true;
+            cart = _cartCopy(cached.items);
+            _paintCart();
+        }
+        return s;
+    }
+    function _acceptCart(s, raw) {
+        var remote = _cartCopy(raw);
+        s.ready = true;
+        if (s.busy) return;
+        if (s.pending && !_sameCart(remote, cart)) {
+            if (_sameCart(remote, s.base)) {
+                if (!_cartFlushTimer) _flushCart();
+                return;
+            }
+            _cartNotice("Savat boshqa joyda o‘zgargan. Serverdagi savatni tekshiring.");
+        }
+        var changed = !_sameCart(remote, cart);
+        if (!s.pending && !changed && _sameCart(remote, s.base)) return;
+        s.pending = false;
+        s.base = remote;
+        cart = _cartCopy(remote);
+        _cacheCart(s);
+        if (changed) _paintCart();
+    }
     function _flushCart() {
-        if (_cartFlushTimer) { clearTimeout(_cartFlushTimer); _cartFlushTimer = null; }
-        if (!currentUser) return Promise.resolve();
-        try { return db.ref('users/' + currentUser + '/cart').set(cart); }
-        catch (e) { return Promise.resolve(); }
+        clearTimeout(_cartFlushTimer);
+        _cartFlushTimer = null;
+        var s = _cartSession;
+        if (!s || s.uid !== _cartUid() || !s.pending || !s.ready) return Promise.resolve();
+        if (s.busy) return s.busy;
+        var sent = _cartCopy(cart);
+        // Compare inside RTDB, including retries after disconnect. Suppress speculative echoes.
+        s.busy = Promise.resolve().then(function () {
+            if (s !== _cartSession || s.uid !== _cartUid()) return;
+            return db.ref('users/' + s.uid + '/cart').transaction(function (raw) {
+                if (s !== _cartSession || s.uid !== _cartUid() || !_sameCart(_cartCopy(raw), s.base)) return;
+                return Object.keys(sent).length ? sent : null;
+            }, undefined, false);
+        }).then(function (result) {
+            s.busy = null;
+            if (!result || s !== _cartSession || s.uid !== _cartUid()) return;
+            if (!result.committed) {
+                _acceptCart(s, result.snapshot.val());
+                return;
+            }
+            s.base = sent;
+            s.pending = !_sameCart(sent, cart);
+            _cacheCart(s);
+            if (s.pending) return _flushCart();
+        }).catch(function () {
+            s.busy = null;
+            if (s === _cartSession && s.uid === _cartUid())
+                _cartNotice("Savat serverga yozilmadi. Ulanishni tekshiring va ilovani qayta oching.");
+        });
+        return s.busy;
     }
     window._flushCart = _flushCart;
     function saveLocalCart() {
-        try { localStorage.setItem('avto_cart', JSON.stringify(cart)); } catch (e) {}
-        if (!currentUser) return;
-        if (_cartFlushTimer) clearTimeout(_cartFlushTimer);
-        _cartFlushTimer = setTimeout(function () { _cartFlushTimer = null; _flushCart(); }, 400);
+        var s = _cartSession;
+        if (!s || s.uid !== _cartUid()) {
+            _cartNotice("Hisobga ulanishni kuting. Savat hali saqlanmadi.");
+            return;
+        }
+        s.pending = true;
+        _cacheCart(s);
+        clearTimeout(_cartFlushTimer);
+        _cartFlushTimer = setTimeout(function () { if (s === _cartSession) _flushCart(); }, 400);
     }
     function saveLocalWishlist() { if (currentUser) db.ref('users/' + currentUser + '/wishlist').set(wishlist); }
 
