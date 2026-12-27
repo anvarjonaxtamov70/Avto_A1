@@ -1634,6 +1634,7 @@ function showToast(m, t = 'success') {
     db.ref('products').once('value', (snap) => {
         // 🛡 Yangi ma'lumot keldi — kesh chizishi endi KERAK EMAS va
         //    ruxsat ETILMAYDI (aks holda eski holat ustiga yozib qo'yardi).
+        window.__a1CatalogReadFailed = false;
         window._catalogFresh = true;
         document.getElementById('loading-text').style.display = 'none';
         document.getElementById('content-area').classList.remove('hidden');
@@ -1662,6 +1663,10 @@ function showToast(m, t = 'success') {
         updateCartBadge();
         if(activeModal === 'adminInventoryModal') renderAdminInventory();
         loadProductRatings(); // ⭐ Reytinglarni reviews bazasidan AVTOMAT hisoblab, kartalarga qo'shamiz
+    })?.catch(function () {
+        // A rejected read cannot become fresh without a new request.
+        // Never treat an explicit denial as an empty catalogue or a slow response.
+        if (!window._catalogFresh) window.__a1CatalogReadFailed = true;
     });
 
     // ⭐ MAHSULOT REYTINGLARINI AVTOMAT HISOBLASH
@@ -1959,12 +1964,14 @@ document.addEventListener('visibilitychange', function() {
         // ⚡ Zaif telefonda welcome'ni qisqartiramiz (admin/mijoz kutib qolmasin)
         var _weak = false;
         try { _weak = document.documentElement.classList.contains('pf-weak') || !!window.__perfLite; } catch(e){}
-        var _holdMs = _weak ? 1000 : 2900;
+        var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        var _holdMs = reduced ? 0 : (_weak ? 1000 : 2900);
         // ⚙️ Shesterna aylanib sekinlashgan payt — yengil "tik" haptic
-        if (!_weak) setTimeout(function(){
+        if (!_weak && !reduced) setTimeout(function(){
+            if (document.hidden) return;
             try { if (typeof tg !== 'undefined' && tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('soft'); } catch(e){}
         }, 1100);
-        var _fadeMs = _weak ? 350 : 750;
+        var _fadeMs = reduced ? 200 : (_weak ? 350 : 750);
 
         // Animatsiya tugagach VA ilova to'liq tayyor bo'lgach ochamiz (A1 BOOT GATE).
         // Ilgari bu qat'iy taymer edi — sekin internetda sahifa hali yuklanmay turib
@@ -1978,8 +1985,8 @@ document.addEventListener('visibilitychange', function() {
             }, _fadeMs);
             
             // Telefonni yengil titratib (Haptic), "Xush kelibsiz" signali beramiz
-            if (typeof tg !== 'undefined' && tg.HapticFeedback) {
-                tg.HapticFeedback.notificationOccurred('success');
+            if (!reduced && !document.hidden && typeof tg !== 'undefined' && tg && tg.HapticFeedback) {
+                try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
             }
         }); 
     }
@@ -4332,10 +4339,10 @@ async function changeOrderStatus(uid, orderId, newStatus) {
     (function installHomeAutoplay(sl) {
         if (!sl || sl.__rotation) return;
         const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
-        let timer, held = false, visible = true, current = 0, width = sl.clientWidth;
+        let timer, suspended = false, held = false, visible = true, current = 0, width = sl.clientWidth;
     let running = null;
     function syncMotion() {
-        const next = visible && !document.hidden ? sl.children[current] : null;
+        const next = !suspended && visible && !document.hidden && !(reduced && reduced.matches) ? sl.children[current] : null;
         if (running === next) return;
         if (running) running.classList.remove('bm-running');
         running = next && next.classList.contains('bm-slide') ? next : null;
@@ -4352,10 +4359,10 @@ async function changeOrderStatus(uid, orderId, newStatus) {
         function defer() {
             clearTimeout(timer);
         syncMotion();
-            if (!held && visible && !document.hidden && !(reduced && reduced.matches)) timer = setTimeout(advance, 7000);
+            if (!suspended && !held && visible && !document.hidden && sl.children.length > 1 && !(reduced && reduced.matches)) timer = setTimeout(advance, 7000);
         }
         function advance() {
-            if (document.hidden || held || !visible || (reduced && reduced.matches)) return;
+            if (suspended || document.hidden || held || !visible || (reduced && reduced.matches)) return;
             const w = sl.clientWidth, items = sl.children;
             if (sl.querySelector('button:focus-visible') || !window.__a1Booted || activeModal || searchActive || !w || items.length < 2 || sl.hasAttribute('data-pending')) return defer();
             const i = Math.max(0, Math.min(items.length - 1, Math.round(sl.scrollLeft / w)));
@@ -4396,8 +4403,8 @@ async function changeOrderStatus(uid, orderId, newStatus) {
             defer();
         }, {threshold: 0.1}).observe(sl);
         document.addEventListener('visibilitychange', () => { held = false; defer(); });
-        window.addEventListener('pagehide', () => clearTimeout(timer));
-        window.addEventListener('pageshow', () => { held = false; align(); defer(); });
+        window.addEventListener('pagehide', () => { suspended = true; defer(); });
+        window.addEventListener('pageshow', () => { suspended = false; held = false; align(); defer(); });
         window.addEventListener('a1-ready', defer);
         if (reduced && reduced.addEventListener) reduced.addEventListener('change', defer);
         defer();

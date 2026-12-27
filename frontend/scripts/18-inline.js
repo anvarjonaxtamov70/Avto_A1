@@ -40,9 +40,12 @@
         dots.push(d);
       }
 
+      var lastIndex = -1;
       function update(){
         var w = slider.clientWidth || 1;
-        var idx = Math.round(slider.scrollLeft / w);
+        var idx = Math.max(0, Math.min(dots.length - 1, Math.round(slider.scrollLeft / w)));
+        if (idx === lastIndex) return;
+        lastIndex = idx;
         for(var i=0;i<dots.length;i++){
           dots[i].classList.toggle('active', i === idx);
           dots[i].setAttribute('aria-current', i === idx ? 'true' : 'false');

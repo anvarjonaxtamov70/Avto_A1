@@ -1054,10 +1054,10 @@ async function changeOrderStatus(uid, orderId, newStatus) {
     (function installHomeAutoplay(sl) {
         if (!sl || sl.__rotation) return;
         const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
-        let timer, held = false, visible = true, current = 0, width = sl.clientWidth;
+        let timer, suspended = false, held = false, visible = true, current = 0, width = sl.clientWidth;
     let running = null;
     function syncMotion() {
-        const next = visible && !document.hidden ? sl.children[current] : null;
+        const next = !suspended && visible && !document.hidden && !(reduced && reduced.matches) ? sl.children[current] : null;
         if (running === next) return;
         if (running) running.classList.remove('bm-running');
         running = next && next.classList.contains('bm-slide') ? next : null;
@@ -1074,10 +1074,10 @@ async function changeOrderStatus(uid, orderId, newStatus) {
         function defer() {
             clearTimeout(timer);
         syncMotion();
-            if (!held && visible && !document.hidden && !(reduced && reduced.matches)) timer = setTimeout(advance, 7000);
+            if (!suspended && !held && visible && !document.hidden && sl.children.length > 1 && !(reduced && reduced.matches)) timer = setTimeout(advance, 7000);
         }
         function advance() {
-            if (document.hidden || held || !visible || (reduced && reduced.matches)) return;
+            if (suspended || document.hidden || held || !visible || (reduced && reduced.matches)) return;
             const w = sl.clientWidth, items = sl.children;
             if (sl.querySelector('button:focus-visible') || !window.__a1Booted || activeModal || searchActive || !w || items.length < 2 || sl.hasAttribute('data-pending')) return defer();
             const i = Math.max(0, Math.min(items.length - 1, Math.round(sl.scrollLeft / w)));
@@ -1118,8 +1118,8 @@ async function changeOrderStatus(uid, orderId, newStatus) {
             defer();
         }, {threshold: 0.1}).observe(sl);
         document.addEventListener('visibilitychange', () => { held = false; defer(); });
-        window.addEventListener('pagehide', () => clearTimeout(timer));
-        window.addEventListener('pageshow', () => { held = false; align(); defer(); });
+        window.addEventListener('pagehide', () => { suspended = true; defer(); });
+        window.addEventListener('pageshow', () => { suspended = false; held = false; align(); defer(); });
         window.addEventListener('a1-ready', defer);
         if (reduced && reduced.addEventListener) reduced.addEventListener('change', defer);
         defer();

@@ -48,6 +48,7 @@
         }
         function productsReady(now) {
             if (window._catalogFresh) return true;
+            if (window.__a1CatalogReadFailed) return false;
             return !!window._catalogPaintedFromCache && (now - T0) >= CACHE_ENTER_MS;
         }
 
@@ -64,14 +65,16 @@
         }
         function paintStatus(now) {
             var el = now - T0;
-            if (el < STATUS_MS || !ensureStatus()) return;
+            var failed = window.__a1CatalogReadFailed && !window._catalogFresh;
+            if ((!failed && el < STATUS_MS) || !ensureStatus()) return;
             var w = document.getElementById('welcome-screen'); if (w) w.classList.add('wl-wait');
             var off = (typeof navigator.onLine === 'boolean' && !navigator.onLine);
             var txt = off ? 'Internet aloqasi yo\u2018q \u2014 ulanishni kutyapmiz\u2026'
                           : (el < 11000 ? 'Do\u2018kon tayyorlanmoqda\u2026' : 'Internet sust \u2014 biroz kuting\u2026');
+            if (failed && !off) txt = 'Katalogni yuklab bo‘lmadi. Qayta urinib ko‘ring.';
             if (statusTx.textContent !== txt) statusTx.textContent = txt;
             statusBox.classList.add('on');
-            if (el >= RETRY_MS) retryBtn.classList.add('on');
+            if (failed || el >= RETRY_MS) retryBtn.classList.add('on');
         }
 
         function finish() {
@@ -93,6 +96,7 @@
 
         var timer = setInterval(function () {
             var now = Date.now();
+            if (document.hidden) return;
             paintStatus(now);
             if (!registered || !dclAt || now < minUntil) return;
             if (!baseAt) {

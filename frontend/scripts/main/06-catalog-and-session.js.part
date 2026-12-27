@@ -68,6 +68,7 @@
     db.ref('products').once('value', (snap) => {
         // 🛡 Yangi ma'lumot keldi — kesh chizishi endi KERAK EMAS va
         //    ruxsat ETILMAYDI (aks holda eski holat ustiga yozib qo'yardi).
+        window.__a1CatalogReadFailed = false;
         window._catalogFresh = true;
         document.getElementById('loading-text').style.display = 'none';
         document.getElementById('content-area').classList.remove('hidden');
@@ -96,6 +97,10 @@
         updateCartBadge();
         if(activeModal === 'adminInventoryModal') renderAdminInventory();
         loadProductRatings(); // ⭐ Reytinglarni reviews bazasidan AVTOMAT hisoblab, kartalarga qo'shamiz
+    })?.catch(function () {
+        // A rejected read cannot become fresh without a new request.
+        // Never treat an explicit denial as an empty catalogue or a slow response.
+        if (!window._catalogFresh) window.__a1CatalogReadFailed = true;
     });
 
     // ⭐ MAHSULOT REYTINGLARINI AVTOMAT HISOBLASH
@@ -393,12 +398,14 @@ document.addEventListener('visibilitychange', function() {
         // ⚡ Zaif telefonda welcome'ni qisqartiramiz (admin/mijoz kutib qolmasin)
         var _weak = false;
         try { _weak = document.documentElement.classList.contains('pf-weak') || !!window.__perfLite; } catch(e){}
-        var _holdMs = _weak ? 1000 : 2900;
+        var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        var _holdMs = reduced ? 0 : (_weak ? 1000 : 2900);
         // ⚙️ Shesterna aylanib sekinlashgan payt — yengil "tik" haptic
-        if (!_weak) setTimeout(function(){
+        if (!_weak && !reduced) setTimeout(function(){
+            if (document.hidden) return;
             try { if (typeof tg !== 'undefined' && tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('soft'); } catch(e){}
         }, 1100);
-        var _fadeMs = _weak ? 350 : 750;
+        var _fadeMs = reduced ? 200 : (_weak ? 350 : 750);
 
         // Animatsiya tugagach VA ilova to'liq tayyor bo'lgach ochamiz (A1 BOOT GATE).
         // Ilgari bu qat'iy taymer edi — sekin internetda sahifa hali yuklanmay turib
@@ -412,8 +419,8 @@ document.addEventListener('visibilitychange', function() {
             }, _fadeMs);
             
             // Telefonni yengil titratib (Haptic), "Xush kelibsiz" signali beramiz
-            if (typeof tg !== 'undefined' && tg.HapticFeedback) {
-                tg.HapticFeedback.notificationOccurred('success');
+            if (!reduced && !document.hidden && typeof tg !== 'undefined' && tg && tg.HapticFeedback) {
+                try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
             }
         }); 
     }
