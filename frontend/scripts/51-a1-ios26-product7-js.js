@@ -141,9 +141,12 @@
     }
     function activeIdx() {
         var sl = $('pm-slider-wrapper'); if (!sl || !M) return;
-        var n = sl.querySelectorAll('.a7-slide').length, i = Math.round(sl.scrollLeft / (sl.clientWidth || 1));
-        var c = M.querySelector('.a7-count'); if (c && c.dataset.frame !== i + ':' + n) { c.dataset.frame = i + ':' + n; c.textContent = (i + 1) + ' / ' + n; c.classList.toggle('on', n > 1); }
-        M.querySelectorAll('.a7-th').forEach(function (b, k) { b.classList.toggle('on', k === i); });
+        var n = sl.querySelectorAll('.a7-slide').length;
+        var i = Math.max(0, Math.min(n - 1, Math.round(sl.scrollLeft / (sl.clientWidth || 1))));
+        var c = M.querySelector('.a7-count'); if (c && c.dataset.frame !== i + ':' + n) { c.dataset.frame = i + ':' + n; c.textContent = n ? (i + 1) + ' / ' + n : ''; c.classList.toggle('on', n > 1); }
+        M.querySelectorAll('.a7-th').forEach(function (b, k) { if (b.classList.contains('on') !== (k === i)) b.classList.toggle('on', k === i);
+            var current = k === i ? 'true' : 'false';
+            if (b.getAttribute('aria-current') !== current) b.setAttribute('aria-current', current); });
     }
 
     function priceCard(p) {

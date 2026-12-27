@@ -752,7 +752,9 @@ document.addEventListener('touchmove', function(e) {
     (function installCardImageWatchdog() {
         if (typeof IntersectionObserver !== 'function' || typeof Image !== 'function') return;
         const pending = new Map();
-        const attemptedImages = new WeakSet();
+        const attemptedImages = new WeakMap();
+        let suspended = false;
+        const inactive = () => suspended || (typeof document !== 'undefined' && document.hidden);
         const HEDGE_DELAY = 1500, PROBE_LIMIT = 28000, MAX_PROBES = 3;
         let inFlight = 0;
         function clearTimer(state) {
@@ -768,6 +770,7 @@ document.addEventListener('touchmove', function(e) {
             probe.removeAttribute('src');
         }
         function finish(img, state) {
+            if (pending.get(img) !== state) return;
             clearTimer(state); stopProbe(state);
             observer.unobserve(img);
             img.removeEventListener('load', state.loaded);
@@ -777,19 +780,19 @@ document.addEventListener('touchmove', function(e) {
         function loaded(img) { return img.complete && img.naturalWidth > 0; }
         function arm(img, state, delay) {
             clearTimer(state);
-            if (!state.visible || state.probe || state.attempted) return;
+            if (inactive() || !state.visible || state.probe || state.attempted) return;
             state.timer = setTimeout(function () {
                 state.timer = null;
                 if (!img.isConnected || loaded(img) || img.src !== state.original) {
                     finish(img, state); return;
                 }
-                if (!state.visible) return;
+                if (inactive() || !state.visible) return;
                 if (inFlight >= MAX_PROBES) { arm(img, state, 1000); return; }
                 const full = img.getAttribute('data-full');
                 const backup = full && _safeImg(full);
                 if (!backup || backup === img.src) { finish(img, state); return; }
                 state.attempted = true;
-                attemptedImages.add(img);
+                attemptedImages.set(img, state.original);
                 const probe = new Image();
                 state.probe = probe; inFlight++;
                 probe.decoding = 'async';
@@ -814,7 +817,7 @@ document.addEventListener('touchmove', function(e) {
                 if (state.visible) {
                     // Eager only once actually visible, not the whole catalog.
                     img.loading = 'eager';
-                img.fetchPriority = 'high';
+                    img.fetchPriority = 'high';
                     if (state.timer === null) arm(img, state, HEDGE_DELAY);
                 } else {
                     clearTimer(state);
@@ -822,13 +825,36 @@ document.addEventListener('touchmove', function(e) {
                 }
             });
         }, { threshold: 0.01 });
+        function syncPending() {
+            pending.forEach(function (state, img) {
+                if (!img.isConnected || loaded(img) || img.src !== state.original) return finish(img, state);
+                if (inactive()) {
+                    clearTimer(state);
+                    if (state.probe) {
+                        stopProbe(state);
+                        state.attempted = false;
+                        attemptedImages.delete(img);
+                    }
+                } else if (state.visible && state.timer === null) arm(img, state, HEDGE_DELAY);
+            });
+        }
+        if (typeof document !== 'undefined' && document.addEventListener)
+            document.addEventListener('visibilitychange', syncPending);
+        if (window.addEventListener) {
+            window.addEventListener('pagehide', () => { suspended = true; syncPending(); });
+            window.addEventListener('pageshow', () => { suspended = false; syncPending(); });
+        }
+        window._a1UnwatchImage = function (img) {
+            const state = pending.get(img);
+            if (state) finish(img, state);
+        };
         window._a1WatchCardImages = function (root) {
             pending.forEach(function (state, img) {
                 if (!img.isConnected || loaded(img) || img.src !== state.original) finish(img, state);
             });
             if (!root || !root.querySelectorAll) return;
             root.querySelectorAll('img.card-img-lazy[data-full], #pm-slider-wrapper img[data-full], #main-slider img[data-full], #pmz-img[data-full]').forEach(function (img) {
-                if (pending.has(img) || attemptedImages.has(img) || loaded(img) || !img.isConnected) return;
+                if (pending.has(img) || attemptedImages.get(img) === img.src || loaded(img) || !img.isConnected) return;
                 // Only the thumbnail stage is hedged; normal onerror fallback
                 // still handles the subsequent source failures.
                 const full = img.getAttribute('data-full');
@@ -2533,10 +2559,11 @@ function openProduct(id, mode) {
 
     function updateSliderDots() {
         let sw = document.getElementById('pm-slider-wrapper');
-        let idx = Math.round(sw.scrollLeft / sw.clientWidth);
-        document.querySelectorAll('#pm-slider-dots .pm-dot').forEach((d, i) => {
-            if(i === idx) d.classList.add('active'); else d.classList.remove('active');
-        });
+        const dots = document.getElementById('pm-slider-dots')?.children;
+        if (!sw || !dots?.length || !sw.clientWidth) return;
+        const idx = Math.max(0, Math.min(dots.length - 1, Math.round(sw.scrollLeft / sw.clientWidth)));
+        if (dots[idx].classList.contains('active')) return;
+        for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('active', i === idx);
     }
 
 window.searchProducts = () => {

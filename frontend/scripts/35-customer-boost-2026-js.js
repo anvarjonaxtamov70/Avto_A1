@@ -626,6 +626,7 @@
     });
 
     Z.img.addEventListener('load', function () {
+      if (!Z.el.classList.contains('open') || !Z.img.naturalWidth) return;
       Z.natW = Z.img.naturalWidth || 0;
       Z.natH = Z.img.naturalHeight || 0;
       resetTransform();
@@ -634,6 +635,7 @@
     // Katta rasm yuklanmasa: tekshirilgan original (ImgBB bo'lsa Worker /img),
     // u ham bo'lmasa brend placeholder. ImgBB xato rasmi hech qachon chiqmaydi.
     Z.img.addEventListener('error', function () {
+      if (!Z.el.classList.contains('open')) return;
       var raw = Z.srcs[Z.index];
       var step = Z.img.getAttribute('data-step') || '0';
       if (step === '0') {
@@ -846,6 +848,7 @@
   window._closeZoomOverlay = function () {
     if (!Z.el) return;
     Z.el.classList.remove('open');
+    if (window._a1UnwatchImage) window._a1UnwatchImage(Z.img);
     clearTimeout(Z.tapTimer); Z.lastTap = 0; Z.preview.hidden = true; Z.preview.removeAttribute('src');
     clearTimeout(Z.motionTimer);
     Z._pushed = false;

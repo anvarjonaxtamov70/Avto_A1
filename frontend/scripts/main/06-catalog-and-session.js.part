@@ -967,10 +967,11 @@ function openProduct(id, mode) {
 
     function updateSliderDots() {
         let sw = document.getElementById('pm-slider-wrapper');
-        let idx = Math.round(sw.scrollLeft / sw.clientWidth);
-        document.querySelectorAll('#pm-slider-dots .pm-dot').forEach((d, i) => {
-            if(i === idx) d.classList.add('active'); else d.classList.remove('active');
-        });
+        const dots = document.getElementById('pm-slider-dots')?.children;
+        if (!sw || !dots?.length || !sw.clientWidth) return;
+        const idx = Math.max(0, Math.min(dots.length - 1, Math.round(sw.scrollLeft / sw.clientWidth)));
+        if (dots[idx].classList.contains('active')) return;
+        for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('active', i === idx);
     }
 
 window.searchProducts = () => {
