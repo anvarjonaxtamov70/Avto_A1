@@ -66,7 +66,7 @@ const Haptics = {
     // =====================================
     // 📦 2. BAZA VA O'ZGARUVCHILAR
     // =====================================
-    let cart = {}; try { cart = JSON.parse(localStorage.getItem('avto_cart')) || {}; } catch(e) { localStorage.removeItem('avto_cart'); }
+    let cart = {};
     let productsDB = [], displayDB = [], historyStack = ['main-menu'], activeModal = null, searchActive = false, myOrders = [], wishlist = [], isDataLoaded = false;
     let myProfile = { name: userName, phone: urlPhone, address: botRegion !== "Noma'lum" ? botRegion : "" };
 
@@ -206,6 +206,9 @@ const Haptics = {
             }
         } catch (e) {}
 
+        var session = _openCartSession();
+        if (session && _userWatch && _userWatch.session === session) return;
+
         // Manual profil yozilib, Worker vaqtincha ishlamagan bo'lsa pending hodisa
         // Firebase UID bilan saqlanadi va keyingi ochilishlarda tasdiqlanguncha qayta
         // reconcile qilinadi. Endpoint deterministic bo'lgani uchun retry dublikat emas.
@@ -269,10 +272,15 @@ const Haptics = {
         }
 
         // 3. Savat va Tarixni tortib olish
-        db.ref('users/' + window.currentUser).on('value', (snap) => {
+        session = session || _openCartSession();
+        if (!session || session !== _cartSession || session.uid !== _cartUid() || _userWatch) return;
+        var watch = _userWatch = {session:session, ref:db.ref('users/' + session.uid)};
+        watch.fn = (snap) => {
+            if (_userWatch !== watch || session !== _cartSession || session.uid !== _cartUid()) return;
+            if (!snap.exists()) _acceptCart(session, null);
             if (snap.exists()) {
                 let data = snap.val(); 
-                cart = data.cart || {}; 
+                _acceptCart(session, data.cart);
                 myOrders = (window._toOrdersArray ? window._toOrdersArray(data.orders) : (data.orders || []));
                 wishlist = data.wishlist || [];
                 window.myOrders = myOrders; window.wishlist = wishlist; // Phase2 doim yangi ma'lumot o'qishi uchun
@@ -322,6 +330,11 @@ const Haptics = {
                     }, 50);
                 }
             }
+        };
+        watch.ref.on('value', watch.fn, function () {
+            if (_userWatch !== watch) return;
+            _userWatch = null;
+            _cartNotice("Hisob ma’lumotlari yuklanmadi. Ilovani qayta oching.");
         });
     }
 

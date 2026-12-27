@@ -135,3 +135,52 @@ function bootScenario({offline=false,hidden=false}={}) {
  }
 }
 console.log('Boot failure, cache timeout, visibility, retry, reduced motion and haptics passed');
+
+async function testCartSessions(){
+  const code=cut(html,'    // Cache quantities only.', '    function saveLocalWishlist');
+  const init=cut(html,'    async function initUserData()', '    // (generateOrderCode');
+  const disk=new Map([['avto_cart','{"foreign":1}']]);
+  let remote=null,writes=0,fail=false,hold,blocked=false,watch,subs=0,offs=0;
+  const ctx={cart:{},currentUser:'A',auth:'A',activeModal:null,updateCartBadge(){},
+    firebase:{auth:()=>({currentUser:{uid:ctx.auth}})},isAdmin:()=>false,
+    document:{getElementById:()=>null},tg:{initData:'demo'},isFromTelegram:false,
+    isDataLoaded:true,showToast(){},_updateVipStatus(){},setTimeout:()=>1,clearTimeout(){},
+    localStorage:{getItem(k){if(blocked) throw Error();return disk.get(k)},
+      setItem(k,v){if(blocked) throw Error();disk.set(k,v)}},
+    db:{ref:path=>({on(event,fn){subs++;watch=fn},off(event,fn){assert.equal(fn,watch);offs++},
+      async transaction(change,cb,local){
+        assert.equal(local,false);assert.equal(path,'users/'+ctx.auth+'/cart');
+        if(fail) throw Error('denied');
+        if(hold) await hold;
+        const value=change(remote);
+        if(value!==undefined){remote=value;writes++}
+        return {committed:value!==undefined,snapshot:{val:()=>remote}};
+      }})}};
+  ctx.window=ctx;
+  vm.runInNewContext(code+init,ctx);
+  const emit=(v,fn=watch)=>fn({exists:()=>!!v,child:()=>({val:()=>v}),val:()=>({cart:v})});
+  await ctx.initUserData();await ctx.initUserData();assert.equal(subs,1);
+  assert.equal(ctx.cart.foreign,undefined);
+  emit(null);
+  ctx.cart.x=1;ctx.saveLocalCart();ctx.cart.x=2;ctx.saveLocalCart();
+  emit(null);assert.equal(ctx.cart.x,2);await ctx._flushCart();assert.equal(writes,1);
+  fail=true;ctx.cart.x=3;ctx.saveLocalCart();await ctx._flushCart();
+  assert.equal(JSON.parse(disk.get('avto_cart:v2:A')).pending,true);
+  const stale=watch;
+  ctx.currentUser=ctx.auth='B';await ctx.initUserData();assert.equal(offs,1);
+  emit({x:99},stale);assert.equal(ctx.cart.x,undefined);
+  ctx.currentUser=ctx.auth='A';fail=false;await ctx.initUserData();assert.equal(ctx.cart.x,3);
+  emit(remote);await tick();assert.equal(remote.x,3);
+  let release;hold=new Promise(r=>release=r);
+  ctx.cart.x=4;ctx.saveLocalCart();const flushing=ctx._flushCart();await tick();
+  ctx.cart.x=5;ctx.saveLocalCart();release();await flushing;assert.equal(remote.x,5);
+  ctx.cart.x=6;ctx.saveLocalCart();remote={x:10};await ctx._flushCart();
+  assert.equal(remote.x,10);assert.equal(ctx.cart.x,10);
+  ctx.cart={};ctx.saveLocalCart();await ctx._flushCart();assert.equal(remote,null);
+  blocked=true;ctx.currentUser=ctx.auth='C';await ctx.initUserData();emit(null);
+  ctx.cart.y=1;ctx.saveLocalCart();ctx.auth='D';await ctx._flushCart();assert.equal(remote,null);
+  ctx.auth='C';await ctx._flushCart();assert.equal(remote.y,1);
+  assert.equal(ctx._cartCopy([null,2])[1],2);
+  console.log('Cart sessions, replay, conflicts, checkout, identity and storage passed');
+}
+testCartSessions().catch(e=>{console.error(e);process.exitCode=1});
