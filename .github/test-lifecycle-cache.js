@@ -79,3 +79,59 @@ main().catch(e=>{console.error(e);process.exitCode=1});
  assert.equal(img._thumb('http-invalid',200),'http-invalid');
  assert.equal(img._thumb('data:image/png;base64,abc',200),'data:image/png;base64,abc');
 }
+
+function bootScenario({offline=false,hidden=false}={}) {
+  let now=10,poll,loaded,finished=0,disconnected=false,reloads=0;
+  const nodes=[];
+  function element(){
+    const classes=new Set();
+    const node={classes,classList:{add:k=>classes.add(k),remove:k=>classes.delete(k),contains:k=>classes.has(k)},
+      appendChild(){},setAttribute(){},addEventListener(k,fn){this[k]=fn}};
+    nodes.push(node);return node;
+  }
+  const root=element(),screen=element();
+  const document={hidden,documentElement:root,querySelector:()=>null,getElementById:()=>screen,
+    createElement:element,addEventListener(k,fn){if(k==='DOMContentLoaded')loaded=fn}};
+  const window={requestAnimationFrame:fn=>fn()};
+  const ctx={window,document,navigator:{onLine:!offline},Date:{now:()=>now},location:{reload(){reloads++}},
+    MutationObserver:class {observe(){} disconnect(){disconnected=true}},
+    setInterval(fn){poll=fn;return 1},clearInterval(){},setTimeout(fn){fn()}};
+  vm.runInNewContext(block('a1-boot-gate'),ctx);
+  loaded();window.__a1WhenReady(1000,()=>finished++);
+  return {window,document,nodes,at(ms){now=10+ms;poll()},result(){return [finished,disconnected,reloads]}};
+}
+{
+ const attempt=bootScenario();
+ const read=cut(html,"    db.ref('products').once('value', (snap) => {","    // ⭐ MAHSULOT REYTINGLARINI");
+ vm.runInNewContext(read,{window:attempt.window,db:{ref:()=>({once:()=>({catch(fn){fn()}})})}});
+ attempt.window._catalogPaintedFromCache=true;
+ attempt.at(200);
+ const retry=attempt.nodes.find(n=>n.className==='wl-retry');
+ assert.ok(retry.classes.has('on'));retry.click();
+ attempt.at(9000);assert.deepEqual(attempt.result(),[0,false,1]);
+ const slow=bootScenario({offline:true});
+ slow.window._catalogPaintedFromCache=true;
+ slow.at(7900);assert.equal(slow.window.__a1Booted,false);
+ slow.at(8000);assert.deepEqual(slow.result(),[1,true,0]);
+ const fresh=bootScenario({hidden:true});
+ fresh.window._catalogFresh=true;fresh.at(1200);
+ assert.equal(fresh.window.__a1Booted,false);
+ fresh.document.hidden=false;fresh.at(1500);fresh.at(1600);
+ assert.deepEqual(fresh.result(),[1,true,0]);
+ const missing=bootScenario();missing.at(16000);
+ assert.ok(missing.nodes.find(n=>n.className==='wl-retry').classes.has('on'));
+ assert.equal(missing.window.__a1Booted,false);
+}
+{
+ const welcome=cut(html,'function startCinematicWelcome()', '// Ilova yuklanishi bilan ishga tushiramiz');
+ for (const [reduced,weak,hidden,hold,pulses] of [[true,false,false,0,0],[false,false,false,2900,2],[false,true,false,1000,1],[false,false,true,2900,0]]) {
+   let haptics=0;
+   const screen={style:{},classList:{add(){}}};
+   const ctx={document:{hidden,documentElement:{classList:{contains:()=>weak}},getElementById:()=>screen},
+     tg:{HapticFeedback:{impactOccurred(){haptics++},notificationOccurred(){haptics++}}},
+     window:{matchMedia:()=>({matches:reduced}),__a1WhenReady(ms,cb){assert.equal(ms,hold);cb()}},setTimeout(fn){fn()}};
+   vm.runInNewContext(welcome+';startCinematicWelcome()',ctx);
+   assert.equal(haptics,pulses);assert.equal(screen.style.display,'none');
+ }
+}
+console.log('Boot failure, cache timeout, visibility, retry, reduced motion and haptics passed');
