@@ -17,7 +17,7 @@ try{
   ok(!window.A8.store&&!window.A8.report,'lazy');
   ok($('#stories-list').tabIndex===0,'stories');
   ok(!$('#pm-title + .a8-entry')&&!A8.read&&!A8.save,'no vehicle controls or history');
-  ok(!document.body.textContent.includes('A1 Garaj'),'no garage');
+  ok(!document.body.innerText.includes('A1 Garaj'),'no garage');
   A8.load('store');A8.load('report');ok(!panel(),'no store or nonadmin report');
   const link=$('#main-menu .a8-entry button');
   ok(link&&all('#main-menu button').length===1,'only shared product');
