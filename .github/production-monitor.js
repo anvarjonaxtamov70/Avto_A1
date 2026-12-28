@@ -16,6 +16,20 @@ function backupStatus(runs, artifacts, now=Date.now()) {
 function pagesStatus(status,body) {
   return status===200&&body.includes('id="home-products"')&&body.includes('id="searchInput"')?null:'Pages response missing application markers';
 }
+function releaseStatus(html,expected) {
+  const tags=Array.from(html.matchAll(/<meta name="a1-revision" content="([a-f0-9]{40})">/g));
+  if(tags.length!==1||tags[0][1]!==expected) return 'Missing or stale Pages revision';
+  return null;
+}
+function coreAsset(html){
+  const tags=Array.from(html.matchAll(/<script\b[^>]*\bdata-a1-core="1" src="(assets\/js\/\d+-[a-zA-Z0-9-]+\.[a-f0-9]{10}\.js)"><\/script>/g));
+  return tags.length===1?tags[0][1]:null;
+}
+function assetStatus(path,status,body){
+  if(status!==200||!body||!path)return 'Core script unavailable';
+  const hash=require('node:crypto').createHash('sha256').update(body).digest('hex').slice(0,10);
+  return path.endsWith('.'+hash+'.js')?null:'Core script content mismatch';
+}
 function workerStatus(status,body) {
   return status===400&&body.includes("u noto'g'ri")?null:'Worker image proxy validation endpoint unexpected';
 }
@@ -35,12 +49,25 @@ async function request(url,check){
 async function main(){
   const repo=process.env.GITHUB_REPOSITORY;
   const failures=[];
+  const expected=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
+  const root="https://anvarjonaxtamov70.github.io/Avto_A1/";
+  let asset;
   const checks=await Promise.all([
-    request('https://anvarjonaxtamov70.github.io/Avto_A1/',pagesStatus),
+    request(root,(status,html)=>{
+      const error=pagesStatus(status,html)||releaseStatus(html,expected);
+      if(error)return error;
+      asset=coreAsset(html);
+      return asset?null:'Core script reference missing or ambiguous';
+    }),
     request('https://avtoa1bot.anvaraxtamov70.workers.dev/img',workerStatus)
   ]);
   for(const [i,label] of ['Pages','Worker'].entries()){
     if(checks[i])failures.push(label+': '+checks[i]);else console.log(label+': OK');
+  }
+  if(!checks[0]){
+    const error=await request(root+asset,(status,body)=>assetStatus(asset,status,body));
+    if(error)failures.push(error);
+    else console.log('Revision and core asset verified: '+expected);
   }
   try{
     const runs=api('repos/'+repo+'/actions/workflows/backup.yml/runs?per_page=30').workflow_runs;
@@ -52,5 +79,5 @@ async function main(){
   for(const failure of failures)console.error('::error::'+failure);
   if(failures.length)process.exitCode=1;
 }
-module.exports={backupStatus,pagesStatus,workerStatus};
+module.exports={releaseStatus,coreAsset,assetStatus,backupStatus,pagesStatus,workerStatus};
 if(require.main===module)main().catch(()=>{console.error('::error::Production monitor failed');process.exitCode=1;});

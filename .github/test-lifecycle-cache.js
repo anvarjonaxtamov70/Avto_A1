@@ -184,3 +184,36 @@ async function testCartSessions(){
   console.log('Cart sessions, replay, conflicts, checkout, identity and storage passed');
 }
 testCartSessions().catch(e=>{console.error(e);process.exitCode=1});
+
+async function testDeliveryAndDiagnostics(){
+  let count=0, fail=true, draws=0, listener;
+  const local={local:true}, remote={region:{district:[{name:'Branch'}]}};
+  const ctx={navigator:{onLine:false},BTS_BRANCHES:local,addEventListener(type,cb){listener=cb},
+    _coRender(){draws++},_dlvMethod:'bts',activeModal:'checkoutModal',hap(){},st:{bts:{}},
+    db:{ref(path){assert.equal(path,'bts_branches');return {once:async()=>{
+      count++; if(fail)throw Error('url?phone=private');return {val:()=>remote};
+    }}}}};
+  ctx.window=ctx;
+  const js=cut(html,'    window._lastErrors = window._lastErrors || [];','    function maybeToast()')+
+    cut(html,'var _a1BtsRead;', 'window._dlvMethod = null;')+
+    cut(html,'    var pinnedBranches = null,', '    function selRow(')+
+    cut(html,'    window._coBts = function','    /* ═══ 3)');
+  vm.runInNewContext(js,ctx);
+  assert.equal(count,0);
+  ctx.prepareBranches();ctx.prepareBranches();await tick();
+  assert.equal(count,1);assert.equal(ctx.BTS_BRANCHES,local);assert.equal(ctx._lastErrors[0].kind,'delivery');
+  ctx.displayedBranches=local;
+  ctx.prepareBranches();ctx._coBts('region','selected');fail=false;await tick();
+  assert.equal(count,2);assert.equal(draws,1);assert.equal(ctx.BTS_BRANCHES,remote);
+  assert.equal(ctx.btsData(),local);
+  ctx._coBts('region','');assert.equal(ctx.btsData(),remote);
+  await ctx._loadBtsBranches();assert.equal(count,2);
+  for(let i=0;i<25;i++)listener({target:{tagName:'IMG',src:'private'}});
+  ctx.record('error','private');ctx.record('private');
+  assert.equal(ctx._lastErrors.length,10);
+  assert.ok(ctx._lastErrors.every(x=>x.offline));
+  assert.ok(!JSON.stringify(ctx._lastErrors).includes('private'));
+  assert.equal(ctx._lastErrors[9].kind,'error');
+  console.log('Deferred delivery reads, retry, pinned branch indexes and bounded private diagnostics passed');
+}
+testDeliveryAndDiagnostics().catch(e=>{console.error(e);process.exitCode=1});

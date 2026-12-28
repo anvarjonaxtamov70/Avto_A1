@@ -19,3 +19,16 @@ assert.equal(workerStatus(400,"u noto'g'ri"),null);
 assert.notEqual(workerStatus(502,"u noto'g'ri"),null);
 assert.notEqual(workerStatus(400,'other'),null);
 console.log('Production monitoring: backup freshness, failed runs, artifact integrity metadata, Pages and Worker response checks passed');
+
+const {releaseStatus,coreAsset,assetStatus}=require('./production-monitor.js');
+const rev='a'.repeat(40),tag='<meta name="a1-revision" content="'+rev+'">';
+assert.equal(releaseStatus(tag,rev),null);
+for(const h of ['',tag+tag,tag.replace(rev,'b'.repeat(40))])assert.ok(releaseStatus(h,rev));
+const body='console.log("sinov")',hash=require('node:crypto').createHash('sha256').update(body).digest('hex').slice(0,10);
+const path='assets/js/13-script.'+hash+'.js',script='<script data-a1-core="1" src="'+path+'"></script>';
+assert.equal(coreAsset(script),path);
+for(const invalid of [script+script,script.replace(path,'https://example.org/script.js'),script.replace(path,'../script.js'),''])assert.equal(coreAsset(invalid),null);
+assert.equal(assetStatus(path,200,body),null);
+assert.ok(assetStatus(path,200,body+'x'));
+assert.ok(assetStatus(path,404,body));
+console.log('Release revision, core URL and asset integrity passed');

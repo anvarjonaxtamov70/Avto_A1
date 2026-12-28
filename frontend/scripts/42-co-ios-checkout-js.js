@@ -150,7 +150,17 @@
         document.body.appendChild(m);
         return m;
     }
-    function btsData() { return window.BTS_BRANCHES || {}; }
+    // Options store indexes. Pin the displayed directory once a region is selected.
+    var pinnedBranches = null, displayedBranches = null;
+    function btsData() { return pinnedBranches || window.BTS_BRANCHES || {}; }
+    function prepareBranches() {
+        if (!window._loadBtsBranches) return;
+        var before = btsData();
+        window._loadBtsBranches().then(function (after) {
+            if (before === after || pinnedBranches || window._dlvMethod !== 'bts') return;
+            if (typeof activeModal !== 'undefined' && activeModal === 'checkoutModal') window._coRender();
+        });
+    }
     function selRow(label, icon, color, value, options, onchange, off) {
         return '<label class="co-row co-sel' + (off ? ' is-off' : '') + '"><span class="co-ic" style="--ic:' + color + '">' + icon + '</span><span class="co-t">' + label + '</span>' +
             '<span class="co-v' + (value ? ' gold' : '') + '">' + (value ? E(value) : 'Tanlang') + '</span>' + CHEV +
@@ -184,6 +194,7 @@
             '</div>';
         } else {
             var D = btsData(), b = st.bts;
+            displayedBranches = D;
             var regs = Object.keys(D);
             var dists = b.region && D[b.region] ? Object.keys(D[b.region]) : [];
             var brs = (b.region && b.district && D[b.region] && D[b.region][b.district]) ? D[b.region][b.district] : [];
@@ -228,6 +239,7 @@
             return;
         }
         if (window._dlvMethod !== 'bts') window._dlvMethod = 'courier';
+        prepareBranches();
         ensureModal('checkoutModal', 'Rasmiylashtirish', 'i-truck');
         window._coRender();
         openModal('checkoutModal');
@@ -245,7 +257,7 @@
     window._coToggleSmq = function () { st.smq = !st.smq; hap('selection'); window._coRender(); };
     window._coToggleCb = function () { if (window._cbSetOn) window._cbSetOn(!cbOn()); hap('selection'); window._coRender(); };
     window._coBts = function (k, v) {
-        if (k === 'region') { st.bts = { region: v, district: '', branch: '' }; }
+        if (k === 'region') { pinnedBranches = v ? (displayedBranches || btsData()) : null; st.bts = { region: v, district: '', branch: '' }; }
         else if (k === 'district') { st.bts.district = v; st.bts.branch = ''; }
         else st.bts.branch = v;
         hap('selection'); window._coRender();
