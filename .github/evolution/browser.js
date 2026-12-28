@@ -65,6 +65,9 @@ try{
   go('contact');ok(window.targetModal==='contactModal','contact');
   $('[name=q]').value='NONMATCHxyz567X';$('form.a8-query').requestSubmit();
   ok($('.a8-state'),'empty');go('reset');go('refresh');
+  click('#main-menu .a8-entry button');await until('.a8-detail');
+  ok($('#a8Panel h2').textContent==='Радиатор','shared product');
+  go('back');
   const previous=window.productsDB;
   window.productsDB=Array.from({length:10021},(_,i)=>({id:i+1,name:'Detal '+(i+1),stock:2,price:i+1}));
   go('refresh');ok(all('.a8-card').length===24,'paging cap');
@@ -72,7 +75,7 @@ try{
   const body=$('.a8-body');body.scrollTop=body.scrollHeight;const y=body.scrollTop;
   go('detail',43);go('back');ok(all('.a8-card').length===48&&Math.abs($('.a8-body').scrollTop-y)<=1,'return position');
   ok(document.activeElement.dataset.key==='43','return focus');
-  window.productsDB=previous;go('reset');
+  window.productsDB=previous;go('refresh');
   window.currentUser='next';ok(!A8.read().queries.length&&!A8.read().cars.length,'isolation');
   window.currentUser='test';window.priv=true;
   click('#adminModal .a8-entry button');await until('select[name=report]');layout('report');
