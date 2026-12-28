@@ -8,7 +8,7 @@ function uid(){
   }catch{return ''}
 }
 function admin(){return !!(uid()&&w.isAdmin?.())}
-const paths={store:base.store,report:base.report},jobs={};
+const paths={report:base.report},jobs={};
 function fetchPage(k){
   if(!jobs[k])jobs[k]=new Promise((ok,fail)=>{
     const tag=d.createElement('script');tag.src=paths[k];
@@ -18,29 +18,11 @@ function fetchPage(k){
   }).catch(err=>{delete jobs[k];throw err});
   return jobs[k];
 }
-function read(){
-  const owner=uid(),empty={cars:[],recent:[],queries:[],compare:[]};
-  if(!owner)return empty;
-  try{
-    const raw=JSON.parse(localStorage.getItem('a8/'+owner)||'{}');
-    for(const key of Object.keys(empty))if(Array.isArray(raw[key]))
-      empty[key]=raw[key].filter(v=>key==='cars'?typeof v?.model==='string':typeof v==='string').slice(0,30);
-  }catch{}
-  return empty;
-}
-function save(data,owner){
-  if(!owner||uid()!==owner)return false;
-  try{localStorage.setItem('a8/'+owner,JSON.stringify(data));return true}catch{return false}
-}
-const text={store:'A1 Garaj',report:'Savdo va ombor'};
+const text={report:'Savdo va ombor'};
 let host,serial=0;
 function load(k,tab,key){
-  if(k==='report'&&!admin())return;
+  if(k!=='report'||!admin())return;
   const owner=uid(),token=++serial;
-  if(k==='store'&&tab==='detail'&&host?.style.display==='none'&&w._modalStack){
-    const prev=w._modalStack.lastIndexOf('a8Panel');
-    if(prev!==-1)w._modalStack.splice(prev,1);
-  }
   if(!host){
     host=d.createElement('section');host.id='a8Panel';host.className='modal-standard';host.role='dialog';
     host.setAttribute('aria-modal','true');host.setAttribute('aria-label','Avto A1');host.style.display='none';d.body.appendChild(host);
@@ -62,7 +44,7 @@ function load(k,tab,key){
     const retry=d.createElement('button');retry.textContent='Qayta urinish';retry.onclick=()=>load(k,tab,key);p.appendChild(retry);
   });
 }
-w.A8={uid,admin,read,save,load};
+w.A8={uid,admin,load};
 function mount(el,where,title,action,other){
   if(!el)return;
   const bar=d.createElement('div');bar.className='a8-entry';
@@ -71,22 +53,7 @@ function mount(el,where,title,action,other){
   if(other)other(bar);
   if(where==='first')el.prepend(bar);else el.after(bar);
 }
-mount(by('main-menu'),'first','A1 Garaj',()=>load('store','all'),bar=>{
-  for(const [title,tab] of [['Mos qismlar','fit'],['Ko‘rilgan','recent']]){
-    const btn=d.createElement('button');btn.type='button';btn.textContent=title;
-    btn.onclick=()=>load('store',tab);bar.appendChild(btn);
-  }
-});
 mount(by('auth-detail'),'after','Savdo va ombor',()=>load('report'));
-const buy=by('pm-buy-btn');
-if(buy){
-  mount(by('pm-title'),'after','Moslik va taqqoslash',()=>load('store','detail',buy.dataset.id));
-  new MutationObserver(()=>{
-    const owner=uid(),key=buy.dataset.id;
-    if(!owner||!key)return;
-    const data=read();data.recent=[key,...data.recent.filter(v=>v!==key)].slice(0,20);save(data,owner);
-  }).observe(buy,{attributes:true,attributeFilter:['data-id']});
-}
 const stories=by('stories-list');
 if(stories){
   stories.setAttribute('role','region');stories.setAttribute('aria-label','Stories');stories.tabIndex=0;
@@ -102,7 +69,7 @@ try{let before=uid();w.firebase.auth().onAuthStateChanged(()=>{
 for(const id of ['add-desc','edit-desc']){
   const field=by(id);if(!field)continue;
   const help=d.createElement('details');help.className='a8-help';
-  help.innerHTML='<summary>Garaj uchun xususiyatlar</summary><p>Tavsifga faqat tekshirilgan ma’lumotni yozing. Har belgini alohida qatordan boshlang. Yil uchun 4 raqam yoki oraliq kiriting. OEM kodlarini vergul bilan ajrating.</p>';
+  help.innerHTML='<summary>Mahsulot xususiyatlari</summary><p>Tavsifga faqat tekshirilgan ma’lumotni yozing. Har belgini alohida qatordan boshlang. Yil uchun 4 raqam yoki oraliq kiriting. OEM kodlarini vergul bilan ajrating.</p>';
   for(const k of ['Ishlab chiqaruvchi','OEM','Shtrix-kod','Turi','Kafolat','Dvigatel','Modifikatsiya','Yoqilg‘i','Yil']){
     const btn=d.createElement('button');btn.type='button';btn.textContent=k;btn.onclick=()=>{
       if(!admin())return;
@@ -118,6 +85,13 @@ for(const id of ['add-desc','edit-desc']){
 const shared=new URLSearchParams(location.search).get('a1part');
 if(shared&&/^\d{1,16}$/.test(shared)){
   const btn=d.createElement('button');btn.type='button';btn.textContent='Ulashilgan detalni ochish';
-  btn.onclick=()=>load('store','detail',shared);by('main-menu')?.querySelector('.a8-entry')?.prepend(btn);
+  btn.onclick=()=>{
+    const item=w.productsDB?.find(p=>p&&String(p.id)===shared&&!p.is_draft&&!p.hidden&&p.active!==false);
+    if(!item||typeof w.openProduct!=='function'){
+      btn.textContent='Detal topilmadi · Qayta tekshirish';return;
+    }
+    w.openProduct(item.id);
+  };
+  const bar=d.createElement('div');bar.className='a8-entry';bar.appendChild(btn);by('main-menu')?.prepend(bar);
 }
 })(window,document);

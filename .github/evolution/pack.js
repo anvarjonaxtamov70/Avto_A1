@@ -10,10 +10,9 @@ module.exports=function pack(site){
     fs.writeFileSync(path.join(site,target),src);
     return target;
   }
-  const store=write('garage',['parts.js','shared.js','store.js']);
   const report=write('stockdesk',['parts.js','shared.js','report.js','desk.js']);
-  const boot=write('entry',['boot.js']);
+  const boot=write('entry',['boot.js','lookup.js']);
   const css=source('ui.css');
   if(/<\/style/i.test(css))throw Error('Invalid CSS');
-  return '<style id="a8-style">'+css+'</style><script data-store="'+store+'" data-report="'+report+'" src="'+boot+'"></script>';
+  return '<style id="a8-style">'+css+'</style><script data-report="'+report+'" src="'+boot+'"></script>';
 };

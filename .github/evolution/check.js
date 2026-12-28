@@ -5,8 +5,8 @@ const html=read('../../index.html');
 const js=id=>html.split('<script id="'+id+'">')[1].split('</script>')[0];
 const ctx={A8:{},productsDB:[],console};
 ctx.window=ctx;
-vm.runInNewContext(js('smart-search-2026-js')+'\n'+read('parts.js')+'\n'+read('report.js'),ctx);
-const {prepare,fit,select}=ctx.A8Parts;
+vm.runInNewContext(js('smart-search-2026-js')+'\n'+read('lookup.js')+'\n'+read('parts.js')+'\n'+read('report.js'),ctx);
+const {prepare}=ctx.A8Parts;
 const {analyse,subset,day}=ctx.A8Report;
 const tree=[{brand:'gaz',title:'GAZ',models:[{slug:'gazel-next',name:'Gazel Next'},{slug:'gazel-eski',name:'Gazel Eski'}]},
  {brand:'chevrolet',title:'Chevrolet',models:[{slug:'chevy-cobalt',name:'Cobalt'}]}];
@@ -23,25 +23,14 @@ const products=[
 ];
 ctx.productsDB=products;
 const all=prepare(products,tree);
-const q=(opts)=>Array.from(select(all,opts,ctx._smartMatch),x=>+x.key);
 assert.equal(all.length,6);
-assert.equal(fit(all[0],car),'yes');
-for(const [k,v] of Object.entries({engine:'E',year:2023,fuel:'Dizel',modification:'B'}))assert.equal(fit(all[0],{...car,[k]:v}),'no',k);
-assert.equal(fit(all[1],car),'unknown');
-assert.equal(fit(all[2],car),'unknown');
-assert.equal(fit(all[0],{model:car.model}),'unknown');
-assert.equal(fit(prepare([{id:1,name:'x',fitments:[{model:'gazel-next',yearFrom:2015,yearTo:2024,engine:'ZMZ 405',modification:'A',fuel:'Benzin'}]}],tree)[0],car),'yes');
-assert.deepEqual(q({tab:'fit',car}),[1]);
-assert.deepEqual(q({tab:'model',car}),[1,2]);
-assert.deepEqual(q({tab:'promo'}),[1]);
-assert.equal(q({tab:'popular'})[0],1);
-assert.deepEqual(q({tab:'new'}),[7,1]);
-assert.deepEqual(q({tab:'recent',keys:['4','2']}),[4,2]);
-assert.deepEqual(q({tab:'saved',keys:['2']}),[2]);
-assert.deepEqual(q({available:true,sort:'asc'}),[4,3,1]);
-assert.equal(q({sort:'desc'})[0],7);
-for(const [query,expected] of [['radiator',1],['радиатор',1],['radiatr',1],['maslo',2],['456-22',1],['0011234567891',1],['223A',1],['Поршень',4]])assert.equal(q({query})[0],expected,query);
-assert.equal(all[0].p.manufacturer,'Sinov');assert.equal(all[0].p.partType,'Analog');assert.equal(all[0].p.warranty,'Sinov muddati');
+const q=value=>Array.from(ctx._smartMatch(value),x=>x.id);
+for(const [query,expected] of [['radiator',1],['радиатор',1],['radiatr',1],['maslo',2],['456-22',1],['0011234567891',1],['223A',1],['Поршень',4]])assert.equal(q(query)[0],expected,query);
+for(const [key,val] of Object.entries({barcode:123456,barcodes:['AB-123456'],sku:'SKU 123456',oem:['456/123456'],article:'123456'})){
+  const item={id:8,name:'Test',[key]:val};products.push(item);
+  assert.deepEqual(q(String(val)),[8]);item.hidden=true;assert.ok(!q(String(val)).includes(8));products.pop();
+}
+const oldDesc=products[0].desc;products[0].desc='OEM: 00-7890';assert.deepEqual(q('007890'),[1]);assert.deepEqual(q('45622'),[]);products[0].desc=oldDesc;
 assert.equal(all[2].available,6);assert.equal(all[2].amount,80);assert.equal(all[4].available,null);
 const delivered=(date,items,total)=>({status:'yetkazildi',date,items,total});
 const users={a:{orders:[delivered('28.12.2026',{'1||Next':8,'1||Eski':1,3:1},100),delivered('22/12/2026',{2:1},50),delivered('2026-12-21',{2:1},100),delivered('01.10.2026',{4:2},140),{status:'kutilmoqda',total:400,items:{4:20},date:'28.12.2026'},{status:'bekor_qilingan',total:9999,date:'28.12.2026',items:{1:500}}]},b:{orders:{x:delivered('01.01.2026',{7:2},800),bad:delivered('31.02.2026',{1:999},999)}}};
@@ -61,15 +50,15 @@ assert.deepEqual(ids('never'),[5]);assert.deepEqual(ids('A'),[1,2]);assert.deepE
 assert.equal(analyse(all,{},now).growth,null);
 const huge=Array.from({length:10021},(_,i)=>({id:i+1,name:'Detal '+i,price:i,stock:i%10,category:'gazel-next-motor',code:'ITEM-'+i}));
 const many=prepare(huge,tree);
-assert.equal(many.length,10021);assert.equal(select(many,{query:'ITEM-10020'})[0].key,'10021');
+assert.equal(many.length,10021);ctx.productsDB=huge;assert.deepEqual(q('ITEM-10020'),[10021]);ctx.productsDB=products;
 assert.equal(analyse(many,{},now).rows.length,10021);
-console.log('Garage filters, model fit, 10021 products and delivered-only inventory arithmetic passed');
+console.log('Native catalog identifiers, 10021 products and delivered-only inventory arithmetic passed');
 
 const pack=require('./pack.js'),monitor=require('../production-monitor.js');
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'a8-check-'));
 try{
   const entry=pack(temp);
-  const paths=monitor.pageAssets(entry);assert.equal(paths.length,3);
+  const paths=monitor.pageAssets(entry);assert.equal(paths.length,2);assert.ok(!entry.includes('data-store='));
   for(const p of paths){
     const body=fs.readFileSync(path.join(temp,p),'utf8');
     new vm.Script(body);assert.equal(monitor.assetStatus(p,200,body),null);
