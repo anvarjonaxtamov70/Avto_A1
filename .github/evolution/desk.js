@@ -55,7 +55,7 @@ function report(root,tab,key,current){
     try{
       const snapshot=await w._getUsersSnap();
       if(job!==rev||!valid())return;
-      data=analyse(prepare(w.productsDB,w.CATALOG_TREE),snapshot.val()||{});
+      data=analyse(prepare(w.productsDB),snapshot.val()||{});
       draw();
     }catch{
       if(job===rev&&valid())root.innerHTML=title('Savdo va ombor')+'<p class="a8-state a8-error" role="alert">Hisobot yuklanmadi.</p>'+B('reload','Qayta urinish');

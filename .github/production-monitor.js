@@ -30,7 +30,7 @@ function adminAsset(html){
   return tags.length===1?tags[0][1]:null;
 }
 function pageAssets(html){
-  const match=html.match(/<script data-store="(assets\/js\/garage\.[a-f0-9]{10}\.js)" data-report="(assets\/js\/stockdesk\.[a-f0-9]{10}\.js)" src="(assets\/js\/entry\.[a-f0-9]{10}\.js)"><\/script>/);
+  const match=html.match(/<script data-report="(assets\/js\/stockdesk\.[a-f0-9]{10}\.js)" src="(assets\/js\/entry\.[a-f0-9]{10}\.js)"><\/script>/);
   return match?match.slice(1):[];
 }
 function assetStatus(path,status,body){
@@ -65,7 +65,7 @@ async function main(){
       const error=pagesStatus(status,html)||releaseStatus(html,expected);
       if(error)return error;
       pages=pageAssets(html);
-      if(!pages.length)return 'Garage or reporting module missing';
+      if(!pages.length)return 'Reporting module or launcher missing';
       admin=adminAsset(html);
       if(!admin)return "Admin script reference missing or ambiguous";
       asset=coreAsset(html);
@@ -79,7 +79,7 @@ async function main(){
   if(!checks[0]){
     const results=await Promise.all(pages.map(p=>request(root+p,(status,body)=>assetStatus(p,status,body))));
     if(results.some(Boolean))failures.push('On-demand page integrity failed');
-    else console.log('Garage, stockdesk and launcher verified');
+    else console.log('Stockdesk and launcher verified');
     const adminError=await request(root+admin,(status,body)=>assetStatus(admin,status,body));
     if(adminError)failures.push('Admin script verification failed');
     else console.log('Admin asset verified');
