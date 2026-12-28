@@ -1,9 +1,9 @@
 (function(w){
 'use strict';
-const {str,list,models,prepare,fit,select}=w.A8Parts;
+const {str,list,models,prepare,fit,assess,select}=w.A8Parts;
 const {esc,number,sum,button:B,title,options,row,notice,motion,pager}=w.A8.ui;
 const tabs=[['all','Barchasi'],['model','Model'],['fit','Mos qismlar'],['popular','Ommabop'],['promo','Aksiya'],['new','Yangilar'],['recent','Ko‘rilgan'],['saved','Saqlangan']];
-const labels={unknown:'Aniqlashtiring',yes:'Katalogga mos',no:'Mos emas'};
+const labels={unknown:'Aniqlashtiring',yes:'Katalogga mos',no:'Farq bor'};
 const imageUrls=p=>[...new Set([...list(p.images),p.img].filter(v=>typeof v==='string'&&/^https:\/\/[^/\s]+\/\S+$/i.test(v)))].slice(0,16);
 const code=x=>str(x.p.code||x.p.article||x.p.sku);
 const money=x=>x.amount?sum(x.amount)+(x.p.product_type==='razmerli'?' dan':''):'Narxni so‘rang';
@@ -43,12 +43,26 @@ function store(root,tab='all',key,current){
     $('.a8-body').scrollTop=0;
     root.querySelector('[data-do="'+(back?'back':'exit')+'"]')?.focus({preventScroll:true});
   };
-  function carForm(){
+  let removed=null,fromPart=null;
+  function vehiclePanel(){
+    if(!car)return '<section class="a8-garage"><small>MENING GARAJIM</small><h2>Qaysi mashina uchun?</h2><p>Modelni tanlang. Yil va dvigatel bo‘yicha moslikni tekshiring.</p>'+B('car','＋ Avtomobil tanlash','','primary')+'</section>';
+    let total=0,yes=0;
+    for(const x of all)if(x.matched.has(car.model)){total++;if(fit(x,car)==='yes')yes++}
+    return '<section class="a8-garage"><small>FAOL AVTOMOBIL</small><h2>'+esc(carName(car.model))+'</h2><p>'+
+      esc([car.year||'Yil kiritilmagan',car.engine||'Dvigatel kiritilmagan',car.modification,car.fuel].filter(Boolean).join(' · '))+
+      '</p><div class="a8-actions">'+B('car','Avtomobillar · '+db.cars.length)+B('editCar','Tahrirlash',0)+'</div>'+
+      '<div class="a8-totals">'+esc(total)+' ta model bo‘yicha · '+esc(yes)+' ta katalogga mos</div></section>';
+  }
+  function carForm(index=-1){
     screen='car';
+    const editing=db.cars[index];
     const makes=[...new Map(cars.map(m=>[m.brand,m.make]))];
-    shell('Avtomobillarim','<p class="a8-caption">GARAJ · '+db.cars.length+'/8</p>'+
-      db.cars.map((c,i)=>'<div class="a8-actions">'+B('choose',vehicle(c),i,'',i===0)+B('removeCar','O‘chirish',i)+'</div>').join('')+
-      '<form id="a8Car"><h2>Avtomobil qo‘shish</h2>'+
+    const garage='<p class="a8-caption">GARAJ · '+db.cars.length+'/8</p>'+
+      (removed?'<div class="a8-actions" role="status">Avtomobil o‘chirildi.'+B('undoCar','Tiklash')+'</div>':'')+
+      db.cars.map((c,i)=>'<div class="a8-saved">'+B('choose',(i?'':'✓ ')+vehicle(c),i,'',i===0)+'<div class="a8-actions">'+B('editCar','Tahrirlash',i)+B('removeCar','O‘chirish',i)+'</div></div>').join('');
+    if(!editing&&db.cars.length>=8){shell('Avtomobillarim',garage+'<p>Garaj to‘ldi. Yangi mashina uchun joy bo‘shating.</p>',true);return}
+    shell(editing?'Tahrirlash':'Avtomobillarim',(editing?'':garage)+
+      '<form id="a8Car"><h2>'+(editing?'Avtomobil ma’lumotlari':'Avtomobil qo‘shish')+'</h2>'+
       '<label>Marka<select required name="brand">'+options([['','Markani tanlang'],...makes])+'</select></label>'+
       '<label>Model<select required name="model"><option value="">Modelni tanlang</option></select></label>'+
       '<label>Yil<input name="year" type="number" inputmode="numeric" min="1900" max="'+(new Date().getFullYear()+1)+'" placeholder="Masalan, 2022"></label>'+
@@ -59,13 +73,24 @@ function store(root,tab='all',key,current){
       '<button class="primary">Garajga saqlash</button></form>',true);
     const form=$('form');
     form.elements.brand.onchange=()=>{form.elements.model.innerHTML=options([['','Modelni tanlang'],...cars.filter(m=>m.brand===form.elements.brand.value).map(m=>[m.slug,m.name])])};
+    if(editing){
+      form.elements.brand.value=editing.brand;form.elements.brand.onchange();
+      for(const k of ['model','year','engine','modification','fuel'])form.elements[k].value=editing[k]??'';
+    }
     form.onsubmit=e=>{
       e.preventDefault();if(!current())return;
       const v=Object.fromEntries(new FormData(form));
       if(!cars.some(x=>x.slug===v.model&&x.brand===v.brand))return;
-      if(db.cars.some(c=>vehicle(c)===vehicle(v)))return notice(root,'Bu avtomobil garajda bor.',true);
-      if(db.cars.length>=8)return notice(root,'Avval bitta avtomobilni o‘chiring.',true);
-      db.cars.unshift(v);car=v;tab='model';query='';scroll=0;home();persist();
+      for(const k of Object.keys(v))v[k]=v[k].trim().replace(/\s+/g,' ');
+      const fingerprint=c=>['brand','model','year','engine','modification','fuel'].map(k=>str(c[k]).toLowerCase().replace(/\s+/g,'')).join('|');
+      if(db.cars.some((c,i)=>i!==index&&fingerprint(c)===fingerprint(v)))return notice(root,'Bu avtomobil garajda bor.',true);
+      if(!editing&&db.cars.length>=8)return notice(root,'Avval bitta avtomobilni o‘chiring.',true);
+      if(editing)db.cars[index]=v;else db.cars.unshift(v);
+      removed=null;car=db.cars[0];
+      if(fromPart){const x=fromPart;fromPart=null;persist();return detail(x)}
+      tab='model';scroll=0;
+      if(index>0)carForm();else home();
+      persist();
     };
   }
   function card(x){
@@ -93,7 +118,7 @@ function store(root,tab='all',key,current){
   }
   function home(back=false){
     screen='list';
-    shell('Garaj', '<div class="a8-actions">'+B('car',car?vehicle(car):'＋ Avtomobil tanlang','','a8-car')+B('compared','Taqqoslash · '+db.compare.length)+'</div>'+
+    shell('Garaj', vehiclePanel()+'<div class="a8-actions">'+B('compared','Taqqoslash · '+db.compare.length)+'</div>'+
       '<form class="a8-query"><input name="q" type="search" aria-label="Detal izlash" placeholder="Nom, OEM, artikul, shtrix-kod" value="'+esc(query)+'" autocomplete="off" maxlength="80"><button aria-label="Izlash">→</button></form>'+
       (db.queries.length?'<div class="a8-rail">'+db.queries.map((q,i)=>B('query',q,i)).join('')+B('clearQuery','Tarixni tozalash')+'</div>':'')+
       '<div class="a8-rail" aria-label="Katalog filtrlari">'+tabs.map(([k,v])=>B('tab',v,k,'',tab===k)).join('')+'</div>'+
@@ -132,10 +157,12 @@ function store(root,tab='all',key,current){
     if(owner)persist();
     const p=x.p,urls=imageUrls(p);
     const variants=p.product_type==='razmerli'||x.matched.size>1;
-    const quick=!variants&&x.available>0&&x.amount>0&&fit(x,car)!=='no';
+    const check=assess(x,car);
+    const quick=!variants&&x.available>0&&x.amount>0&&(!car||check.state==='yes');
     const desc=str(p.descUz||p.desc);
     shell('Detal','<div class="a8-detail">'+(urls.length?'<button type="button" data-do="zoom" aria-label="Rasmni kengaytirish">'+gallery(x,true)+'<small>1 / '+urls.length+' · Kattalashtirish</small></button>':'')+
       '<h2 lang="ru">'+esc(x.name)+'</h2><div class="a8-actions"><strong class="a8-price">'+esc(money(x))+'</strong>'+badge(x)+'</div>'+
+      (car?'<aside class="a8-reason"><strong>'+esc(vehicle(car))+'</strong><p>'+esc(check.reason)+'</p>'+(check.edit?B('editCar','Ma’lumotni to‘ldirish',0):'')+'</aside>':'')+
       '<p lang="uz">'+esc(desc&&desc!=='Tavsif kiritilmagan'?desc:'Tavsif kiritilmagan. Sotuvchidan batafsil ma’lumot oling.')+'</p>'+
       '<div class="a8-actions">'+B('reviews',rating(x))+B('share','Telegramda ulashish')+'</div>'+
       '<h3>Xususiyatlar</h3>'+facts(x)+
@@ -152,8 +179,8 @@ function store(root,tab='all',key,current){
   function add(x,el){
     const p=w.productsDB?.find(p=>p&&String(p.id)===x?.key);
     const live=prepare([p],tree)[0];
-    if(!live||live.p.product_type==='razmerli'||live.matched.size>1||live.available<=0||!live.amount||live.amount!==x.amount||fit(live,car)==='no'){
-      refresh();detail(lookup.get(x.key));notice(root,'Narx yoki qoldiqni qayta tekshiring.',true);return;
+    if(!live||live.p.product_type==='razmerli'||live.matched.size>1||live.available<=0||!live.amount||live.amount!==x.amount||(car&&fit(live,car)!=='yes')){
+      refresh();detail(lookup.get(x.key));notice(root,'Narx, qoldiq yoki moslikni qayta tekshiring.',true);return;
     }
     if(!owner||!current())return notice(root,'Avval hisobga kiring.',true);
     const model=live.matched.size?carName([...live.matched][0]):'Universal';
@@ -168,10 +195,18 @@ function store(root,tab='all',key,current){
     if(!current())return;
     const a=b.dataset.do,k=b.dataset.key,x=lookup.get(k);
     switch(a){
-      case 'back':home(true);motion($('[data-list]'),[{opacity:.55},{opacity:1}]);return;
+      case 'back':if(fromPart){const x=fromPart;fromPart=null;return detail(x)}home(true);motion($('[data-list]'),[{opacity:.55},{opacity:1}]);return;
       case 'car':return carForm();
-      case 'removeCar':db.cars.splice(+k,1);car=db.cars[0];carForm();persist();return;
-      case 'choose':db.cars.unshift(...db.cars.splice(+k,1));car=db.cars[0];tab='model';query='';scroll=0;home();persist();return;
+      case 'editCar':fromPart=screen==='detail'?selected:null;if(db.cars[+k])carForm(+k);return;
+      case 'removeCar':
+        if(!db.cars[+k])return;
+        removed={at:+k,value:db.cars.splice(+k,1)[0]};car=db.cars[0];
+        if(!car&&['fit','model'].includes(tab))tab='all';
+        carForm();persist();return;
+      case 'undoCar':
+        if(!removed||db.cars.length>=8)return;
+        db.cars.splice(removed.at,0,removed.value);removed=null;car=db.cars[0];carForm();persist();return;
+      case 'choose':removed=null;db.cars.unshift(...db.cars.splice(+k,1));car=db.cars[0];tab='model';scroll=0;home();persist();return;
       case 'refresh':{
         const previous=lookup;refresh();renderList();
         for(const btn of root.querySelectorAll('[data-do=detail]')){

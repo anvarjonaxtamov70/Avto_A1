@@ -62,26 +62,38 @@ function prepare(products,tree){
   return out;
 }
 // Categories prove a model association only. Unspecified technical fields never count as confirmed.
-function fit(x,v){
-  if(!v?.model)return 'unknown';
-  if(!x.matched.has(v.model))return x.explicit.length&&x.p.fitmentsComplete===true?'no':'unknown';
-  const rules=x.explicit.filter(r=>r.model===v.model);
-  const verdict=(rules.length?rules:[x.p]).map(r=>{
-    let missing=!!r.uncertainYear;
-    for(const k of ['engine','fuel','modification']){
-      if(!str(r[k])&&!str(v[k]))continue;
-      if(!str(r[k])||!str(v[k]))missing=true;
-      else if(norm(r[k])!==norm(v[k]))return 'no';
-    }
+function assess(x,v){
+  if(!v?.model)return {state:'unknown',reason:'Avtomobilni tanlang.'};
+  const rules=x.explicit.filter(r=>str(r.model)===v.model);
+  if(!rules.length&&x.explicit.length&&x.p.fitmentsComplete===true)
+    return {state:'no',reason:'Model sotuvchi bergan to‘liq ro‘yxatda yo‘q.'};
+  if(!x.matched.has(v.model))return {state:'unknown',reason:'Bu model uchun katalogda ma’lumot yo‘q.'};
+  if(!rules.length&&x.explicit.length)return {state:'unknown',reason:'Bu model uchun alohida moslik ma’lumoti yo‘q.'};
+  const results=(rules.length?rules:[x.p]).map(r=>{
+    const need=[],absent=[],wrong=[];
     const lo=natural(r.yearFrom??r.year),hi=natural(r.yearTo??r.year);
-    if(v.year||lo||hi){
-      if(!v.year||(!lo&&!hi))missing=true;
-      else if((lo&&+v.year<lo)||(hi&&+v.year>hi))return 'no';
+    const year=n=>n>=1900&&n<=9999;
+    if(r.uncertainYear||(!lo&&!hi)||(str(r.yearFrom)&&!year(lo))||(str(r.yearTo)&&!year(hi))||
+       (lo&&hi&&lo>hi)||(lo&&!year(lo))||(hi&&!year(hi)))absent.push('yil');
+    else if(!year(natural(v.year)))need.push('yil');
+    else if((lo&&+v.year<lo)||(hi&&+v.year>hi))wrong.push('yil');
+    for(const [k,label] of [['engine','dvigatel'],['fuel','yoqilg‘i'],['modification','modifikatsiya']]){
+      if(!norm(r[k])&&!norm(v[k])&&k!=='engine')continue;
+      if(!norm(r[k]))absent.push(label);
+      else if(!norm(v[k]))need.push(label);
+      else if(norm(r[k])!==norm(v[k]))wrong.push(label);
     }
-    return missing?'unknown':'yes';
+    if(wrong.length)return {state:'no',reason:'Katalog bilan farq bor — '+wrong.join(', ')+'.'};
+    if(need.length||absent.length)return {state:'unknown',reason:[
+      need.length?'Garajda to‘ldiring — '+need.join(', ')+'.':'',
+      absent.length?'Katalogda aniqlanmagan — '+absent.join(', ')+'.':''
+    ].filter(Boolean).join(' '),edit:!!need.length};
+    return {state:'yes',reason:'Model, yil va dvigatel katalogga mos. Xariddan oldin OEM kodini solishtiring.'};
   });
-  return verdict.includes('yes')?'yes':verdict.includes('unknown')?'unknown':'no';
+  return results.find(a=>a.state==='yes')||results.find(a=>a.state==='unknown')||
+    (results.length===1?results[0]:{state:'no',reason:'Katalogdagi variantlarning hech biri to‘liq mos kelmadi.'});
 }
+function fit(x,v){return assess(x,v).state}
 function select(all,opt,match){
   const q=norm(opt.query),rank=new Map();
   if(q&&match)match(opt.query).forEach((p,i)=>rank.set(id(p),i));
@@ -115,5 +127,5 @@ function select(all,opt,match){
   });
   return rows;
 }
-w.A8Parts={list,str,norm,natural,stock,price,models,prepare,fit,select};
+w.A8Parts={list,str,norm,natural,stock,price,models,prepare,fit,assess,select};
 })(window);

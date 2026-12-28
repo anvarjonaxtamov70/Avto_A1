@@ -44,6 +44,12 @@ try{
   ok(all('.a8-card').length===2,'model');
   go('car');field('brand','chevrolet');field('model','chevy-cobalt');$('#a8Car').requestSubmit();
   ok(A8.read().cars.length===2,'two vehicles');go('car');go('choose',1);
+  go('car');go('editCar',1);ok($('[name=model]').value==='chevy-cobalt','prefill');
+  field('year','2024');$('#a8Car').requestSubmit();
+  ok(+A8.read().cars[1].year===2024&&A8.read().cars[0].model==='gazel-next','edit inactive');
+  go('removeCar',0);ok(A8.read().cars.length===1,'remove');go('undoCar');
+  ok(A8.read().cars[0].model==='gazel-next','restore');go('choose',0);
+  go('detail',2);ok($('.a8-reason')&&!$('[data-do=add]'),'missing metadata');go('back');
   go('tab','fit');ok(all('.a8-card').length===1&&$('.a8-fit.yes'),'fit');
   ok($('.a8-indicator'),'menu indicator');
   go('tab','promo');ok($('.a8-card'),'promo');go('tab','all');
