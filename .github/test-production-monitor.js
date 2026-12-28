@@ -40,3 +40,5 @@ assert.equal(adminAsset(tagAdmin),named);
 assert.equal(assetStatus(named,200,body),null);
 for(const h of ['',tagAdmin+tagAdmin,tagAdmin.replace(named,'../admin.js')])assert.equal(adminAsset(h),null);
 require('./test-admin-split.js');
+
+require('./evolution/check.js');

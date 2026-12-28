@@ -138,7 +138,7 @@ async function main() {
   const admin=split.finish();
   const end=out.lastIndexOf('</body>');
   if(end<0)throw Error('Missing body end');
-  out=out.slice(0,end)+admin.loader+out.slice(end);
+  out=out.slice(0,end)+admin.loader+require("./evolution/pack.js")(SITE)+out.slice(end);
   fs.writeFileSync(path.join(SITE,admin.name),admin.code);
   console.log('Admin split bytes:',Buffer.byteLength(admin.code),'loader:',Buffer.byteLength(admin.loader));
   const revision=process.env.GITHUB_SHA;
