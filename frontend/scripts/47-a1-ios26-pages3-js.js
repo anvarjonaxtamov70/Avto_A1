@@ -159,7 +159,7 @@
         });
 
         var active = function () { try { return typeof searchActive !== 'undefined' && !!searchActive; } catch (e) { return false; } };
-        var wasOn = false;
+        var wasOn = false, searchSession = 0;
         var sync = function () {
             var on = active();
             var empty = inp.value.trim() === '';
@@ -168,6 +168,7 @@
             body.classList.toggle('a1-srch', on);
             body.classList.toggle('a1s-empty', on && empty);
             if (on && !wasOn) {
+                searchSession++;
                 paintHead(); paintPanel();
                 var sc = box.closest('.container') || document.scrollingElement;
                 try { if (sc) sc.scrollTop = 0; } catch (e) {}
@@ -212,8 +213,9 @@
             inp.blur(); body.classList.remove('search-focused');
             // pushState qilingan qidiruv holatini to'g'ri yopamiz (Telegram BackButton bilan bir xil yo'l)
             if (active()) {
+                var closingSession = searchSession;
                 try { history.back(); } catch (e) {}
-                setTimeout(function () { if (active()) { try { window.exitSearch(); } catch (e) {} } sync(); }, 260);
+                setTimeout(function () { if (searchSession !== closingSession) return; if (active()) { try { window.exitSearch(); } catch (e) {} } sync(); }, 260);
             } else sync();
         });
         sync();

@@ -132,6 +132,9 @@
 
       move(el,false,12,()=>el.remove());
     },
+    section(el,back){
+      if(el)move(el,true,back?-9:12);
+    },
     product(el){
       const info=el.querySelector('.pm-info-section');
       if(info)move(info,true,8);

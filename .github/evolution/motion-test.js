@@ -120,6 +120,34 @@ function stories(id){
   }
   el.remove();
 }
+async function navigation(){
+  const low=make('adminModal','modal-standard'),high=make('adminOrdersModal','modal-standard');
+  low.style.display='flex';
+  body.append(low);await flush();sample(low,true);
+  high.style.display='flex';low.style.display='none';body.append(high);
+  await flush();
+  if(!reduced()){
+    ok(getComputedStyle(low).opacity==='1'&&visible(low),'storefront exposed');
+    ok(getComputedStyle(high).opacity==='0','top entry');
+    for(const a of low.getAnimations())if(a.onfinish)a.onfinish();
+  }
+  sample(high,true);
+  ok(!visible(low),'lower not released');
+  high.style.display='none';low.style.display='flex';await flush();
+  ok(getComputedStyle(low).opacity==='1','backdrop on return');
+  sample(high,false);low.remove();high.remove();
+  const area=make('content-area');body.append(area);
+  for(const id of sectionIds){
+    const el=make(id,'animate-slide-up');area.append(el);
+    for(const back of [false,true]){A1Motion.section(el,back);sample(el,true)}
+    el.remove();
+  }
+  area.remove();
+  const card=make('productModal'),info=make('','pm-info-section');
+  card.append(info);body.append(card);card.style.display='flex';await flush();sample(card,true);
+  A1Motion.product(card);sample(info,true);card.remove();
+  body.dataset.sections=String(sectionIds.length);
+}
 async function run(){
   ok(routes.length===61&&new Set(routes).size===61,'inventory');
   const results=[];
@@ -139,5 +167,6 @@ async function run(){
     }catch(e){body.dataset.fault=(body.dataset.fault||'')+id+' '+e.message+'; '}
   }
   body.dataset.motion=String(results.length);
+  await navigation();
 }
 window.onload=()=>run().catch(e=>body.dataset.fault=e.message);

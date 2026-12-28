@@ -2968,7 +2968,7 @@ window.clearAppCache = () => {
     if (document.fonts && document.fonts.ready) {
         document.fonts.ready.then(() => _recalcNavIndicator(60));
     }
-    function showSection(id) { document.querySelectorAll('#content-area > div').forEach(d => { d.classList.add('hidden'); d.classList.remove('animate-slide-up'); }); let t = document.getElementById(id); if (t && window._a1FillGrid) { try { window._a1FillGrid(t); } catch(e){} } if(t) { t.classList.remove('hidden'); t.classList.add('animate-slide-up'); } if (historyStack[historyStack.length - 1] !== id) { historyStack.push(id); window.history.pushState({ section: id }, ""); } let sC = document.querySelector('.slider-container'); if(sC) sC.style.display = (id === 'main-menu') ? 'block' : 'none'; if(searchActive) exitSearch(); updateBtns(); }
+    function showSection(id) { document.querySelectorAll('#content-area > div').forEach(d => { d.classList.add('hidden'); d.classList.remove('animate-slide-up'); }); let t = document.getElementById(id); if (t && window._a1FillGrid) { try { window._a1FillGrid(t); } catch(e){} } if(t) { t.classList.remove('hidden'); t.classList.add('animate-slide-up'); if (window.A1Motion && !searchActive && historyStack[historyStack.length-1] !== id) window.A1Motion.section(t, false); } if (historyStack[historyStack.length - 1] !== id) { historyStack.push(id); window.history.pushState({ section: id }, ""); } let sC = document.querySelector('.slider-container'); if(sC) sC.style.display = (id === 'main-menu') ? 'block' : 'none'; if(searchActive) exitSearch(); updateBtns(); }
     function showCatalog() { if(activeModal) closeModal(); updateNav('nav-catalog'); showSection('katalog-menu'); }
        function showProfile() { 
     if(activeModal) closeModal(); 
@@ -4167,7 +4167,7 @@ async function changeOrderStatus(uid, orderId, newStatus) {
                 }
             });
             var sh = document.getElementById('coSheet');
-            if (sh) { sh.classList.remove('open', 'on', 'show'); sh.style.display = 'none'; setTimeout(function () { sh.style.display = ''; }, 400); }
+            if (sh) { sh.classList.remove('open', 'on', 'show'); sh.style.display = 'none'; }
             activeModal = null;
             if (Array.isArray(window._modalStack)) window._modalStack.length = 0;
             document.body.style.overflow = '';
@@ -4487,6 +4487,7 @@ async function changeOrderStatus(uid, orderId, newStatus) {
                 document.getElementById(pId).classList.remove('hidden');
                 if (_a1f) { try { if (window._catDecorateVisible) window._catDecorateVisible(); } catch(e){} }
                 document.getElementById(pId).classList.add('animate-slide-up');
+                if (window.A1Motion) window.A1Motion.section(document.getElementById(pId), true);
                 let sC = document.querySelector('.slider-container');
                 if(sC) sC.style.display = (pId === 'main-menu') ? 'block' : 'none';
                 if(pId === 'profile-section') updateNav('nav-profile');

@@ -9,7 +9,13 @@ module.exports=function check({temp,styles,read}){
     return source.slice(i,source.indexOf('\n    }',i)+6);
   }
   const story=['anim','openAnim','hideNow','insHideNow','openInsights'].map(fn).join('\n');
+  const catalog=read('../../index.html').split('var CATALOG_TREE = [')[1].split('];')[0];
+  const sections=['main-menu','katalog-menu','profile-section','wishlist-section','my-orders-section','aksessuar-parts',
+    ...Array.from(catalog.matchAll(/modelsSection: '([^']+)'/g),m=>m[1]),
+    ...Array.from(catalog.matchAll(/slug: '([^']+)'/g),m=>m[1]+'-parts')];
+  assert.ok(sections.length>=6&&new Set(sections).size===sections.length);
   const mocks=`
+    const sectionIds=${JSON.stringify(sections)};
     const S={},INS={},STATS={},DATA={},W={history:{pushState(){}}},noop=()=>{};
     const tierLow=()=>false,tierHigh=()=>true,cardEl=()=>S.card,cleanup=()=>{S.open=S.closing=false};
     const insBuild=noop,catName=noop,loadStats=noop,hap=noop,insRender=noop,
@@ -26,6 +32,6 @@ module.exports=function check({temp,styles,read}){
     const dom=execFileSync('google-chrome',args,{encoding:'utf8',maxBuffer:8e6,timeout:30000,stdio:['ignore','pipe','pipe']});
     const attr=dom.match(/<body[^>]*>/)[0];
     console.log('Motion fixtures',width,attr);
-    assert.ok(attr.includes('data-motion="63"'),attr);
+    assert.ok(attr.includes('data-motion="63"')&&attr.includes('data-sections="'+sections.length+'"')&&!attr.includes('data-fault'),attr);
   }
 };

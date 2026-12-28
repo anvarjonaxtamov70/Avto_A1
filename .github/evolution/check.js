@@ -92,7 +92,7 @@ try{
       '</script>'+entry+'<script>'+read('browser.js')+'</script></body></html>';
     const keyboardPage=path.join(temp,'keyboard.html');
     fs.writeFileSync(keyboardPage,'<!doctype html><html lang="uz">'+styles+'<style>'+read('ui.css')+
-      '</style><body><script>'+read('keyboard-test.js')+'</script><script>'+read('keyboard.js')+'</script></body></html>');
+      '</style><body><script>'+read('keyboard-test.js')+'</script><script>'+read('motion.js')+'</script><script>'+read('keyboard.js')+'</script></body></html>');
     fs.writeFileSync(page,fixture);
     for(const width of [320,430,1280]){
       const args=['--headless','--disable-gpu','--disable-background-networking','--user-data-dir='+temp+'/chrome'+width,'--virtual-time-budget=9000','--window-size='+width+',820','--dump-dom','file://'+page+'?a1part=1'];
