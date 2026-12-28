@@ -86,6 +86,7 @@ async function main() {
   const src = fs.readFileSync(FILE, 'utf8');
   fs.mkdirSync(path.join(SITE, ASSET_DIR), { recursive: true });
 
+  const split=require("./admin-split.js").makeSplit();
   let out = '', pos = 0, sIdx = 0;
   const st = { jsIn: 0, jsOut: 0, cssIn: 0, cssOut: 0, ext: 0, extBytes: 0, failed: [], comments: 0 };
   const re = /<!--[\s\S]*?-->|<script\b([^>]*)>([\s\S]*?)<\/script>|<style\b([^>]*)>([\s\S]*?)<\/style>/gi;
@@ -121,6 +122,7 @@ async function main() {
       code = body;                                            // asl holicha qoladi
     }
     st.jsOut += code.length;
+    if (split.take(attrs,code)) continue;
     if (code.length > EXTERNAL_MIN) {
       const hash = crypto.createHash('sha256').update(code).digest('hex').slice(0, 10);
       const name = ASSET_DIR + '/' + String(sIdx).padStart(2, '0') + '-' + slug(attrs) + '.' + hash + '.js';
@@ -133,6 +135,12 @@ async function main() {
     }
   }
   out += src.slice(pos);
+  const admin=split.finish();
+  const end=out.lastIndexOf('</body>');
+  if(end<0)throw Error('Missing body end');
+  out=out.slice(0,end)+admin.loader+out.slice(end);
+  fs.writeFileSync(path.join(SITE,admin.name),admin.code);
+  console.log('Admin split bytes:',Buffer.byteLength(admin.code),'loader:',Buffer.byteLength(admin.loader));
   const revision=process.env.GITHUB_SHA;
   if (revision && /^[a-f0-9]{40}$/.test(revision)) {
     out=out.replace('<head>', '<head>\n    <meta name="a1-revision" content="'+revision+'">');
