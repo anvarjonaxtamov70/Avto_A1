@@ -25,6 +25,10 @@ function coreAsset(html){
   const tags=Array.from(html.matchAll(/<script\b[^>]*\bdata-a1-core="1" src="(assets\/js\/\d+-[a-zA-Z0-9-]+\.[a-f0-9]{10}\.js)"><\/script>/g));
   return tags.length===1?tags[0][1]:null;
 }
+function adminAsset(html){
+  const tags=Array.from(html.matchAll(/<script data-a1-admin="(assets\/js\/admin\.[a-f0-9]{10}\.js)">/g));
+  return tags.length===1?tags[0][1]:null;
+}
 function assetStatus(path,status,body){
   if(status!==200||!body||!path)return 'Core script unavailable';
   const hash=require('node:crypto').createHash('sha256').update(body).digest('hex').slice(0,10);
@@ -51,11 +55,13 @@ async function main(){
   const failures=[];
   const expected=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
   const root="https://anvarjonaxtamov70.github.io/Avto_A1/";
-  let asset;
+  let asset,admin;
   const checks=await Promise.all([
     request(root,(status,html)=>{
       const error=pagesStatus(status,html)||releaseStatus(html,expected);
       if(error)return error;
+      admin=adminAsset(html);
+      if(!admin)return "Admin script reference missing or ambiguous";
       asset=coreAsset(html);
       return asset?null:'Core script reference missing or ambiguous';
     }),
@@ -65,6 +71,9 @@ async function main(){
     if(checks[i])failures.push(label+': '+checks[i]);else console.log(label+': OK');
   }
   if(!checks[0]){
+    const adminError=await request(root+admin,(status,body)=>assetStatus(admin,status,body));
+    if(adminError)failures.push('Admin script verification failed');
+    else console.log('Admin asset verified');
     const error=await request(root+asset,(status,body)=>assetStatus(asset,status,body));
     if(error)failures.push(error);
     else console.log('Revision and core asset verified: '+expected);
@@ -79,5 +88,5 @@ async function main(){
   for(const failure of failures)console.error('::error::'+failure);
   if(failures.length)process.exitCode=1;
 }
-module.exports={releaseStatus,coreAsset,assetStatus,backupStatus,pagesStatus,workerStatus};
+module.exports={adminAsset,releaseStatus,coreAsset,assetStatus,backupStatus,pagesStatus,workerStatus};
 if(require.main===module)main().catch(()=>{console.error('::error::Production monitor failed');process.exitCode=1;});

@@ -32,3 +32,11 @@ assert.equal(assetStatus(path,200,body),null);
 assert.ok(assetStatus(path,200,body+'x'));
 assert.ok(assetStatus(path,404,body));
 console.log('Release revision, core URL and asset integrity passed');
+
+const {adminAsset}=require('./production-monitor.js');
+const named='assets/js/admin.'+hash+'.js';
+const tagAdmin='<script data-a1-admin="'+named+'"></script>';
+assert.equal(adminAsset(tagAdmin),named);
+assert.equal(assetStatus(named,200,body),null);
+for(const h of ['',tagAdmin+tagAdmin,tagAdmin.replace(named,'../admin.js')])assert.equal(adminAsset(h),null);
+require('./test-admin-split.js');
