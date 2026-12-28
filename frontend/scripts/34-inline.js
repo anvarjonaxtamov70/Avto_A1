@@ -64,18 +64,20 @@
     var lastToastAt = 0;
     var TOAST_GAP = 30000;
 
-    function record(kind, msg, extra) {
-        try {
-            window._lastErrors.push({
-                kind: kind,
-                msg: String(msg || '').slice(0, 300),
-                where: String((extra && extra.where) || '').slice(0, 200),
-                at: new Date().toISOString()
-            });
-            if (window._lastErrors.length > 10) window._lastErrors.shift();
-            if (window._dwarn) window._dwarn('[xato/' + kind + ']', msg, extra || '');
-        } catch (e) {}
+    // Keep coarse diagnostics in memory only. Never retain error text, URLs or IDs.
+    function record(kind) {
+        if (typeof kind !== 'string' || !/^(error|promise|image|video|script|catalog|cart|delivery)$/.test(kind)) return;
+        var ring = window._lastErrors;
+        ring.push({kind:kind, at:new Date().toISOString(), offline:navigator.onLine === false});
+        if (ring.length > 10) ring.splice(0,ring.length-10);
     }
+    window._a1Fault = record;
+    window.addEventListener('error', function (event) {
+        var tag = event.target && event.target.tagName;
+        if (tag === 'IMG') record('image');
+        if (tag === 'VIDEO') record('video');
+        if (tag === 'SCRIPT') record('script');
+    }, true);
 
     function maybeToast() {
         try {
@@ -95,16 +97,12 @@
             // Rasm/skript YUKLANMASA — bu boshqa hodisa (`e.target` bor).
             // Rasmlar uchun allaqachon alohida fallback bor, takrorlamaymiz.
             if (e && e.target && e.target !== window && e.target.tagName) return;
-            record('error', (e && e.message) || 'noma\'lum xato', {
-                where: e ? ((e.filename || '') + ':' + (e.lineno || 0)) : ''
-            });
+            record('error');
             maybeToast();
         });
 
         window.addEventListener('unhandledrejection', function (e) {
-            var r = e && e.reason;
-            var msg = (r && (r.message || r.code)) || String(r || 'promise rad etildi');
-            record('promise', msg, {});
+            record('promise');
             maybeToast();
         });
     } catch (e) {}

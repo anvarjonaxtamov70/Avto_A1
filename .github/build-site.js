@@ -105,7 +105,7 @@ async function main() {
       continue;
     }
 
-    const attrs = m[1] || '', body = m[2] || '';
+    let attrs = m[1] || '', body = m[2] || '';
     if (/\bsrc\s*=/.test(attrs) || /\btype\s*=\s*"(?!text\/javascript)/i.test(attrs) || !body.trim()) {
       out += whole; continue;                                 // tashqi / JSON / bo'sh
     }
@@ -125,6 +125,7 @@ async function main() {
       const hash = crypto.createHash('sha256').update(code).digest('hex').slice(0, 10);
       const name = ASSET_DIR + '/' + String(sIdx).padStart(2, '0') + '-' + slug(attrs) + '.' + hash + '.js';
       fs.writeFileSync(path.join(SITE, name), code);
+      if (body.includes('window.AVTO_BUILD =')) attrs += ' data-a1-core="1"';
       st.ext++; st.extBytes += code.length;
       out += '<script' + attrs + ' src="' + name + '"></script>';
     } else {
@@ -132,6 +133,11 @@ async function main() {
     }
   }
   out += src.slice(pos);
+  const revision=process.env.GITHUB_SHA;
+  if (revision && /^[a-f0-9]{40}$/.test(revision)) {
+    out=out.replace('<head>', '<head>\n    <meta name="a1-revision" content="'+revision+'">');
+    if(!out.includes('name="a1-revision"')||!out.includes('data-a1-core="1" src=')) throw Error('Release markers missing');
+  }
   fs.writeFileSync(FILE, out);
 
   const kb = (n) => (n / 1024).toFixed(0) + ' KB';
