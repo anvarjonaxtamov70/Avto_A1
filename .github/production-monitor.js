@@ -29,6 +29,10 @@ function adminAsset(html){
   const tags=Array.from(html.matchAll(/<script data-a1-admin="(assets\/js\/admin\.[a-f0-9]{10}\.js)">/g));
   return tags.length===1?tags[0][1]:null;
 }
+function pageAssets(html){
+  const match=html.match(/<script data-store="(assets\/js\/garage\.[a-f0-9]{10}\.js)" data-report="(assets\/js\/stockdesk\.[a-f0-9]{10}\.js)" src="(assets\/js\/entry\.[a-f0-9]{10}\.js)"><\/script>/);
+  return match?match.slice(1):[];
+}
 function assetStatus(path,status,body){
   if(status!==200||!body||!path)return 'Core script unavailable';
   const hash=require('node:crypto').createHash('sha256').update(body).digest('hex').slice(0,10);
@@ -55,11 +59,13 @@ async function main(){
   const failures=[];
   const expected=execFileSync("git",["rev-parse","HEAD"],{encoding:"utf8"}).trim();
   const root="https://anvarjonaxtamov70.github.io/Avto_A1/";
-  let asset,admin;
+  let asset,admin,pages;
   const checks=await Promise.all([
     request(root,(status,html)=>{
       const error=pagesStatus(status,html)||releaseStatus(html,expected);
       if(error)return error;
+      pages=pageAssets(html);
+      if(!pages.length)return 'Garage or reporting module missing';
       admin=adminAsset(html);
       if(!admin)return "Admin script reference missing or ambiguous";
       asset=coreAsset(html);
@@ -71,6 +77,9 @@ async function main(){
     if(checks[i])failures.push(label+': '+checks[i]);else console.log(label+': OK');
   }
   if(!checks[0]){
+    const results=await Promise.all(pages.map(p=>request(root+p,(status,body)=>assetStatus(p,status,body))));
+    if(results.some(Boolean))failures.push('On-demand page integrity failed');
+    else console.log('Garage, stockdesk and launcher verified');
     const adminError=await request(root+admin,(status,body)=>assetStatus(admin,status,body));
     if(adminError)failures.push('Admin script verification failed');
     else console.log('Admin asset verified');
@@ -88,5 +97,5 @@ async function main(){
   for(const failure of failures)console.error('::error::'+failure);
   if(failures.length)process.exitCode=1;
 }
-module.exports={adminAsset,releaseStatus,coreAsset,assetStatus,backupStatus,pagesStatus,workerStatus};
+module.exports={pageAssets,adminAsset,releaseStatus,coreAsset,assetStatus,backupStatus,pagesStatus,workerStatus};
 if(require.main===module)main().catch(()=>{console.error('::error::Production monitor failed');process.exitCode=1;});
