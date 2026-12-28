@@ -51,7 +51,7 @@ try{
   ok(all('.a8-compare article').length===2,'compare');layout('comparison');go('back');
   const query=$('[name=q]');query.value='radiatr';query.form.requestSubmit();
   ok(A8.read().queries[0]==='radiatr','history');go('detail',1);layout('detail');
-  for(const phrase of ['Радиатор','Sovitish','456/22','Sinov','Analog','Gazel Next','Shaxsiy','Sinov muddati','Sotuvda bor','4,5','ZMZ 405'].filter(x=>x!=='Shaxsiy'&&x!=='4,5'))ok(panel().textContent.includes(phrase),phrase);
+  for(const phrase of ['Радиатор','Sovitish','456/22','Sinov','Analog','Gazel Next','Sinov muddati','Sotuvda bor','4,5','ZMZ 405'])ok(panel().textContent.includes(phrase),phrase);
   ok($('[data-do=reviews]').textContent.includes('sharh'),'review');
   go('zoom');ok(window.zoomed===2,'zoom');
   go('share');ok(window.link.includes('t.me/share/url')&&decodeURIComponent(window.link).includes('a1part=1'),'share');

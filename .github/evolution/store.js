@@ -102,7 +102,7 @@ function store(root,tab='all',key,current){
       '<div class="a8-actions">'+B('notifs','Xabarlar')+B('cart','Savatga o‘tish','','primary')+'</div>');
     const input=$('[name=q]');
     input.oninput=()=>{clearTimeout(delay);query=input.value;delay=setTimeout(renderList,130)};
-    $('form').onsubmit=e=>{e.preventDefault();remember();home();};
+    $('form').onsubmit=e=>{e.preventDefault();query=input.value;remember();home();};
     $('[name=sort]').onchange=e=>{sort=e.target.value;renderList()};
     renderList();
     const active=$('[data-do=tab][aria-pressed=true]');
