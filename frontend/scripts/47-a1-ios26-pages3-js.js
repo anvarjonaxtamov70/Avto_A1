@@ -159,7 +159,7 @@
         });
 
         var active = function () { try { return typeof searchActive !== 'undefined' && !!searchActive; } catch (e) { return false; } };
-        var wasOn = false;
+        var wasOn = false, searchSession = 0;
         var sync = function () {
             var on = active();
             var empty = inp.value.trim() === '';
@@ -168,17 +168,21 @@
             body.classList.toggle('a1-srch', on);
             body.classList.toggle('a1s-empty', on && empty);
             if (on && !wasOn) {
+                searchSession++;
                 paintHead(); paintPanel();
                 var sc = box.closest('.container') || document.scrollingElement;
                 try { if (sc) sc.scrollTop = 0; } catch (e) {}
             }
             if (on && empty && wasOn) paintPanel();
+            if (on !== wasOn && window.A1Motion) window.A1Motion.search(on);
             wasOn = on;
         };
 
         var wrap = function (name) {
             var f = window[name]; if (typeof f !== 'function' || f.__a3s) return;
-            var g = function () { var r = f.apply(this, arguments); try { sync(); } catch (e) {} return r; };
+            var g = function () {
+                if (window.A1Motion && ((name === 'searchProducts' && !wasOn) || (name === 'exitSearch' && wasOn))) window.A1Motion.beforeSearch();
+                var r = f.apply(this, arguments); try { sync(); } catch (e) {} return r; };
             g.__a3s = 1; window[name] = g;
         };
         wrap('searchProducts'); wrap('exitSearch'); wrap('clearSearch'); wrap('applyQuickSearch');
@@ -209,8 +213,9 @@
             inp.blur(); body.classList.remove('search-focused');
             // pushState qilingan qidiruv holatini to'g'ri yopamiz (Telegram BackButton bilan bir xil yo'l)
             if (active()) {
+                var closingSession = searchSession;
                 try { history.back(); } catch (e) {}
-                setTimeout(function () { if (active()) { try { window.exitSearch(); } catch (e) {} } sync(); }, 260);
+                setTimeout(function () { if (searchSession !== closingSession) return; if (active()) { try { window.exitSearch(); } catch (e) {} } sync(); }, 260);
             } else sync();
         });
         sync();

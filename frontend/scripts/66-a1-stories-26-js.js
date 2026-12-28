@@ -783,7 +783,7 @@
         footer(it);
         var swapped = false;
         var swap = function () {
-            if (swapped || g !== S.gen) return;
+            if (swapped || g !== S.gen || S.closing || !S.open) return;
             swapped = true;
             card.on = 1 - card.on;
             slot.classList.add('is-on');
@@ -892,7 +892,8 @@
         S.cur = toIdx;
         show(ii, 'cat');
         hap('selection');
-        var done = function () { fromEl.hidden = true; resetCard(from); from.cat = null; toEl.style.zIndex = ''; };
+        var turn = S.turn = (S.turn || 0) + 1;
+        var done = function () { if (S.turn !== turn || curCard() === from) return; fromEl.hidden = true; resetCard(from); from.cat = null; toEl.style.zIndex = ''; };
         if (reduced()) { done(); return; }
         if (tierLow()) {
             anim(fromEl, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'linear', fill: 'forwards' });
@@ -1001,7 +1002,7 @@
         var ii = firstUnseen(cat);
         if (opts.key != null) { for (var i = 0; i < list.length; i++) if (list[i].key === String(opts.key)) { ii = i; break; } }
         S.fromRing = !opts.from;
-        var reopen = S.open;
+        var reopen = S.open; S.turn = (S.turn || 0) + 1;
         S.cards.forEach(function (c) { resetCard(c); c.el.hidden = true; c.cat = null; });
         S.cur = 0;
         var card = curCard();
@@ -1052,18 +1053,23 @@
         stopProgress();
         clearTimers();
         insHideNow();
-        var card = cardEl(), done = function () { cleanup(); };
+        var epoch = S.exitEpoch = (S.exitEpoch || 0) + 1;
+        var card = cardEl(), done = function () {
+            if (!S.closing || S.exitEpoch !== epoch) return;
+            clearTimeout(S.exitTimer);
+            cleanup();
+        };
         if (reduced()) { done(); return; }
         var low = tierLow(), dur = low ? 150 : 270;
-        anim(S.bg, [{ opacity: Number(getComputedStyle(S.bg).opacity) || 1 }, { opacity: 0 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
-        anim(S.foot, [{ opacity: 1 }, { opacity: 0 }], { duration: dur * .6, easing: 'ease-in', fill: 'forwards' });
-        var from = card.style.transform || 'translate3d(0,0,0) scale(1)';
+        anim(S.bg, [{ opacity: getComputedStyle(S.bg).opacity }, { opacity: 0 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
+        anim(S.foot, [{ opacity: getComputedStyle(S.foot).opacity }, { opacity: 0 }], { duration: dur * .6, easing: 'ease-in', fill: 'forwards' });
+        var from = getComputedStyle(card).transform;
         var z = (!low && S.fromRing) ? zoomKeys(card, ringRect(S.cats[S.ci])) : null;
         var a = z
-            ? anim(card, [{ transform: from, opacity: 1 }, { transform: z.t, borderRadius: z.r, opacity: .15 }], { duration: dur + 30, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
-            : anim(card, [{ transform: from, opacity: 1 }, { transform: 'scale(.9)', opacity: 0 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
+            ? anim(card, [{ transform: from, opacity: getComputedStyle(card).opacity }, { transform: z.t, borderRadius: z.r, opacity: .15 }], { duration: dur + 30, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
+            : anim(card, [{ transform: from, opacity: getComputedStyle(card).opacity }, { transform: 'scale(.9)', opacity: 0 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
         if (a) a.onfinish = done; else done();
-        setTimeout(function () { if (S.closing) done(); }, dur + 400);   // kafolat
+        if (a) S.exitTimer = setTimeout(done, dur + 400);   // kafolat
     }
     /** UI'dan yopish (✕, pastga surish, oxiri): yagona yo'l — history.back(). */
     function close() {
@@ -1548,6 +1554,12 @@
     function openInsights(it, tab, fromViewer) {
         if (!it) return;
         insBuild();
+        clearTimeout(INS.exitTimer);
+        clearTimeout(INS.popT);
+        INS.epoch = (INS.epoch || 0) + 1;
+        if (INS.closing) {
+            [INS.sheet, INS.dim].forEach(function (el) { if (el.getAnimations) el.getAnimations().forEach(function (a) { a.cancel(); }); });
+        }
         INS.it = it;
         INS.tab = tab || 'v';
         INS.fromViewer = !!fromViewer;
@@ -1688,7 +1700,10 @@
     function insHideNow() {
         if (!INS.el || !INS.el.classList.contains('on') || INS.closing) return;
         INS.closing = true;
+        var epoch = INS.epoch;
         var fin = function () {
+            if (!INS.closing || INS.epoch !== epoch) return;
+            clearTimeout(INS.exitTimer);
             INS.el.classList.remove('on');
             INS.closing = false;
             try { INS.el.getAnimations({ subtree: true }).forEach(function (a) { a.cancel(); }); } catch (e) {}
@@ -1697,11 +1712,11 @@
             if (INS.fromViewer) { S.sheet = false; applyPause(); }
         };
         if (reduced()) { fin(); return; }
-        var from = INS.sheet.style.transform || 'translate3d(0,0,0)';
-        anim(INS.dim, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+        var from = getComputedStyle(INS.sheet).transform;
+        anim(INS.dim, [{ opacity: getComputedStyle(INS.dim).opacity }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
         var a = anim(INS.sheet, [{ transform: from }, { transform: 'translate3d(0,105%,0)' }], { duration: 240, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
         if (a) a.onfinish = fin; else fin();
-        setTimeout(function () { if (INS.closing) fin(); }, 600);
+        if (a) INS.exitTimer = setTimeout(fin, 600);
     }
     function insClose() {
         if (!INS.el || !INS.el.classList.contains('on')) return;

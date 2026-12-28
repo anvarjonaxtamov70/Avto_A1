@@ -124,7 +124,7 @@
     function hideScreen() {
         var ls = $('login-screen'); if (!ls) return;
         ls.classList.add('login-leaving');
-        setTimeout(function () { ls.classList.add('hidden'); ls.classList.remove('login-leaving'); }, 280);
+        setTimeout(function () { if (!ls.classList.contains('login-leaving')) return; ls.classList.add('hidden'); ls.classList.remove('login-leaving'); }, 280);
     }
 
     /* ── Muvaffaqiyatli kirishdan keyin: profil, ro'yxat hodisasi, ma'lumotlarni yuklash ── */
@@ -581,7 +581,7 @@
         setHint('');
         panel(null);
         paint();
-        ls.classList.remove('hidden');
+        ls.classList.remove('hidden', 'login-leaving');
         try { Haptics.tap && Haptics.tap(); } catch (e) {}
     };
 
@@ -632,7 +632,7 @@
                     if ($('login-name') && saved.name) $('login-name').value = saved.name;
                     if ($('login-phone') && saved.phone) { $('login-phone').value = saved.phone; try { window._loginFormatPhone($('login-phone')); } catch (e) {} }
                     paint();
-                    ls.classList.remove('hidden');
+                    ls.classList.remove('hidden', 'login-leaving');
                 });
             });
         }
