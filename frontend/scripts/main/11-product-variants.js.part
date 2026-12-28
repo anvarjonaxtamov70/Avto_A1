@@ -87,44 +87,6 @@ window.toggleProductTypeFields = () => {
     }
 };
 
-window.updateBrandModels = () => {
-    let brand = document.getElementById('admin-prod-brand').value;
-    let box = document.getElementById('admin-brand-models-box');
-    let select = document.getElementById('admin-prod-model');
-    
-    select.innerHTML = ''; 
-    
-    if(brand === 'gaz') {
-        box.style.display = 'none'; 
-    } else if (brand === 'daewoo') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="nexia1">Nexia 1</option>
-            <option value="nexia2">Nexia 2</option>
-            <option value="matiz">Matiz</option>
-            <option value="tico">Tico</option>
-            <option value="damas">Damas</option>
-        `;
-    } else if (brand === 'chevy') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="cobalt">Cobalt</option>
-            <option value="gentra">Gentra</option>
-            <option value="lacetti">Lacetti</option>
-            <option value="spark">Spark</option>
-            <option value="nexia3">Nexia 3</option>
-        `;
-    } else if (brand === 'uaz') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="patriot">Patriot</option>
-            <option value="hunter">Hunter</option>
-        `;
-    } else {
-        box.style.display = 'none';
-    }
-};
-
 window.addSizeField = () => {
     let container = document.getElementById('admin-sizes-container');
     let div = document.createElement('div');
@@ -152,15 +114,16 @@ window.updateCartBadge = () => {
     }
     let b = document.getElementById('nav-badge'); 
     if(!b) return;
-    b.innerText = tot; 
-    if(tot > 0) { 
-        b.classList.add('show'); 
-        b.classList.remove('pulse'); 
-        void b.offsetWidth; 
-        b.classList.add('pulse'); 
-    } else { 
-        b.classList.remove('show'); 
-    } 
+    // Repainting an unchanged user snapshot must not restart the badge motion.
+    if (b.dataset.cartCount === String(tot) && b.classList.contains('show') === (tot > 0)) return;
+    b.dataset.cartCount = String(tot);
+    b.textContent = String(tot);
+    b.classList.toggle('show', tot > 0);
+    b.classList.remove('pulse');
+    if (tot > 0 && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        void b.offsetWidth;
+        b.classList.add('pulse');
+    }
 };
 
 window.addToCartWithOptions = (finalId) => {

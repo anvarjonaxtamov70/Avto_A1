@@ -4763,93 +4763,6 @@ document.getElementById('adminCustomersModal').addEventListener('scroll', functi
         }
     }
 });
-    // =====================================
-// MASHINA TANLASH VA SAVAT FUNKSIYALARI (TUZATILGAN)
-// =====================================
-
-window.selectCarModel = (btn) => {
-    document.querySelectorAll('.pm-car-btn').forEach(b => {
-        b.style.background = 'rgba(255,255,255,0.05)';
-        b.style.color = 'white';
-        b.style.borderColor = 'var(--glass-border)';
-        b.classList.remove('selected');
-    });
-    btn.style.background = 'rgba(212, 175, 55, 0.2)';
-    btn.style.color = 'var(--luxury-gold)';
-    btn.style.borderColor = 'var(--luxury-gold)';
-    btn.classList.add('selected');
-    window.currentSelectedCar = btn.getAttribute('data-car');
-};
-
-
-
-    // =====================================
-// RAZMERLI TOVARLAR UCHUN ADMIN MANTIQI
-// =====================================
-window.toggleProductTypeFields = () => {
-    let type = document.getElementById('admin-prod-type').value;
-    if(type === 'razmerli') {
-        document.getElementById('admin-oddiy-fields').style.display = 'none';
-        document.getElementById('admin-razmerli-fields').style.display = 'block';
-    } else {
-        document.getElementById('admin-oddiy-fields').style.display = 'block';
-        document.getElementById('admin-razmerli-fields').style.display = 'none';
-    }
-};
-
-window.updateBrandModels = () => {
-    let brand = document.getElementById('admin-prod-brand').value;
-    let box = document.getElementById('admin-brand-models-box');
-    let select = document.getElementById('admin-prod-model');
-    
-    select.innerHTML = ''; // Tozalash
-    
-    if(brand === 'gaz') {
-        box.style.display = 'none'; // GAZ uchun mashina kerak emas
-    } else if (brand === 'daewoo') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="nexia1">Nexia 1</option>
-            <option value="nexia2">Nexia 2</option>
-            <option value="matiz">Matiz</option>
-            <option value="tico">Tico</option>
-            <option value="damas">Damas</option>
-        `;
-    } else if (brand === 'chevy') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="cobalt">Cobalt</option>
-            <option value="gentra">Gentra</option>
-            <option value="lacetti">Lacetti</option>
-            <option value="spark">Spark</option>
-            <option value="nexia3">Nexia 3</option>
-        `;
-    } else if (brand === 'uaz') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="patriot">Patriot</option>
-            <option value="hunter">Hunter</option>
-        `;
-    } else {
-        box.style.display = 'none';
-    }
-};
-
-window.addSizeField = () => {
-    let container = document.getElementById('admin-sizes-container');
-    let div = document.createElement('div');
-    div.style.display = 'flex';
-    div.style.gap = '8px';
-    div.style.marginBottom = '8px';
-    div.className = 'size-input-row';
-    div.innerHTML = `
-        <input type="text" placeholder="Razmer (masalan: 92.5)" style="flex:1; padding:10px; background:rgba(0,0,0,0.5); color:white; border:1px solid var(--glass-border); border-radius:8px;" class="size-name">
-        <input type="number" placeholder="Soni" style="flex:1; padding:10px; background:rgba(0,0,0,0.5); color:white; border:1px solid var(--glass-border); border-radius:8px;" class="size-stock">
-        <button type="button" onclick="this.parentElement.remove()" style="background:var(--accent-red); color:white; border:none; border-radius:8px; padding:0 15px; cursor:pointer; font-weight:bold;">X</button>
-    `;
-    container.appendChild(div);
-};
-
 // =====================================
 // MASHINA VA RAZMER TANLASH, SAVAT (YANGILANGAN)
 // =====================================
@@ -4939,44 +4852,6 @@ window.toggleProductTypeFields = () => {
     }
 };
 
-window.updateBrandModels = () => {
-    let brand = document.getElementById('admin-prod-brand').value;
-    let box = document.getElementById('admin-brand-models-box');
-    let select = document.getElementById('admin-prod-model');
-    
-    select.innerHTML = ''; 
-    
-    if(brand === 'gaz') {
-        box.style.display = 'none'; 
-    } else if (brand === 'daewoo') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="nexia1">Nexia 1</option>
-            <option value="nexia2">Nexia 2</option>
-            <option value="matiz">Matiz</option>
-            <option value="tico">Tico</option>
-            <option value="damas">Damas</option>
-        `;
-    } else if (brand === 'chevy') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="cobalt">Cobalt</option>
-            <option value="gentra">Gentra</option>
-            <option value="lacetti">Lacetti</option>
-            <option value="spark">Spark</option>
-            <option value="nexia3">Nexia 3</option>
-        `;
-    } else if (brand === 'uaz') {
-        box.style.display = 'block';
-        select.innerHTML = `
-            <option value="patriot">Patriot</option>
-            <option value="hunter">Hunter</option>
-        `;
-    } else {
-        box.style.display = 'none';
-    }
-};
-
 window.addSizeField = () => {
     let container = document.getElementById('admin-sizes-container');
     let div = document.createElement('div');
@@ -5004,15 +4879,16 @@ window.updateCartBadge = () => {
     }
     let b = document.getElementById('nav-badge'); 
     if(!b) return;
-    b.innerText = tot; 
-    if(tot > 0) { 
-        b.classList.add('show'); 
-        b.classList.remove('pulse'); 
-        void b.offsetWidth; 
-        b.classList.add('pulse'); 
-    } else { 
-        b.classList.remove('show'); 
-    } 
+    // Repainting an unchanged user snapshot must not restart the badge motion.
+    if (b.dataset.cartCount === String(tot) && b.classList.contains('show') === (tot > 0)) return;
+    b.dataset.cartCount = String(tot);
+    b.textContent = String(tot);
+    b.classList.toggle('show', tot > 0);
+    b.classList.remove('pulse');
+    if (tot > 0 && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        void b.offsetWidth;
+        b.classList.add('pulse');
+    }
 };
 
 window.addToCartWithOptions = (finalId) => {
@@ -7742,97 +7618,6 @@ window.toggleChip = function(el) {
         el.classList.toggle('selected');
     }
 };    
-// 🛍️ SAVATNI CHIZISH VA RASM KO'RSATISH (Qotishlarsiz yagona versiya)
-window.renderCartItems = () => {
-    let c = document.getElementById('cart-items-container'); 
-    let b = document.getElementById('main-checkout-btn'); 
-    let footer = document.getElementById('cart-total-footer'); 
-    let pWrap = document.getElementById('cart-progress-wrap');
-    let t = 0; 
-    
-    if(!c) return; 
-    c.innerHTML = '';
-    
-    if(!cart || Object.keys(cart).length === 0) { 
-        c.innerHTML = `
-        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; padding: 50px 20px; text-align:center;">
-            <div style="font-size: 80px; animation: floatCart 2s ease-in-out infinite; filter: drop-shadow(0 15px 15px rgba(212,175,55,0.3)); margin-bottom: 20px;">🛒</div>
-            <h3 style="color: #fff; margin: 0 0 8px 0; font-size: 20px; font-weight: 800;">Savatingiz bo'p-bo'sh</h3>
-            <p style="color: gray; font-size: 14px; margin: 0 0 25px 0; line-height: 1.5;">Hozircha hech narsa tanlamadingiz.<br>Katalogda ajoyib zapchastlar bor!</p>
-            <button onclick="closeModal(); showCatalog();" style="background: linear-gradient(135deg, rgba(212,175,55,0.2), rgba(212,175,55,0.05)); color: var(--luxury-gold); border: 1px solid var(--luxury-gold); padding: 14px 35px; border-radius: 16px; font-weight: 800; font-size: 14px; cursor: pointer; transition: 0.3s; box-shadow: 0 8px 15px rgba(0,0,0,0.3);">
-                🛍️ TOVARLARNI KO'RISH
-            </button>
-        </div>`; 
-        
-        if(b) b.style.display = 'none'; 
-        if(footer) footer.style.display = 'none'; 
-        if(pWrap) pWrap.style.display = 'none';
-        // ⛑ Savat bo'sh -> ishonch belgilari ham yashirin
-        var tBdg = document.getElementById('cart-trust-badges');
-        if(tBdg) tBdg.style.display = 'none';
-        return; 
-    } 
-    // ⛑ Savatda tovar bor -> ishonch belgilari ko'rinadi (1-2 kun, kafolat, pul qaytarish)
-    var tBdg2 = document.getElementById('cart-trust-badges');
-    if(tBdg2) tBdg2.style.display = 'flex';
-
-    if(b) b.style.display = 'block';
-    if(footer) footer.style.display = 'block'; 
-    
-    t = 0; 
-    for(let safeId in cart) { 
-        let [baseId, carOptRaw] = String(safeId).split('||');
-        let p = productsDB.find(x => x.id == baseId); 
-        if(!p) continue; 
-        
-        let qty = parseInt(cart[safeId]) || 0;
-        let sum = p.price * qty;
-        t += sum; 
-        
-        let carOpt = carOptRaw ? carOptRaw.replace(/_dot_/g, ".") : "";
-        let displayName = carOpt && carOpt !== "Universal" ? `${p.name} <br><span style="color:var(--text-muted); font-size:11px;">(Razmer: <b style="color:var(--luxury-gold);">${carOpt}</b>)</span>` : p.name;
-        
-        c.innerHTML += `
-            <div class="cart-row">
-                <div class="cart-content-wrap">
-                <img src="${_thumb(p.img, 140)}" style="width: 65px; height: 65px; border-radius: 12px; object-fit: cover; background: #fff;" loading="lazy" decoding="async" data-full="${(p.img||'').replace(/"/g,'&quot;')}" onload="this.style.opacity=1" onerror="window._imgFallback(this)">
-                
-                <div class="cart-info">
-                    <h4 style="line-height: 1.4;">${displayName}</h4>
-                    <span style="color:var(--luxury-gold); font-weight:700;">${sum.toLocaleString()} so'm</span>
-                </div>
-                
-                <div class="cart-controls">
-                    <button onclick="chg('${safeId}',-1)">-</button>
-                    <span style="color:white; font-weight:bold; width:25px; text-align:center; font-size: 16px;">${qty}</span>
-                    <button onclick="chg('${safeId}',1)">+</button>
-                </div>
-                </div>
-                <div class="swipe-delete" onclick="chg('${safeId}', -${qty})">🗑</div>
-            </div>`; 
-    } 
-    
-    if(typeof animatePrice === 'function') animatePrice('cart-total-sum', t);
-    else { let tSum = document.getElementById('cart-total-sum'); if(tSum) tSum.innerText = t.toLocaleString() + " so'm"; }
-
-    if(pWrap) {
-        pWrap.style.display = 'block';
-        let target = (window.VIP && window.VIP.freeDeliveryTarget) ? window.VIP.freeDeliveryTarget() : 3000000;
-        let percent = Math.min((t / target) * 100, 100);
-        let pBar = document.getElementById('cart-progress-bar');
-        let pMsg = document.getElementById('cart-progress-msg');
-        if(pBar) pBar.style.width = percent + '%';
-        if(pMsg) {
-            if(percent >= 100) {
-                pMsg.innerHTML = '🎉 Tabriklaymiz! Dostavka <b>BEPUL</b>!';
-                pMsg.style.color = '#30d158';
-            } else {
-                pMsg.innerHTML = `Bepul dostavka uchun yana <b>${(target - t).toLocaleString()} so'm</b> qoldi`;
-                pMsg.style.color = 'var(--luxury-gold)';
-            }
-        }
-    }
-};
 // 🏠 OYNA TASHQARISIGA BOSGANDA YOPILISHI (Professional ergonomics)
 window.onclick = function(event) {
     const modals = ['productModal', 'cartModal', 'paymentModal', 'profileEditModal'];
