@@ -11,7 +11,7 @@ module.exports=function pack(site){
     return target;
   }
   const report=write('stockdesk',['parts.js','shared.js','report.js','desk.js']);
-  const boot=write('entry',['boot.js','lookup.js']);
+  const boot=write('entry',['boot.js','lookup.js','keyboard.js']);
   const css=source('ui.css');
   if(/<\/style/i.test(css))throw Error('Invalid CSS');
   return '<style id="a8-style">'+css+'</style><script data-report="'+report+'" src="'+boot+'"></script>';

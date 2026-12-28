@@ -89,10 +89,18 @@ try{
       'window._getUsersSnap=async()=>{fetches++;if(window.fail)throw Error();return {val:()=>data}};Date.now=()=>'+now+';'+
       'var Haptics={success(){}},updateCartBadge=()=>{},saveLocalCart=()=>{},showToast=()=>{};\n'+cartSrc+'\n'+js('smart-search-2026-js')+
       '</script>'+entry+'<script>'+read('browser.js')+'</script></body></html>';
+    const keyboardPage=path.join(temp,'keyboard.html');
+    fs.writeFileSync(keyboardPage,'<!doctype html><html lang="uz">'+styles+'<style>'+read('ui.css')+
+      '</style><body><script>'+read('keyboard-test.js')+'</script><script>'+read('keyboard.js')+'</script></body></html>');
     fs.writeFileSync(page,fixture);
     for(const width of [320,430,1280]){
       const args=['--headless','--disable-gpu','--disable-background-networking','--user-data-dir='+temp+'/chrome'+width,'--virtual-time-budget=9000','--window-size='+width+',820','--dump-dom','file://'+page+'?a1part=1'];
       if(width===320)args.unshift('--force-prefers-reduced-motion');
+      if(width<500){
+        const result=execFileSync('google-chrome',args.slice(0,-1).concat('--user-agent=iPhone','file://'+keyboardPage),
+          {timeout:30000,encoding:'utf8',maxBuffer:8e6,stdio:['ignore','pipe','pipe']});
+        assert.ok(result.includes('data-keyboard="pass"'),'iPhone keyboard '+width);
+      }
       const dom=execFileSync('google-chrome',args,{timeout:30000,encoding:'utf8',maxBuffer:8e6,stdio:['ignore','pipe','pipe']});
       const attrs=dom.match(/<body[^>]*>/)[0];
       console.log('A8 Chrome',width,attrs);
