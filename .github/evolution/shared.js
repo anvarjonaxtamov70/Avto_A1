@@ -18,15 +18,15 @@ function motion(el,frames,time=240){
   if(!el?.animate||matchMedia('(prefers-reduced-motion: reduce)').matches||document.documentElement.classList.contains('lite'))return;
   el.animate(frames,{duration:time,easing:'cubic-bezier(.22,.75,.2,1)'});
 }
-function pager(root,items,render){
+function pager(root,items,render,initial=24){
   const host=root.querySelector('[data-list]');
   if(!items.length){host.innerHTML='<p role="status" class="a8-state">Natija yo‘q. Filtrni o‘zgartiring.</p>';return}
   const end=document.createElement('button');end.type='button';end.className='a8-more';end.textContent='Yana ko‘rsatish';
   let start=0;
   end.onclick=()=>{
     end.remove();
-    host.insertAdjacentHTML('beforeend',items.slice(start,start+24).map(render).join(''));
-    start+=24;
+    host.insertAdjacentHTML('beforeend',items.slice(start,start+(start?24:initial)).map(render).join(''));
+    start+=start?24:initial;
     if(start<items.length)host.appendChild(end);
   };
   end.onclick();

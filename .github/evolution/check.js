@@ -102,7 +102,7 @@ try{
       '</script>'+entry+'<script>'+read('browser.js')+'</script></body></html>';
     fs.writeFileSync(page,fixture);
     for(const width of [320,430,1280]){
-      const args=['--headless','--disable-gpu','--disable-background-networking','--user-data-dir='+temp+'/chrome'+width,'--virtual-time-budget=9000','--window-size='+width+',820','--dump-dom','file://'+page];
+      const args=['--headless','--disable-gpu','--disable-background-networking','--user-data-dir='+temp+'/chrome'+width,'--virtual-time-budget=9000','--window-size='+width+',820','--dump-dom','file://'+page+'?a1part=1'];
       if(width===320)args.unshift('--force-prefers-reduced-motion');
       const dom=execFileSync('google-chrome',args,{timeout:30000,encoding:'utf8',maxBuffer:8e6,stdio:['ignore','pipe','pipe']});
       const attrs=dom.match(/<body[^>]*>/)[0];

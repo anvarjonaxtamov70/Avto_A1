@@ -85,6 +85,7 @@ function fit(x,v){
 function select(all,opt,match){
   const q=norm(opt.query),rank=new Map();
   if(q&&match)match(opt.query).forEach((p,i)=>rank.set(id(p),i));
+  const keyOrder=new Map((opt.keys||[]).map((key,i)=>[key,i]));
   const score=x=>!q?0:x.codes.includes(q)?-3:x.codes.some(c=>c.startsWith(q))?-2:x.words.includes(q)?-1:rank.get(x.key);
   const filter=opt.tab,keys=opt.keys||[];
   let rows=all.filter(x=>{
@@ -94,7 +95,7 @@ function select(all,opt,match){
     if(filter==='model')return x.matched.has(opt.car?.model);
     if(filter==='promo')return x.promo;
     if(filter==='new')return x.created>0&&(x.created<=Date.now());
-    if(filter==='recent'||filter==='saved'||filter==='compare')return keys.includes(x.key);
+    if(filter==='recent'||filter==='saved'||filter==='compare')return keyOrder.has(x.key);
     return true;
   });
   const order=opt.sort;
@@ -109,7 +110,7 @@ function select(all,opt,match){
     if(diff)return diff;
     if(filter==='new')return b.created-a.created;
     if(filter==='popular')return b.popular-a.popular||(+w.productRatings?.[b.key]?.count||0)-(+w.productRatings?.[a.key]?.count||0);
-    if(keys.length)return keys.indexOf(a.key)-keys.indexOf(b.key);
+    if(keys.length)return keyOrder.get(a.key)-keyOrder.get(b.key);
     return 0;
   });
   return rows;

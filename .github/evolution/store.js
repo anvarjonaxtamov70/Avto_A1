@@ -14,14 +14,15 @@ function gallery(x,large){
   const url=imageUrls(x.p)[0];
   let src=url;
   try{if(url&&w._thumb)src=w._thumb(url,large?640:280)}catch{}
-  return '<span class="a8-photo">'+(url?'<img loading="lazy" decoding="async" src="'+esc(src)+'" alt="'+esc(x.name)+'">':'<span>AVTO A1</span>')+'</span>';
+  return '<span class="a8-photo">'+(url?'<img loading="lazy" data-original="'+esc(url)+'" decoding="async" src="'+esc(src)+'" alt="'+esc(x.name)+'">':'<span>AVTO A1</span>')+'</span>';
 }
 function store(root,tab='all',key,current){
   const owner=w.A8.uid(),db=w.A8.read(),tree=w.CATALOG_TREE||[],cars=models(tree);
-  let all=[],lookup,car=db.cars[0],query='',sort='',available=false,screen='list',selected,scroll=0,delay;
+  let all=[],lookup,car=db.cars[0],query='',sort='',available=false,screen='list',selected,scroll=0,delay,restore=null;
   const $=s=>root.querySelector(s);
   const persist=()=>{if(!w.A8.save(db,owner))notice(root,'Tanlov faqat shu ochiq oynada saqlanadi.',true)};
-  const saved=()=>Array.isArray(w.wishlist)?w.wishlist.map(String):[];
+  const wishList=()=>typeof wishlist!=='undefined'&&Array.isArray(wishlist)?wishlist:Array.isArray(w.wishlist)?w.wishlist:[];
+  const saved=()=>wishList().map(String);
   const carName=slug=>cars.find(x=>x.slug===slug)?.name||slug;
   const vehicle=c=>[carName(c.model),c.year,c.engine,c.modification,c.fuel].filter(Boolean).join(' · ');
   const badge=x=>'<span class="a8-fit '+fit(x,car)+'">'+esc(car?labels[fit(x,car)]:'Avtomobil tanlang')+'</span>';
@@ -73,7 +74,7 @@ function store(root,tab='all',key,current){
       (car?badge(x):'')+'<div class="a8-actions">'+B('compare',db.compare.includes(x.key)?'✓ Tanlandi':'Solishtir',x.key,'',db.compare.includes(x.key))+
       '<button type="button" data-do="wish" data-key="'+esc(x.key)+'" aria-label="Saqlash" aria-pressed="'+saved().includes(x.key)+'">♡</button></div></article>';
   }
-  function renderList(){
+  function renderList(initial=24){
     if(screen!=='list')return;
     const keys=tab==='recent'?db.recent:tab==='saved'?saved():[];
     const rows=select(all,{tab,car,query,sort,available,keys},w._smartMatch);
@@ -88,9 +89,9 @@ function store(root,tab='all',key,current){
       area.innerHTML='<div class="a8-state"><h3>'+(all.length?'Detal topilmadi':'Katalog hali bo‘sh')+'</h3>'+
         '<p>'+(tab==='fit'?'Moslik tasdiqlanmagan bo‘lishi mumkin. Model bo‘yicha ham ko‘ring.':'Boshqa nom, artikul yoki filtrni sinang.')+'</p>'+
         B('reset','Filtrlarni tozalash')+B('ask','Sotuvchidan so‘rash')+'</div>';
-    }else pager(root,rows,card);
+    }else pager(root,rows,card,initial);
   }
-  function home(){
+  function home(back=false){
     screen='list';
     shell('Garaj', '<div class="a8-actions">'+B('car',car?vehicle(car):'＋ Avtomobil tanlang','','a8-car')+B('compared','Taqqoslash · '+db.compare.length)+'</div>'+
       '<form class="a8-query"><input name="q" type="search" aria-label="Detal izlash" placeholder="Nom, OEM, artikul, shtrix-kod" value="'+esc(query)+'" autocomplete="off" maxlength="80"><button aria-label="Izlash">→</button></form>'+
@@ -104,10 +105,15 @@ function store(root,tab='all',key,current){
     input.oninput=()=>{clearTimeout(delay);query=input.value;delay=setTimeout(renderList,130)};
     $('form').onsubmit=e=>{e.preventDefault();query=input.value;remember();home();};
     $('[name=sort]').onchange=e=>{sort=e.target.value;renderList()};
-    renderList();
+    renderList(back&&restore?restore.count:24);
+    if(back&&restore){
+      const btn=Array.from(root.querySelectorAll('[data-do=detail]')).find(el=>el.dataset.key===restore.key);
+      btn?.focus({preventScroll:true});
+    }
+    restore=null;
     const active=$('[data-do=tab][aria-pressed=true]');
     if(active)active.parentElement.scrollLeft=active.offsetLeft-active.parentElement.offsetLeft-14;
-    $('.a8-body').scrollTop=scroll;
+    $('.a8-body').scrollTop=back?scroll:0;
   }
   function facts(x){
     const p=x.p,technical=p.specs||p.specifications;
@@ -153,6 +159,7 @@ function store(root,tab='all',key,current){
     const model=live.matched.size?carName([...live.matched][0]):'Universal';
     const cartKey=x.key+'||'+model;
     if(!w.addToCartWithOptions(cartKey))return;
+    motion($('.a8-dock [data-do=cart]'),[{transform:'scale(.94)'},{transform:'translateY(-4px) scale(1.05)'},{transform:'none'}],390);
     motion(el,[{transform:'scale(.93)'},{transform:'scale(1)'}]);
     el.textContent='✓ Qo‘shildi';el.disabled=true;
     setTimeout(()=>{el.textContent='＋ Savatga';el.disabled=false},550);
@@ -161,7 +168,7 @@ function store(root,tab='all',key,current){
     if(!current())return;
     const a=b.dataset.do,k=b.dataset.key,x=lookup.get(k);
     switch(a){
-      case 'back':home();motion($('[data-list]'),[{opacity:.55},{opacity:1}]);return;
+      case 'back':home(true);motion($('[data-list]'),[{opacity:.55},{opacity:1}]);return;
       case 'car':return carForm();
       case 'removeCar':db.cars.splice(+k,1);car=db.cars[0];carForm();persist();return;
       case 'choose':db.cars.unshift(...db.cars.splice(+k,1));car=db.cars[0];tab='model';query='';scroll=0;home();persist();return;
@@ -190,7 +197,7 @@ function store(root,tab='all',key,current){
           return;
         }
       case 'available':available=!available;b.setAttribute('aria-pressed',available);renderList();return;
-      case 'detail':if(screen==='list'){scroll=$('.a8-body').scrollTop;remember()}return detail(x);
+      case 'detail':if(screen==='list'){scroll=$('.a8-body').scrollTop;restore={key:k,count:root.querySelectorAll('[data-do=detail]').length};remember()}return detail(x);
       case 'compared':return comparison();
       case 'compare':{
         if(!x)return;
@@ -209,7 +216,7 @@ function store(root,tab='all',key,current){
       }
       case 'wish':
         if(!x||!owner)return notice(root,'Avval hisobga kiring.',true);
-        w.toggleWishlist(null,w.wishlist?.find(v=>String(v)===k)??x.p.id);
+        w.toggleWishlist(null,wishList().find(v=>String(v)===k)??x.p.id);
         b.setAttribute('aria-pressed',saved().includes(k));
         motion(b,[{transform:'scale(.8)'},{transform:'scale(1.13)'},{transform:'none'}]);
         if(tab==='saved')renderList();return;
@@ -240,13 +247,20 @@ function store(root,tab='all',key,current){
       case 'ask':w.ShopInfo?.openTg('Assalomu alaykum! '+(screen==='detail'?selected.name+' '+code(selected):query)+' '+(car?vehicle(car):'')+' uchun mos detalni aniqlashtirmoqchiman.');return;
     }
   }
+  root.onkeydown=e=>{
+    if(e.key==='Escape'){e.preventDefault();if(screen==='list')w.closeModal();else home(true)}
+  };
   root.onclick=e=>{
     const btn=e.target.closest('button[data-do]');if(!btn)return;
     if(btn.dataset.do==='exit'){w.closeModal();return}
     try{action(btn)}catch{notice(root,'Amal bajarilmadi. Qayta urinib ko‘ring.',true)}
   };
   root.addEventListener('error',e=>{
-    if(e.target.tagName==='IMG')e.target.replaceWith(document.createTextNode('Rasm ochilmadi'));
+    if(e.target.tagName==='IMG'){
+      const img=e.target,original=img.dataset.original;
+      if(original&&original!==img.getAttribute('src')){delete img.dataset.original;img.src=original;return}
+      img.replaceWith(document.createTextNode('Rasm ochilmadi'));
+    }
   },true);
   if(tab==='detail'){tab='all';detail(lookup.get(key))}
   else if(!car&&['model','fit'].includes(tab))carForm();

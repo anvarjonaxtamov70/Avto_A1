@@ -37,6 +37,10 @@ let host,serial=0;
 function load(k,tab,key){
   if(k==='report'&&!admin())return;
   const owner=uid(),token=++serial;
+  if(k==='store'&&tab==='detail'&&host?.style.display==='none'&&w._modalStack){
+    const prev=w._modalStack.lastIndexOf('a8Panel');
+    if(prev!==-1)w._modalStack.splice(prev,1);
+  }
   if(!host){
     host=d.createElement('section');host.id='a8Panel';host.className='modal-standard';host.role='dialog';
     host.setAttribute('aria-modal','true');host.setAttribute('aria-label','Avto A1');host.style.display='none';d.body.appendChild(host);
@@ -45,10 +49,11 @@ function load(k,tab,key){
   host.replaceChildren(content);
   content.innerHTML='<div class="a8-top"><strong>'+text[k]+'</strong><button type="button" aria-label="Yopish">×</button></div><p class="a8-state" role="status">Yuklanmoqda…</p>';
   content.querySelector('button').onclick=()=>w.closeModal();
+  w._modalCancelClose?.(host);
   w.openModal(host.id);
   const current=()=>serial===token&&owner===uid()&&host.contains(content)&&(k!=='report'||admin());
   fetchPage(k).then(()=>{
-    if(!current())return;
+    if(!current()||host.style.display==='none')return;
     w.A8[k](content,tab,key,current);
   }).catch(()=>{
     if(!current())return;
