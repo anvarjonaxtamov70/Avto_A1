@@ -6,7 +6,7 @@
   const running=new WeakMap(), states=new WeakMap();
   const selector='.modal-standard,#productModal,#coSheet,#pmz,#login-screen,#vipc-up,#p2-unlock,#a1doc,#map-picker-overlay,#scanner-overlay,.a1-saved,#a1KeyDone';
   const lite=()=>root.classList.contains('lite') || root.dataset.perf==='low';
-  function move(el,enter,dy,finish){
+  function move(el,enter,dy,finish,stacked=false){
     const last=running.get(el);
     let start=enter?0:1;
     if(last){
@@ -17,7 +17,8 @@
     }
     if(reduced.matches || d.hidden || Math.abs(start-Number(enter))<.001){finish?.();return}
     const simple=lite();
-    const frame=p=>({opacity:p,transform:simple?'none':'translate3d(0,'+((1-p)*dy)+'px,0)'});
+    // Hold the lower page opaque when moving directly between two full pages.
+    const frame=p=>({opacity:stacked?1:p,transform:simple?'none':'translate3d(0,'+((1-p)*dy)+'px,0)'});
     let anim;
     try{
       anim=el.animate([frame(start),frame(Number(enter))],{
@@ -46,7 +47,7 @@
     }
   }
   // display:none stays in the inline state for callers. Retain pixels only for the exit.
-  function sync(el){
+  function sync(el,stacked=false){
     const state=states.get(el),open=visible(el);
     if(!el.isConnected || !state || state.open===open)return;
     if (el.id==='login-screen' && el.classList.contains('login-leaving') && !el.classList.contains('hidden')) {
@@ -60,18 +61,33 @@
       el.removeAttribute('data-a1-out');
       state.display=el.id==='pmz'?'block':el.style.display||'flex';
     } else el.setAttribute('data-a1-out',state.display);
-    move(el,open,el.id==='a1KeyDone'?9:el.id==='pmz'?0:18,()=>{
+    move(el,open,stacked?0:el.id==='a1KeyDone'?9:el.id==='pmz'?0:18,()=>{
       el.removeAttribute('data-a1-out');
-    });
+    },stacked);
   }
-  const changes=new MutationObserver(records=>{
-    for(const {target} of records)sync(target);
-  });
+  const queue=new Set();
+  function enqueue(el){
+    if(!queue.size)queueMicrotask(flush);
+    queue.add(el);
+  }
+  function flush(){
+    const pending=[...queue].filter(el=>el.isConnected && states.get(el)?.open!==visible(el));
+    queue.clear();
+    const pages=pending.filter(el=>el.matches('.modal-standard,#productModal'));
+    let under;
+    if(pages.length===2 && visible(pages[0])!==visible(pages[1])){
+      const [a,b]=pages;
+      const delta=Number(getComputedStyle(a).zIndex)-Number(getComputedStyle(b).zIndex);
+      under=delta?(delta<0?a:b):((a.compareDocumentPosition(b)&4)?a:b);
+    }
+    for(const el of pending)sync(el,el===under);
+  }
+  const changes=new MutationObserver(records=>{for(const r of records)enqueue(r.target)});
   function attach(el){
     if(states.has(el))return;
     states.set(el,{open:false});
     changes.observe(el,{attributes:true,attributeFilter:['style','class','hidden']});
-    sync(el);
+    if(visible(el))enqueue(el);
   }
   root.classList.add('a1-motion');
   d.querySelectorAll(selector).forEach(attach);
