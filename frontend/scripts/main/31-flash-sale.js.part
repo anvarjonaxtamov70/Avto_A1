@@ -335,6 +335,8 @@ window.runScanner = async (onResult) => {
         return;
     }
     let ov = document.createElement('div');
+    const exiting = document.getElementById('scanner-overlay');
+    if (exiting && exiting.hasAttribute('data-a1-remove')) exiting.remove();
     ov.id = 'scanner-overlay';
     ov.innerHTML = `
         <button class="scan-close" onclick="stopScan()">×</button>
@@ -452,7 +454,8 @@ window.stopScan = () => {
         return;
     }
     // Aks holda to'g'ridan-to'g'ri tozalaymiz
-    let cleanup = () => { let ov = document.getElementById('scanner-overlay'); if (ov) ov.remove(); };
+    const overlay = document.getElementById('scanner-overlay');
+    const cleanup = () => { if (overlay) { if (window.A1Motion) window.A1Motion.remove(overlay); else overlay.remove(); } };
     if (window._h5qr) {
         let r = window._h5qr;
         window._h5qr = null;

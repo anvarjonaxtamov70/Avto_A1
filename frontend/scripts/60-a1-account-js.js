@@ -119,7 +119,8 @@
     function closeDoc() {
         if (!DOC || !DOC.classList.contains('on')) return false;
         DOC.classList.remove('on');
-        var fr = DOC.querySelector('iframe'); if (fr) fr.parentNode.removeChild(fr);
+        var fr = DOC.querySelector('iframe');
+        if (fr) setTimeout(function () { if (fr.parentNode === DOC && !DOC.classList.contains('on')) fr.remove(); }, 240);
         return true;
     }
     W.a1CloseDoc = closeDoc;
@@ -187,12 +188,13 @@
             pri.textContent = o.primary || 'OK'; pri.disabled = false;
             pri.classList.toggle('aa-dan', !!o.danger);
             sec.textContent = o.secondary || 'Yopish'; sec.disabled = false;
+            clearTimeout(SH._exitTimer);
             var locked = false, closed = false;
             var close = function (v) {
                 if (closed) return;
                 closed = true;
                 SH.classList.remove('in');
-                setTimeout(function () { SH.classList.remove('on'); }, 260);
+                SH._exitTimer = setTimeout(function () { SH.classList.remove('on'); }, 260);
                 pri.onclick = sec.onclick = null; SH.querySelector('.aa-dim').onclick = null;
                 resolve(v);
             };
@@ -209,9 +211,9 @@
             sec.onclick = function () { if (!locked) close(false); };
             SH.querySelector('.aa-dim').onclick = function () { if (!locked) close(false); };
             SH.classList.add('on');
-            requestAnimationFrame(function () { requestAnimationFrame(function () { SH.classList.add('in'); }); });
+            requestAnimationFrame(function () { requestAnimationFrame(function () { if (!closed) SH.classList.add('in'); }); });
             hap('light');
-            if (o.input) setTimeout(function () { try { inBox.querySelector('input').focus(); } catch (e) {} }, 380);
+            if (o.input) setTimeout(function () { if (closed) return; try { inBox.querySelector('input').focus(); } catch (e) {} }, 380);
         });
     }
 

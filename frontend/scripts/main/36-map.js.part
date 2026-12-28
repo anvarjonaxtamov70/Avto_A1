@@ -344,12 +344,12 @@ window._mapEngine = 'leaflet';
         var ex = $('addr-name-extra'); if (ex) ex.value = '';
         document.querySelectorAll('#addr-name-chips .ans-chip').forEach(function (b) { b.classList.remove('sel'); });
         ov.style.display = 'flex';
-        requestAnimationFrame(function () { ov.classList.add('show'); });
+        ov._showFrame = requestAnimationFrame(function () { ov.classList.add('show'); });
         hap('light');
     };
     window.closeAddrNameModal = function () {
         var nm = $('addr-name-overlay');
-        if (nm) { nm.classList.remove('show'); setTimeout(function () { nm.style.display = 'none'; }, 260); }
+        if (nm) { cancelAnimationFrame(nm._showFrame); nm.classList.remove('show'); setTimeout(function () { if (!nm.classList.contains('show')) nm.style.display = 'none'; }, 260); }
     };
     window.ansPickChip = function (el, val) {
         document.querySelectorAll('#addr-name-chips .ans-chip').forEach(function (c) { c.classList.remove('sel'); });
@@ -379,7 +379,7 @@ window._mapEngine = 'leaflet';
             try { if (typeof window.renderAddresses === 'function') window.renderAddresses(); } catch (e) {}
         }
         var nm = $('addr-name-overlay');
-        if (nm) { nm.classList.remove('show'); setTimeout(function () { nm.style.display = 'none'; }, 260); }
+        if (nm) { cancelAnimationFrame(nm._showFrame); nm.classList.remove('show'); setTimeout(function () { if (!nm.classList.contains('show')) nm.style.display = 'none'; }, 260); }
         window.history.back(); // '__mappicker__' popstate xaritani yopib, oldingi oynaga qaytaradi
         showToast('📍 «' + esc(name) + '» manzili saqlandi', "success");
         hap('success');

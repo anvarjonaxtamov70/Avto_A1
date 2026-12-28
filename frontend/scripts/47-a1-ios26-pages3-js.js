@@ -173,12 +173,15 @@
                 try { if (sc) sc.scrollTop = 0; } catch (e) {}
             }
             if (on && empty && wasOn) paintPanel();
+            if (on !== wasOn && window.A1Motion) window.A1Motion.search(on);
             wasOn = on;
         };
 
         var wrap = function (name) {
             var f = window[name]; if (typeof f !== 'function' || f.__a3s) return;
-            var g = function () { var r = f.apply(this, arguments); try { sync(); } catch (e) {} return r; };
+            var g = function () {
+                if (window.A1Motion && ((name === 'searchProducts' && !wasOn) || (name === 'exitSearch' && wasOn))) window.A1Motion.beforeSearch();
+                var r = f.apply(this, arguments); try { sync(); } catch (e) {} return r; };
             g.__a3s = 1; window[name] = g;
         };
         wrap('searchProducts'); wrap('exitSearch'); wrap('clearSearch'); wrap('applyQuickSearch');

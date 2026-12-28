@@ -8999,7 +8999,7 @@ const Haptics = {
             let ls = document.getElementById('login-screen');
             if (ls) ls.classList.add('login-leaving');
             setTimeout(function(){
-                if (ls) { ls.classList.add('hidden'); ls.classList.remove('login-leaving'); }
+                if (ls && ls.classList.contains('login-leaving')) { ls.classList.add('hidden'); ls.classList.remove('login-leaving'); }
                 if (btn) { btn.dataset.busy = '0'; btn.classList.remove('is-loading'); btn.textContent = 'Tizimga kirish'; }
             }, 280);
             // 🆔 ANONIM FIREBASE KIRISH — mijozga HAQIQIY auth.uid beradi (yangi
@@ -10525,7 +10525,9 @@ function openProduct(id, mode) {
         let cmpHtml = `<button class="btn-compare ${inCmp?'active':''}" data-id="${safeId}" onclick="toggleCompare(${safeId}, event)" style="width:100%; margin-bottom:8px;">⚖️ ${inCmp?'Taqqoslashdan chiqarish':'Taqqoslashga qoʻshish (2 ta belgilang)'}</button>`;
         extra.innerHTML = cmpHtml + notifyHtml;
     }
-    let mod = document.getElementById('productModal'); mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; if (mode !== 'refreshEdit') window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
+    let mod = document.getElementById('productModal');
+    if (activeModal === 'productModal' && window.A1Motion) window.A1Motion.product(mod);
+    mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; if (mode !== 'refreshEdit') window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
     let cont = document.querySelector('.container');
     if(cont) cont.classList.add('blur-bg');
 }
@@ -12064,7 +12066,8 @@ async function changeOrderStatus(uid, orderId, newStatus) {
 
                 // 🆕 0a. SKANER overlay'i — eng yuqori prioritet, oldingi modalga qaytadi
                 if (current === '__scanner__') {
-                    let cleanup = () => { let ov = document.getElementById('scanner-overlay'); if (ov) ov.remove(); };
+                    const overlay = document.getElementById('scanner-overlay');
+                    const cleanup = () => { if (overlay) { if (window.A1Motion) window.A1Motion.remove(overlay); else overlay.remove(); } };
                     if (window._h5qr) {
                         let r = window._h5qr; window._h5qr = null;
                         try { r.stop().then(() => { try { r.clear(); } catch(e2){} cleanup(); }).catch(cleanup); }
@@ -12085,8 +12088,8 @@ async function changeOrderStatus(uid, orderId, newStatus) {
                     // Agar nom berish qatlami ochiq bo'lsa — faqat uni yopamiz, xarita qoladi
                     let nm = document.getElementById('addr-name-overlay');
                     if (nm && nm.classList.contains('show')) {
-                        nm.classList.remove('show');
-                        setTimeout(function(){ nm.style.display = 'none'; }, 220);
+                        cancelAnimationFrame(nm._showFrame); nm.classList.remove('show');
+                        setTimeout(function(){ if (!nm.classList.contains('show')) nm.style.display = 'none'; }, 220);
                         window.history.pushState({ modal: '__mappicker__' }, ""); // map hali ochiq
                         updateBtns();
                         return;
@@ -14648,7 +14651,7 @@ window.saveNewProduct = async function() {
             window.removeEventListener('popstate', clear);
             observer.disconnect();
             modal.inert = false;
-            layer.remove();
+            if (window.A1Motion) window.A1Motion.remove(layer); else layer.remove();
         };
         const observer = new MutationObserver(() => {
             if (!current() || modal.style.display === 'none') clear();
@@ -17760,6 +17763,8 @@ window.runScanner = async (onResult) => {
         return;
     }
     let ov = document.createElement('div');
+    const exiting = document.getElementById('scanner-overlay');
+    if (exiting && exiting.hasAttribute('data-a1-remove')) exiting.remove();
     ov.id = 'scanner-overlay';
     ov.innerHTML = `
         <button class="scan-close" onclick="stopScan()">×</button>
@@ -17877,7 +17882,8 @@ window.stopScan = () => {
         return;
     }
     // Aks holda to'g'ridan-to'g'ri tozalaymiz
-    let cleanup = () => { let ov = document.getElementById('scanner-overlay'); if (ov) ov.remove(); };
+    const overlay = document.getElementById('scanner-overlay');
+    const cleanup = () => { if (overlay) { if (window.A1Motion) window.A1Motion.remove(overlay); else overlay.remove(); } };
     if (window._h5qr) {
         let r = window._h5qr;
         window._h5qr = null;
@@ -19666,12 +19672,12 @@ window._mapEngine = 'leaflet';
         var ex = $('addr-name-extra'); if (ex) ex.value = '';
         document.querySelectorAll('#addr-name-chips .ans-chip').forEach(function (b) { b.classList.remove('sel'); });
         ov.style.display = 'flex';
-        requestAnimationFrame(function () { ov.classList.add('show'); });
+        ov._showFrame = requestAnimationFrame(function () { ov.classList.add('show'); });
         hap('light');
     };
     window.closeAddrNameModal = function () {
         var nm = $('addr-name-overlay');
-        if (nm) { nm.classList.remove('show'); setTimeout(function () { nm.style.display = 'none'; }, 260); }
+        if (nm) { cancelAnimationFrame(nm._showFrame); nm.classList.remove('show'); setTimeout(function () { if (!nm.classList.contains('show')) nm.style.display = 'none'; }, 260); }
     };
     window.ansPickChip = function (el, val) {
         document.querySelectorAll('#addr-name-chips .ans-chip').forEach(function (c) { c.classList.remove('sel'); });
@@ -19701,7 +19707,7 @@ window._mapEngine = 'leaflet';
             try { if (typeof window.renderAddresses === 'function') window.renderAddresses(); } catch (e) {}
         }
         var nm = $('addr-name-overlay');
-        if (nm) { nm.classList.remove('show'); setTimeout(function () { nm.style.display = 'none'; }, 260); }
+        if (nm) { cancelAnimationFrame(nm._showFrame); nm.classList.remove('show'); setTimeout(function () { if (!nm.classList.contains('show')) nm.style.display = 'none'; }, 260); }
         window.history.back(); // '__mappicker__' popstate xaritani yopib, oldingi oynaga qaytaradi
         showToast('📍 «' + esc(name) + '» manzili saqlandi', "success");
         hap('success');
@@ -28456,7 +28462,7 @@ html body .flying-img.mo-fly {
             return;
         }
         // a11y: harakat kerak bo'lmasa — darhol yashiramiz
-        if (Motion.reduced()) { el.style.display = 'none'; return; }
+        if (window.A1Motion || Motion.reduced()) { el.style.display = 'none'; return; }
         var ms = Motion.lite() ? 130 : 210;
         el.classList.add('m-closing');
         el.__moCloseT = setTimeout(function () {
@@ -38126,12 +38132,15 @@ html.lite .st2-add-ring::after { animation: none; }
                 try { if (sc) sc.scrollTop = 0; } catch (e) {}
             }
             if (on && empty && wasOn) paintPanel();
+            if (on !== wasOn && window.A1Motion) window.A1Motion.search(on);
             wasOn = on;
         };
 
         var wrap = function (name) {
             var f = window[name]; if (typeof f !== 'function' || f.__a3s) return;
-            var g = function () { var r = f.apply(this, arguments); try { sync(); } catch (e) {} return r; };
+            var g = function () {
+                if (window.A1Motion && ((name === 'searchProducts' && !wasOn) || (name === 'exitSearch' && wasOn))) window.A1Motion.beforeSearch();
+                var r = f.apply(this, arguments); try { sync(); } catch (e) {} return r; };
             g.__a3s = 1; window[name] = g;
         };
         wrap('searchProducts'); wrap('exitSearch'); wrap('clearSearch'); wrap('applyQuickSearch');
@@ -42601,7 +42610,7 @@ html.lite #login-tg-wait .tgw-code.is-match { animation: none; }
     function hideScreen() {
         var ls = $('login-screen'); if (!ls) return;
         ls.classList.add('login-leaving');
-        setTimeout(function () { ls.classList.add('hidden'); ls.classList.remove('login-leaving'); }, 280);
+        setTimeout(function () { if (!ls.classList.contains('login-leaving')) return; ls.classList.add('hidden'); ls.classList.remove('login-leaving'); }, 280);
     }
 
     /* ── Muvaffaqiyatli kirishdan keyin: profil, ro'yxat hodisasi, ma'lumotlarni yuklash ── */
@@ -43058,7 +43067,7 @@ html.lite #login-tg-wait .tgw-code.is-match { animation: none; }
         setHint('');
         panel(null);
         paint();
-        ls.classList.remove('hidden');
+        ls.classList.remove('hidden', 'login-leaving');
         try { Haptics.tap && Haptics.tap(); } catch (e) {}
     };
 
@@ -43109,7 +43118,7 @@ html.lite #login-tg-wait .tgw-code.is-match { animation: none; }
                     if ($('login-name') && saved.name) $('login-name').value = saved.name;
                     if ($('login-phone') && saved.phone) { $('login-phone').value = saved.phone; try { window._loginFormatPhone($('login-phone')); } catch (e) {} }
                     paint();
-                    ls.classList.remove('hidden');
+                    ls.classList.remove('hidden', 'login-leaving');
                 });
             });
         }
@@ -43296,7 +43305,8 @@ html.lite #a1acct .aa-dim, html.lite #a1acct .aa-sheet { transition-duration: .0
     function closeDoc() {
         if (!DOC || !DOC.classList.contains('on')) return false;
         DOC.classList.remove('on');
-        var fr = DOC.querySelector('iframe'); if (fr) fr.parentNode.removeChild(fr);
+        var fr = DOC.querySelector('iframe');
+        if (fr) setTimeout(function () { if (fr.parentNode === DOC && !DOC.classList.contains('on')) fr.remove(); }, 240);
         return true;
     }
     W.a1CloseDoc = closeDoc;
@@ -43364,12 +43374,13 @@ html.lite #a1acct .aa-dim, html.lite #a1acct .aa-sheet { transition-duration: .0
             pri.textContent = o.primary || 'OK'; pri.disabled = false;
             pri.classList.toggle('aa-dan', !!o.danger);
             sec.textContent = o.secondary || 'Yopish'; sec.disabled = false;
+            clearTimeout(SH._exitTimer);
             var locked = false, closed = false;
             var close = function (v) {
                 if (closed) return;
                 closed = true;
                 SH.classList.remove('in');
-                setTimeout(function () { SH.classList.remove('on'); }, 260);
+                SH._exitTimer = setTimeout(function () { SH.classList.remove('on'); }, 260);
                 pri.onclick = sec.onclick = null; SH.querySelector('.aa-dim').onclick = null;
                 resolve(v);
             };
@@ -43386,9 +43397,9 @@ html.lite #a1acct .aa-dim, html.lite #a1acct .aa-sheet { transition-duration: .0
             sec.onclick = function () { if (!locked) close(false); };
             SH.querySelector('.aa-dim').onclick = function () { if (!locked) close(false); };
             SH.classList.add('on');
-            requestAnimationFrame(function () { requestAnimationFrame(function () { SH.classList.add('in'); }); });
+            requestAnimationFrame(function () { requestAnimationFrame(function () { if (!closed) SH.classList.add('in'); }); });
             hap('light');
-            if (o.input) setTimeout(function () { try { inBox.querySelector('input').focus(); } catch (e) {} }, 380);
+            if (o.input) setTimeout(function () { if (closed) return; try { inBox.querySelector('input').focus(); } catch (e) {} }, 380);
         });
     }
 
@@ -44930,7 +44941,7 @@ html[data-perf="low"] #a1sv .a1sv-bd, html.lite #a1sv .a1sv-bd { display: none; 
         footer(it);
         var swapped = false;
         var swap = function () {
-            if (swapped || g !== S.gen) return;
+            if (swapped || g !== S.gen || S.closing || !S.open) return;
             swapped = true;
             card.on = 1 - card.on;
             slot.classList.add('is-on');
@@ -45039,7 +45050,8 @@ html[data-perf="low"] #a1sv .a1sv-bd, html.lite #a1sv .a1sv-bd { display: none; 
         S.cur = toIdx;
         show(ii, 'cat');
         hap('selection');
-        var done = function () { fromEl.hidden = true; resetCard(from); from.cat = null; toEl.style.zIndex = ''; };
+        var turn = S.turn = (S.turn || 0) + 1;
+        var done = function () { if (S.turn !== turn || curCard() === from) return; fromEl.hidden = true; resetCard(from); from.cat = null; toEl.style.zIndex = ''; };
         if (reduced()) { done(); return; }
         if (tierLow()) {
             anim(fromEl, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'linear', fill: 'forwards' });
@@ -45148,7 +45160,7 @@ html[data-perf="low"] #a1sv .a1sv-bd, html.lite #a1sv .a1sv-bd { display: none; 
         var ii = firstUnseen(cat);
         if (opts.key != null) { for (var i = 0; i < list.length; i++) if (list[i].key === String(opts.key)) { ii = i; break; } }
         S.fromRing = !opts.from;
-        var reopen = S.open;
+        var reopen = S.open; S.turn = (S.turn || 0) + 1;
         S.cards.forEach(function (c) { resetCard(c); c.el.hidden = true; c.cat = null; });
         S.cur = 0;
         var card = curCard();
@@ -45199,18 +45211,23 @@ html[data-perf="low"] #a1sv .a1sv-bd, html.lite #a1sv .a1sv-bd { display: none; 
         stopProgress();
         clearTimers();
         insHideNow();
-        var card = cardEl(), done = function () { cleanup(); };
+        var epoch = S.exitEpoch = (S.exitEpoch || 0) + 1;
+        var card = cardEl(), done = function () {
+            if (!S.closing || S.exitEpoch !== epoch) return;
+            clearTimeout(S.exitTimer);
+            cleanup();
+        };
         if (reduced()) { done(); return; }
         var low = tierLow(), dur = low ? 150 : 270;
-        anim(S.bg, [{ opacity: Number(getComputedStyle(S.bg).opacity) || 1 }, { opacity: 0 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
-        anim(S.foot, [{ opacity: 1 }, { opacity: 0 }], { duration: dur * .6, easing: 'ease-in', fill: 'forwards' });
-        var from = card.style.transform || 'translate3d(0,0,0) scale(1)';
+        anim(S.bg, [{ opacity: getComputedStyle(S.bg).opacity }, { opacity: 0 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
+        anim(S.foot, [{ opacity: getComputedStyle(S.foot).opacity }, { opacity: 0 }], { duration: dur * .6, easing: 'ease-in', fill: 'forwards' });
+        var from = getComputedStyle(card).transform;
         var z = (!low && S.fromRing) ? zoomKeys(card, ringRect(S.cats[S.ci])) : null;
         var a = z
-            ? anim(card, [{ transform: from, opacity: 1 }, { transform: z.t, borderRadius: z.r, opacity: .15 }], { duration: dur + 30, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
-            : anim(card, [{ transform: from, opacity: 1 }, { transform: 'scale(.9)', opacity: 0 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
+            ? anim(card, [{ transform: from, opacity: getComputedStyle(card).opacity }, { transform: z.t, borderRadius: z.r, opacity: .15 }], { duration: dur + 30, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
+            : anim(card, [{ transform: from, opacity: getComputedStyle(card).opacity }, { transform: 'scale(.9)', opacity: 0 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
         if (a) a.onfinish = done; else done();
-        setTimeout(function () { if (S.closing) done(); }, dur + 400);   // kafolat
+        if (a) S.exitTimer = setTimeout(done, dur + 400);   // kafolat
     }
     /** UI'dan yopish (✕, pastga surish, oxiri): yagona yo'l — history.back(). */
     function close() {
@@ -45695,6 +45712,12 @@ html[data-perf="low"] #a1sv .a1sv-bd, html.lite #a1sv .a1sv-bd { display: none; 
     function openInsights(it, tab, fromViewer) {
         if (!it) return;
         insBuild();
+        clearTimeout(INS.exitTimer);
+        clearTimeout(INS.popT);
+        INS.epoch = (INS.epoch || 0) + 1;
+        if (INS.closing) {
+            [INS.sheet, INS.dim].forEach(function (el) { if (el.getAnimations) el.getAnimations().forEach(function (a) { a.cancel(); }); });
+        }
         INS.it = it;
         INS.tab = tab || 'v';
         INS.fromViewer = !!fromViewer;
@@ -45835,7 +45858,10 @@ html[data-perf="low"] #a1sv .a1sv-bd, html.lite #a1sv .a1sv-bd { display: none; 
     function insHideNow() {
         if (!INS.el || !INS.el.classList.contains('on') || INS.closing) return;
         INS.closing = true;
+        var epoch = INS.epoch;
         var fin = function () {
+            if (!INS.closing || INS.epoch !== epoch) return;
+            clearTimeout(INS.exitTimer);
             INS.el.classList.remove('on');
             INS.closing = false;
             try { INS.el.getAnimations({ subtree: true }).forEach(function (a) { a.cancel(); }); } catch (e) {}
@@ -45844,11 +45870,11 @@ html[data-perf="low"] #a1sv .a1sv-bd, html.lite #a1sv .a1sv-bd { display: none; 
             if (INS.fromViewer) { S.sheet = false; applyPause(); }
         };
         if (reduced()) { fin(); return; }
-        var from = INS.sheet.style.transform || 'translate3d(0,0,0)';
-        anim(INS.dim, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+        var from = getComputedStyle(INS.sheet).transform;
+        anim(INS.dim, [{ opacity: getComputedStyle(INS.dim).opacity }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
         var a = anim(INS.sheet, [{ transform: from }, { transform: 'translate3d(0,105%,0)' }], { duration: 240, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
         if (a) a.onfinish = fin; else fin();
-        setTimeout(function () { if (INS.closing) fin(); }, 600);
+        if (a) INS.exitTimer = setTimeout(fin, 600);
     }
     function insClose() {
         if (!INS.el || !INS.el.classList.contains('on')) return;

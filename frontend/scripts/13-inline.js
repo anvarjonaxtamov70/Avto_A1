@@ -1156,7 +1156,7 @@ const Haptics = {
             let ls = document.getElementById('login-screen');
             if (ls) ls.classList.add('login-leaving');
             setTimeout(function(){
-                if (ls) { ls.classList.add('hidden'); ls.classList.remove('login-leaving'); }
+                if (ls && ls.classList.contains('login-leaving')) { ls.classList.add('hidden'); ls.classList.remove('login-leaving'); }
                 if (btn) { btn.dataset.busy = '0'; btn.classList.remove('is-loading'); btn.textContent = 'Tizimga kirish'; }
             }, 280);
             // 🆔 ANONIM FIREBASE KIRISH — mijozga HAQIQIY auth.uid beradi (yangi
@@ -2682,7 +2682,9 @@ function openProduct(id, mode) {
         let cmpHtml = `<button class="btn-compare ${inCmp?'active':''}" data-id="${safeId}" onclick="toggleCompare(${safeId}, event)" style="width:100%; margin-bottom:8px;">⚖️ ${inCmp?'Taqqoslashdan chiqarish':'Taqqoslashga qoʻshish (2 ta belgilang)'}</button>`;
         extra.innerHTML = cmpHtml + notifyHtml;
     }
-    let mod = document.getElementById('productModal'); mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; if (mode !== 'refreshEdit') window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
+    let mod = document.getElementById('productModal');
+    if (activeModal === 'productModal' && window.A1Motion) window.A1Motion.product(mod);
+    mod.style.display = 'flex'; document.body.style.overflow = 'hidden'; activeModal = 'productModal'; if (mode !== 'refreshEdit') window.history.pushState({ modal: 'productModal' }, ""); tg.BackButton.show(); updateBtns();
     let cont = document.querySelector('.container');
     if(cont) cont.classList.add('blur-bg');
 }
@@ -4221,7 +4223,8 @@ async function changeOrderStatus(uid, orderId, newStatus) {
 
                 // 🆕 0a. SKANER overlay'i — eng yuqori prioritet, oldingi modalga qaytadi
                 if (current === '__scanner__') {
-                    let cleanup = () => { let ov = document.getElementById('scanner-overlay'); if (ov) ov.remove(); };
+                    const overlay = document.getElementById('scanner-overlay');
+                    const cleanup = () => { if (overlay) { if (window.A1Motion) window.A1Motion.remove(overlay); else overlay.remove(); } };
                     if (window._h5qr) {
                         let r = window._h5qr; window._h5qr = null;
                         try { r.stop().then(() => { try { r.clear(); } catch(e2){} cleanup(); }).catch(cleanup); }
@@ -4242,8 +4245,8 @@ async function changeOrderStatus(uid, orderId, newStatus) {
                     // Agar nom berish qatlami ochiq bo'lsa — faqat uni yopamiz, xarita qoladi
                     let nm = document.getElementById('addr-name-overlay');
                     if (nm && nm.classList.contains('show')) {
-                        nm.classList.remove('show');
-                        setTimeout(function(){ nm.style.display = 'none'; }, 220);
+                        cancelAnimationFrame(nm._showFrame); nm.classList.remove('show');
+                        setTimeout(function(){ if (!nm.classList.contains('show')) nm.style.display = 'none'; }, 220);
                         window.history.pushState({ modal: '__mappicker__' }, ""); // map hali ochiq
                         updateBtns();
                         return;
@@ -6805,7 +6808,7 @@ window.saveNewProduct = async function() {
             window.removeEventListener('popstate', clear);
             observer.disconnect();
             modal.inert = false;
-            layer.remove();
+            if (window.A1Motion) window.A1Motion.remove(layer); else layer.remove();
         };
         const observer = new MutationObserver(() => {
             if (!current() || modal.style.display === 'none') clear();
@@ -9917,6 +9920,8 @@ window.runScanner = async (onResult) => {
         return;
     }
     let ov = document.createElement('div');
+    const exiting = document.getElementById('scanner-overlay');
+    if (exiting && exiting.hasAttribute('data-a1-remove')) exiting.remove();
     ov.id = 'scanner-overlay';
     ov.innerHTML = `
         <button class="scan-close" onclick="stopScan()">×</button>
@@ -10034,7 +10039,8 @@ window.stopScan = () => {
         return;
     }
     // Aks holda to'g'ridan-to'g'ri tozalaymiz
-    let cleanup = () => { let ov = document.getElementById('scanner-overlay'); if (ov) ov.remove(); };
+    const overlay = document.getElementById('scanner-overlay');
+    const cleanup = () => { if (overlay) { if (window.A1Motion) window.A1Motion.remove(overlay); else overlay.remove(); } };
     if (window._h5qr) {
         let r = window._h5qr;
         window._h5qr = null;
@@ -11823,12 +11829,12 @@ window._mapEngine = 'leaflet';
         var ex = $('addr-name-extra'); if (ex) ex.value = '';
         document.querySelectorAll('#addr-name-chips .ans-chip').forEach(function (b) { b.classList.remove('sel'); });
         ov.style.display = 'flex';
-        requestAnimationFrame(function () { ov.classList.add('show'); });
+        ov._showFrame = requestAnimationFrame(function () { ov.classList.add('show'); });
         hap('light');
     };
     window.closeAddrNameModal = function () {
         var nm = $('addr-name-overlay');
-        if (nm) { nm.classList.remove('show'); setTimeout(function () { nm.style.display = 'none'; }, 260); }
+        if (nm) { cancelAnimationFrame(nm._showFrame); nm.classList.remove('show'); setTimeout(function () { if (!nm.classList.contains('show')) nm.style.display = 'none'; }, 260); }
     };
     window.ansPickChip = function (el, val) {
         document.querySelectorAll('#addr-name-chips .ans-chip').forEach(function (c) { c.classList.remove('sel'); });
@@ -11858,7 +11864,7 @@ window._mapEngine = 'leaflet';
             try { if (typeof window.renderAddresses === 'function') window.renderAddresses(); } catch (e) {}
         }
         var nm = $('addr-name-overlay');
-        if (nm) { nm.classList.remove('show'); setTimeout(function () { nm.style.display = 'none'; }, 260); }
+        if (nm) { cancelAnimationFrame(nm._showFrame); nm.classList.remove('show'); setTimeout(function () { if (!nm.classList.contains('show')) nm.style.display = 'none'; }, 260); }
         window.history.back(); // '__mappicker__' popstate xaritani yopib, oldingi oynaga qaytaradi
         showToast('📍 «' + esc(name) + '» manzili saqlandi', "success");
         hap('success');

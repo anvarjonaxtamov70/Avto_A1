@@ -57,7 +57,7 @@
             return;
         }
         // a11y: harakat kerak bo'lmasa — darhol yashiramiz
-        if (Motion.reduced()) { el.style.display = 'none'; return; }
+        if (window.A1Motion || Motion.reduced()) { el.style.display = 'none'; return; }
         var ms = Motion.lite() ? 130 : 210;
         el.classList.add('m-closing');
         el.__moCloseT = setTimeout(function () {

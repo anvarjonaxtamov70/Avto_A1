@@ -76,8 +76,9 @@ try{
   assert.equal(mocks.addToCartWithOptions('1||Other'),false);
   assert.equal(mocks.chg('1||Gazel Next',1),false);assert.equal(mocks.cart['1||Gazel Next'],2);
   assert.equal(mocks.chg('1||Gazel Next',-1),true);assert.equal(mocks.cart['1||Gazel Next'],1);
+  const styles=Array.from(html.replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'').matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi),m=>m[0]).join('\n');
+  require('./motion-check.js')({temp,read,styles});
   if(process.env.GITHUB_ACTIONS==='true'){
-    const styles=Array.from(html.replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'').matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi),m=>m[0]).join('\n');
     const page=path.join(temp,'index.html');
     const fixture='<!doctype html><html data-theme="dark"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' file:; style-src \'unsafe-inline\'; img-src data:;">'+styles+
       '<body><div id="main-menu"></div><div id="stories-list"></div><div id="adminModal"><div id="auth-detail"></div></div><div id="pm-title"></div><button id="pm-buy-btn"></button><script>'+
