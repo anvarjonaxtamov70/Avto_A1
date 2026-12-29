@@ -24,9 +24,15 @@
   const button=document.getElementById('lang-toggle');
   const localized=Array.from(document.querySelectorAll('[data-ru]'),el=>({el,uz:el.textContent,ru:el.dataset.ru}));
   const labels=Array.from(document.querySelectorAll('[data-ru-label]'),el=>({el,uz:el.getAttribute('aria-label'),ru:el.dataset.ruLabel}));
+  const address=document.getElementById('store-address');
+  const copyAddress=document.getElementById('copy-address');
+  const copyStatus=document.getElementById('copy-address-status');
+  let copyRequest=0;
   let language='uz';
   try{if(localStorage.getItem(key)==='ru')language='ru';}catch(_){}
   function apply(){
+    ++copyRequest;
+    if(copyStatus)copyStatus.textContent='';
     root.lang=language;
     for(const item of localized)item.el.textContent=item[language];
     for(const item of labels)item.el.setAttribute('aria-label',item[language]);
@@ -34,6 +40,26 @@
     button.textContent=language==='ru'?'UZ':'RU';
     button.lang=language==='ru'?'uz':'ru';
     button.setAttribute('aria-label',language==='ru'?'Переключить на узбекский':'Rus tiliga o‘tish');
+  }
+  if(address&&copyAddress&&copyStatus){
+    copyAddress.hidden=false;
+    copyAddress.addEventListener('click',async()=>{
+      const request=++copyRequest;
+      const text=Array.from(address.children,part=>part.textContent.trim()).join(', ');
+      const ru=language==='ru';
+      try{
+        await navigator.clipboard.writeText(text);
+        if(request===copyRequest)copyStatus.textContent=ru?'Адрес скопирован.':'Manzil nusxalandi.';
+      }catch{
+        if(request!==copyRequest)return;
+        const range=document.createRange();
+        range.selectNodeContents(address);
+        const selection=window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        copyStatus.textContent=ru?'Скопируйте адрес вручную.':'Manzilni qo‘lda nusxalang.';
+      }
+    });
   }
   if(preferences&&button){
     apply();
